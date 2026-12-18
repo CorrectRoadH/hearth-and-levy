@@ -521,6 +521,10 @@ int run(Options o) {
 }  // namespace battle
 int main(int argc, char** argv) {
   try {
+    for(int i=1;i<argc;i++) {
+      auto flag=std::string_view(argv[i]);
+      if(flag=="--screen")return battle::rts::inspectCharacters(argc,argv);
+    }
     return battle::run(battle::Options(argc,argv));
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());

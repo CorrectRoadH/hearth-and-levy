@@ -1,0 +1,35 @@
+#pragma once
+#include "people/character.hpp"
+#include "world.hpp"
+#include "hud.hpp"
+
+namespace battle::rts {
+constexpr V colours[]{{.018f,.112f,.31f},{.376f,.022f,.011f},{.03f,.235f,.125f},{.486f,.231f,.009f}};
+
+// This renderer owns human poses and equipment only. Network simulation state
+// and the layout of the settlement do not depend on the visible kit.
+class Actors {
+ public:
+  Actors(const std::filesystem::path& directory,bool hardware);
+  iso_crowd draw(const World&,int local,float alpha,const Screen&,std::span<const int> selection={});
+  void reset();
+  void begin(){pieces.clear();poses.clear();}
+  void submit(const people::Person& p,const people::Loadout& kit,const Motion& motion,
+              Basis root,float time,int style,V colour){
+    characters.compose(p,kit,motion,root,1,time,style,colour,poses.emplace_back(),pieces);
+  }
+  iso_crowd finish()const;
+  unsigned samples=2;
+ private:
+  Assets art;
+  people::Characters characters;
+  struct Rig {Motion u{};people::Person person{};int tick=-1;};
+  std::vector<Rig> rigs;
+  std::vector<iso_crowd_instance> poses;
+  std::vector<iso_crowd_piece> pieces;
+  std::vector<uint8_t> selected;
+  void add(uint32_t,Basis,V colour={1,1,1});
+  void human(const World&,const Object&,float alpha,float time,Basis root);
+  void effects(const World&,int local,float now,const Screen&);
+};
+} // namespace battle::rts

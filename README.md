@@ -4,9 +4,9 @@ A native isometric RTS in development for Windows. The game, Vulkan renderer and
 
 ![Original battle fighters](docs/fighters.png)
 
-## Fighter checkpoint
+## Character checkpoint
 
-The playable executable at this checkpoint is the large battle sandbox. The command system, strategy simulation, AI, economy and network session run in tests. The interactive RTS interface and new settlement art are still in development. This checkpoint preserves the original combat models before that work continues.
+The playable executable at this checkpoint is the large battle sandbox. The command system, strategy simulation, AI, economy and network session run in tests. The interactive RTS interface and new settlement art are still in development. The original combat models now share their rig with the [character system](game/src/people).
 
 | Folder | Responsibility |
 | --- | --- |
@@ -64,8 +64,23 @@ Run the hidden-window input check and a reproducible offscreen stress test with 
 .\build\bin\Release\battle.exe --size 2560 1440 --each 12288 --heading 0 --zoom 118 --pan --spp 2 --bench 300
 ```
 
+## Character inspection
+
+The Wardrobe is a development tool. The regular executable still opens the battle sandbox. Run these commands from the repository after building.
+
+~~~powershell
+.\build\bin\Release\battle.exe --screen wardrobe --outfit 1
+.\build\bin\Release\battle.exe --screen company
+.\build\bin\Release\battle.exe --screen harvest
+.\build\bin\Release\battle.exe --screen clash
+~~~
+
+Select a preset in the Wardrobe and use the side panel to change clothing or equipment. M, F and B show the male model, female model or both. Space plays the action. Arrow keys turn the models, the mouse wheel zooms, Tab hides the controls and Escape exits.
+
+The [BlenderCLI generators](game/tools/art) produce the editable scenes and runtime packs in [game/art](game/art). Run BlenderCLI with the script 'tools/art/bake.py' from the game directory to rebuild the packs. Source patterns and work motions were adapted from [iso-rpg-engine](https://github.com/SamG-Coder/iso-rpg-engine/tree/743186211d790fc2001bc1cb4b59348cf4197988), with the [MIT licence](game/tools/art/people/fitting/LICENSE) retained.
+
 ## Sources and licence
 
-[MIT](LICENSE). The engine and game landscape helpers derive from [iso-native at 5df43f7](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf) with the crowd, ray tracing, vegetation update and overlay changes included here. The armoured fighters are generated in [game/src/army.cpp](game/src/army.cpp) and [game/src/harness.inl](game/src/harness.inl).
+[MIT](LICENSE). The engine and game landscape helpers derive from [iso-native at 5df43f7](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf) with the crowd, ray tracing, vegetation update and overlay changes included here. The armoured fighters are generated in [game/src/people/armour.cpp](game/src/people/armour.cpp) and [game/src/people/harness.inl](game/src/people/harness.inl).
 
 [TreeGen](treegen) is a source snapshot of [treegen-native at f7b595a](https://github.com/SamG-Coder/treegen-native/tree/f7b595af7b1575b7dd7fb67f33c2697b9152f6f3). Its [MIT licence](treegen/LICENSE) and the [engine licence](engine/LICENSE) are included.

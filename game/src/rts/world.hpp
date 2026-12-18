@@ -102,7 +102,8 @@ struct Event {
 };
 class World {
  public:
-  explicit World(Settings settings);
+  using Layout=void(*)(World&);
+  explicit World(Settings settings,Layout layout=nullptr);
   std::string apply(int player,const Command& cmd);
   void step();
   void disconnect(int player);

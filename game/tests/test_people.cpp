@@ -1,0 +1,124 @@
+#include "people/character.hpp"
+#include "rts/loadouts.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ranges>
+
+using namespace battle;
+using namespace battle::people;
+using namespace battle::rts;
+
+namespace {
+void check(bool ok,const char* text){
+  if(!ok){std::fprintf(stderr,"Character test failed: %s\n",text);std::exit(1);}
+}
+bool present(const float* j){
+  return j[0]!=0||j[4]!=0||j[8]!=0;
+}
+bool near(V v,V w,float epsilon=.00001f){return (v-w).dot(v-w)<epsilon*epsilon;}
+}
+
+int main(int argc,char** argv){
+  check(argc==2,"need directory of the actual runtime assets");
+  Assets assets(argv[1],{"company","equipment"});
+  Characters people(assets);
+  iso_crowd_instance out{},skeleton{};
+  std::vector<iso_crowd_piece> parts;
+  auto piece=[&](const char* key){
+    auto found=std::ranges::find(parts,assets.id(key),&iso_crowd_piece::joint);
+    return found==parts.end()?nullptr:found->transform;
+  };
+  int frames=0;
+  for(Body b:{Body::Male,Body::Female}){
+    Person person=b==Body::Male?Person{b,Hair::Cropped,Beard::Full,.48f,1}:
+                             Person{b,Hair::Tied,Beard::None,.42f,.947f};
+    const auto original=person;
+    Motion m;
+    person.fit(m);
+    stepFeet(m,true);
+    auto put=[&](const Loadout& l){
+      parts.clear();
+      animate(m,skeleton,1,1.f,9,l.grip());
+      people.compose(person,l,m,{},1,1.f,9,{1,1,1},out,parts);
+      ++frames;
+      for(auto& part:parts){
+        for(float v:part.transform)check(std::isfinite(v),"non-finite attachment");
+        check(present(part.transform),"mounted on hidden transform");
+      }
+      for(const auto& joint:out.joints)for(float v:joint)check(std::isfinite(v),"invalid joint");
+      check(person==original,"clothing changed the person");
+    };
+    const char* head=b==Body::Male?"m-head":"f-head";
+    Loadout worker=loadout(Kind::Worker,Faction::Medieval,7,Kind::Tree,true);
+    Loadout soldier=loadout(Kind::Guard,Faction::Medieval,7);
+    put({});
+    check(piece(head)&&piece(b==Body::Male?"m-tunic":"f-tunic")&&piece("hand-r"),"missing base model");
+    check(!piece(b==Body::Male?"f-head":"m-head"),"two heads");
+    put(worker);
+    check(piece(head)&&piece("straw")&&piece("glove-l")&&!piece("hand-l"),"work clothing coverage");
+    check(piece(b==Body::Male?"m-apron-l":"f-apron-l"),"missing apron");
+    check(present(out.joints[23])&&!present(out.joints[14]),"wrong axe attachment");
+    put(soldier);
+    check(!piece(head)&&!piece("straw")&&parts.empty(),"hidden parts still submitted");
+    soldier.clothes.head=Headwear::None;
+    put(soldier);
+    check(piece(head)&&!present(out.joints[2])&&!present(out.joints[18])&&!present(out.joints[19]),
+      "helmet removal did not restore original head");
+    check((piece("beard-full")!=nullptr)==(b==Body::Male),"beard changed");
+    // Move the same rig through frame-by-frame outfit changes. Check the
+    // lightest and heaviest garments against every weapon and shield.
+    for(int frame=0;frame<121;++frame){
+      m.previous=m.p;m.velocity={.33f,2.34f};m.p=m.p+m.velocity*step;
+      m.phase=frame/120.f;
+      m.lastFacing=m.facing;m.facing+=.015f;
+      m.running=std::sin(m.phase*pi);
+      stepFeet(m,false);
+      auto feet=m.feet;
+      for(auto kind:{Kind::Worker,Kind::Trader,Kind::Guard,Kind::Spear,Kind::Champion,Kind::Bowman}){
+        Loadout l=loadout(kind,Faction(frame%3),frame);
+        for(auto weapon:{Weapon::None,Weapon::Sword,Weapon::Axe,Weapon::Bow,Weapon::Spear,Weapon::Pick,Weapon::Hammer}){
+          l.gear={weapon,Shield(frame%5)};
+          l.action=weapon==Weapon::Pick?Action::Mine:weapon==Weapon::Axe?Action::Fell:
+                   weapon==Weapon::Hammer?Action::Build:Action::Ready;
+          put(l);
+          check((m.feet[0].at-feet[0].at).sq()==0 && (m.feet[1].at-feet[1].at).sq()==0,"outfit reset feet");
+          auto anchored=[&](const char* name,int slot){
+            const auto* v=piece(name);
+            check(v&&near(readPose(v).p,readPose(skeleton.joints[slot]).p),"hand detached");
+          };
+          if(weapon==Weapon::Spear)anchored("spear",14);
+          if(weapon==Weapon::Pick)anchored("pick",14);
+          if(weapon==Weapon::Hammer)anchored("hammer",14);
+          if(weapon==Weapon::Bow){
+            anchored("bow",13);
+            check(!present(out.joints[13])&&!present(out.joints[20])&&!piece("aspis")&&!piece("scutum"),
+              "shield and bow in the same hand");
+            Basis bow=readPose(piece("bow"));
+            int strings=0;
+            for(auto& part:parts)if(part.joint==assets.id("string")){
+              auto string=readPose(part.transform);
+              auto tip=string.at({0,1,0});
+              check(near(tip,bow.at({0,-.791f,-.104f}))||near(tip,bow.at({0,.791f,-.104f})),"loose bowstring");
+              strings++;
+            }
+            check(strings==2,"missing bowstring");
+          }
+        }
+      }
+    }
+  }
+  // The high-population path must agree with an explicitly dressed fighter.
+  for(int i=0;i<500;i++){
+    Motion m; Person p; p.fit(m);m.phase=(i%101)*.01f;
+    stepFeet(m,true);
+    animate(m,skeleton,1,1.f,i);
+    dressInfantry(skeleton,i);
+    parts.clear();
+    auto l=loadout(Kind::Guard,Faction::Medieval,i);
+    people.compose(p,l,m,{},1,1.f,i,{1,1,1},out,parts);
+    check(parts.empty(),"unexpected batch allocations");
+    check(!std::memcmp(skeleton.joints,out.joints,sizeof(out.joints)),"fighter path changed equipment");
+  }
+  std::printf("%d moving and static looks, both bodies, 500 fighter comparisons\n",frames);
+}

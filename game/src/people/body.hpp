@@ -1,5 +1,6 @@
 #pragma once
-#include "army.hpp"
+#include <algorithm>
+#include <cmath>
 namespace battle {
 struct V {
   float x = 0, y = 0, z = 0;

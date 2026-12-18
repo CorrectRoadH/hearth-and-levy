@@ -142,7 +142,9 @@ void World::gather(Object& u){
   auto& node=objects[u.source];
   auto r=yields(node.kind);
   if(u.load && (r!=u.cargo||u.load>=capacity)){returnGoods();return;}
-  if(!approach(u,node,1.18f))return;
+  // The canopy controls resource spacing. Work at the actual trunk.
+  const float reach=node.kind==Tree?.394f:node.kind==Berries?.65f:1.18f;
+  if(!approach(u,node,reach))return;
   int speed=r==Resource::Stone?81:r==Resource::Gold?83:100;
   if(r==Resource::Food && side.has(Tech::Harvest))speed+=40;
   if(r==Resource::Wood && side.has(Tech::Saw))speed+=40;

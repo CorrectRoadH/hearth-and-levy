@@ -1,0 +1,139 @@
+#include "actors.hpp"
+#include "loadouts.hpp"
+#include <cstring>
+namespace battle::rts {
+using enum Kind;
+namespace {
+Basis ground(Point p,float angle=0){
+  return shift({p.x,heightAt(p.x,p.z),p.z})*yaw(angle);
+}
+bool inFrame(const Screen& s,Point p,float margin){
+  Point q=s.project(p);
+  float pad=margin*s.h/s.cam.view_height;
+  return q.x>=-pad && q.z>=-pad && q.x<=s.w+pad && q.z<=s.h+pad;
+}
+}
+Actors::Actors(const std::filesystem::path& file,bool hardware):samples(hardware?2:0),art(file,{"company","equipment"}),characters(art){}
+void Actors::reset(){rigs.clear();}
+void Actors::add(uint32_t part,Basis b,V colour){
+  auto& p=pieces.emplace_back();
+  p.joint=part;
+  p.tint[0]=colour.x;p.tint[1]=colour.y;p.tint[2]=colour.z;
+  writePose(p.transform,b);
+}
+void Actors::human(const World& w,const Object& o,float a,float time,Basis root){
+  auto& saved=rigs[o.id];
+  auto& u=saved.u;
+  if(saved.tick<0)saved.person=people::Person::generate(o.id+w.config.seed);
+  saved.person.fit(u);
+  u.side=o.owner;u.strike=o.strike;
+  const bool job=o.order.task==Task::Build || o.order.task==Task::Gather;
+  const Kind target=job && w.valid(o.order.target)?w.objects[o.order.target].kind:Kind::Count;
+  const bool working=job&&o.velocity.sq()<.01f&&o.alive();
+  auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,o.swing>=0);
+  if(kit.action==people::Action::Haul)kit.gear.cargo=std::array{people::Cargo::Fruit,people::Cargo::Logs,
+      people::Cargo::Stone,people::Cargo::Gold}[unsigned(o.cargo)];
+  float animTick=float(w.tick-1)+a;
+  u.phase=o.swing<0?1.f:std::clamp((animTick-o.swing)/spec(o.kind).cooldown,0.f,1.f);
+  if(working&&o.swing<0)u.phase=cycle(kit.action,time,u.seed);
+  u.hp=o.hp*100/o.maxHp;
+  u.selected=selected[o.id]!=0 && o.alive();
+  u.severed=o.lost;
+  u.checked=o.checked;
+  u.block=u.checked?std::max(0.f,.224f-(u.phase-contact)*.82f):0;
+  u.flinch=std::max(0.f,.29f-(animTick-o.stagger)*tickSeconds);
+  u.parry=std::clamp(.253f+(o.parrying-animTick)*tickSeconds,0.f,.419f);
+  u.death=o.alive()?0.f:std::max(0.f,(animTick-o.killed)*tickSeconds);
+  if(saved.tick!=w.tick){
+    // Integrate the stance model at 60 Hz, preserving the two endpoints of
+    // the current strategy tick for arbitrary display refresh rates.
+    u.velocity=(o.p-o.prev)*float(tickRate);
+    bool reset=saved.tick<0||saved.tick+1!=w.tick;
+    if(reset){
+      u.p=o.prev;u.facing=o.lastAngle;
+      u.lead=u.seed>.5f;
+      stepFeet(u,true,o.kind==Worker||o.kind==Trader);
+    }
+    auto old=u.feet;
+    if(o.alive()||saved.tick<0){
+      for(int j=1;j<=3;j++){
+        u.p=o.prev+(o.p-o.prev)*(j/3.f);u.facing=o.lastAngle+wrap(o.angle-o.lastAngle)*(j/3.f);
+        u.running+=(std::min(1.f,std::sqrt(u.velocity.sq())*.3f)-u.running)*.23f;
+        stepFeet(u,false,o.kind==Worker||o.kind==Trader);
+      }
+    }
+    for(int k=0;k<2;k++){
+      u.feet[k].previous=old[k].at;u.feet[k].lastLift=old[k].lift;u.feet[k].lastTurn=old[k].turn;
+    }
+    saved.tick=w.tick;
+  }
+  u.p=o.p;u.previous=o.prev;u.facing=o.angle;u.lastFacing=o.lastAngle;
+  V dye=colours[o.owner]*(.794f+.321f*u.seed);
+  characters.compose(saved.person,kit,u,root,a,time,o.id,dye,poses.emplace_back(),pieces);
+
+}
+
+void Actors::effects(const World& w,int local,float now,const Screen& screen){
+  float ppm=screen.h/screen.cam.view_height;
+  for(const auto& shot:w.missiles){
+    float t=std::clamp((now*tickRate-shot.start)/(shot.arrive-shot.start),0.f,1.f);
+    Point p=shot.a+(shot.b-shot.a)*t;
+    if(!inFrame(screen,p,6))continue;
+    Point to=shot.b-shot.a;
+    float d=std::sqrt(to.sq());
+    float start=shot.tower?4.87f:1.46f;
+    float alt=start*(1-t)+t+(.52f+.106f*d)*4*t*(1-t);
+    float upward=1-start+(.52f+.106f*d)*4*(1-2*t);
+    auto m=ground(p,std::atan2(to.x,to.z))*pitch(std::atan2(d,upward));
+    m.p.y+=alt;
+    add(art.id("arrow"),m);
+  }
+  for(auto& fx:w.effects){
+    if(!inFrame(screen,fx.p,5)||(!w.finished()&&!w.sight[local].at(fx.p)))continue;
+    float age=now-fx.tick*tickSeconds;
+    if(age<0)continue;
+    bool dead=fx.type==Effect::Fatal;
+    if(!dead&&fx.type!=Effect::Wound)continue;
+    if(dead){
+      float r=.319f*ease(age/1.11f);
+      if(r>.001f)add(17,scaled(ground(fx.p,random(fx.seed)*pi)*shift({0,.016f,0}),r,.03f,r*1.512f));
+    }
+    if(age>1 || !samples)continue;
+    int amount=ppm>75?(dead?43:21):6;
+    for(int k=0;k<amount;k++){
+      uint32_t seed=fx.seed+1181*k;
+      auto v=fx.dir*(.34f+random(seed)*3.141f)+right(fx.dir)*((random(seed+77)-.5f)*2.894f);
+      float t=age-.074f*random(seed+3);
+      if(t<0)continue;
+      Point at=fx.p+v*t;
+      auto m=ground(at);
+      m.p.y+=(fx.value>0&&fx.value<9?.43f:1.234f)+t*(random(seed+44)*3-1.2f)-4.905f*t*t;
+      if(m.p.y<heightAt(at.x,at.z))continue;
+      float r=.007f+random(seed+112)*.016f;
+      add(16,scaled(m*pitch(t*9),r,r*2.03f,r));
+    }
+  }
+}
+iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen,std::span<const int> selection){
+  begin();
+  rigs.resize(w.objects.size());selected.assign(w.objects.size(),0);
+  for(int id:selection)if(w.valid(id))selected[id]=1;
+  const float time=std::max(0.f,(w.tick-1+alpha)*tickSeconds);
+  auto submit=[&](int id){
+    const auto& o=w.objects[id];
+    if(!mobile(o.kind)||o.kind==Ram||!inFrame(screen,o.p,5.f)||!w.visible(local,o))return;
+    auto frame=ground(o.prev+(o.p-o.prev)*alpha,o.lastAngle+wrap(o.angle-o.lastAngle)*alpha);
+    human(w,o,alpha,time,frame);
+  };
+  for(int id:w.actors)if(w.valid(id))submit(id);
+  for(int id:w.remains)submit(id);
+  effects(w,local,time,screen);
+  return finish();
+}
+iso_crowd Actors::finish()const{
+  auto& mesh=art.mesh;
+  return {sizeof(iso_crowd),mesh.vertices.data(),uint32_t(mesh.vertices.size()),mesh.indices.data(),
+          uint32_t(mesh.indices.size()),poses.data(),uint32_t(poses.size()),samples,pieces.data(),
+          uint32_t(pieces.size()),sizeof(iso_crowd_vertex),art.revision};
+}
+} // namespace battle::rts

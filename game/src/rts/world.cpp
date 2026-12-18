@@ -39,9 +39,10 @@ bool World::visible(int player,const Object& o)const{
   if(finished()||!config.fog||player<0||allied(player,o.owner)||o.kind==Post||o.kind==Crag)return true;
   return sight[player].at(o.p)>=(o.owner<0?1:2);
 }
-World::World(Settings settings):config(std::move(settings)){
+World::World(Settings settings,Layout layout):config(std::move(settings)){
   if(!config.valid())throw std::invalid_argument("Select at least two opposing teams.");
-  generate();rebuild();vision();
+  if(layout)layout(*this);else generate();
+  rebuild();vision();
 }
 int World::spawn(Kind k,int owner,Point p,bool finished){
   if(objects.size()>=maxObjects)return 0;
@@ -149,7 +150,7 @@ void World::rebuild(){
   for(int id:structures)if(valid(id))space.add(id,objects[id].p);
   if(!changed)return;
   nav.rebuild();
-  for(auto& o:objects)if(o.id && !mobile(o.kind) && o.alive())nav.obstacle(o.p,o.radius());
+  for(auto& o:objects)if(o.id && !mobile(o.kind) && o.alive())nav.obstacle(o.p,o.kind==Kind::Tree?.39f:o.radius());
   changed=false;
 }
 int World::count(int player,Kind k,bool ready)const{

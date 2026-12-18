@@ -1,0 +1,57 @@
+#include "loadouts.hpp"
+namespace battle::rts {
+using namespace people;
+
+Loadout loadout(Kind role,Faction faction,int style,Kind target,bool working,bool carrying,bool attacking){
+  Loadout set;
+  auto& c=set.clothes;
+  if(role==Kind::Worker){
+    c.head=Headwear::Straw;
+    c.coat=Coat::Apron;
+    c.belt=true;
+    c.gloves=Gloves::Leather;
+    if(attacking){
+      set.gear.weapon=Weapon::Axe;
+      set.action=Action::Fell;
+    }else if(carrying&&!working){
+      set.action=Action::Haul;
+    }else if(target==Kind::Tree){
+      set.gear.weapon=Weapon::Axe;
+      if(working)set.action=Action::Fell;
+    }else if(target==Kind::Rock||target==Kind::Ore){
+      set.gear.weapon=Weapon::Pick;
+      if(working)set.action=Action::Mine;
+    }else if(target==Kind::Berries||target==Kind::Farm){
+      if(working)set.action=Action::Harvest;
+    }else if(target!=Kind::Count){
+      set.gear.weapon=Weapon::Hammer;
+      if(working)set.action=Action::Build;
+    }
+    return set;
+  }
+  if(role==Kind::Trader){
+    c.shirt=Shirt::Russet;
+    c.belt=true;
+    c.head=Headwear::Cap;
+    c.cloak=Cloak::Cape;
+    set.action=Action::Push;
+    return set;
+  }
+  c=Clothing::harness(style);
+  set.gear=Equipment::infantry(style);
+  if(role==Kind::Bowman){
+    set.gear={Weapon::Bow,Shield::None};
+    c.standard=false;c.cloak=Cloak::None;
+  }else{
+    if(role==Kind::Spear)set.gear.weapon=Weapon::Spear;
+    if(faction==Faction::Rome)set.gear.shield=Shield::Scutum;
+    if(faction==Faction::Greek)set.gear.shield=Shield::Aspis;
+  }
+  return set;
+}
+
+float cycle(Action action,float time,float seed){
+  float duration=action==Action::Harvest?1.65f:action==Action::Build?.833f:1.17f;
+  return std::fmod(time/(duration*(.953f+.094f*seed))+seed,1.f);
+}
+} // namespace battle::rts

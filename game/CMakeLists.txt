@@ -1,8 +1,10 @@
 add_subdirectory(landscape)
 
+add_subdirectory(src/people)
+
 add_library(tactics STATIC src/battle.cpp)
 target_include_directories(tactics PUBLIC src)
-target_link_libraries(tactics PUBLIC iso_options)
+target_link_libraries(tactics PUBLIC motion)
 
 add_library(strategy STATIC
   src/rts/rules.cpp src/rts/navigation.cpp src/rts/world.cpp src/rts/orders.cpp
@@ -12,9 +14,16 @@ target_link_libraries(strategy PUBLIC tactics)
 add_library(multiplayer STATIC src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp)
 target_link_libraries(multiplayer PUBLIC strategy ws2_32 iphlpapi)
 
-add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp)
-target_link_libraries(battle_art PUBLIC strategy iso realm gdi32 user32)
-add_executable(battle src/main.cpp)
+
+add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp
+  src/rts/actors.cpp src/rts/loadouts.cpp)
+target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
+add_executable(battle src/main.cpp src/inspection/app.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
+add_custom_target(battle_assets
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
+  VERBATIM)
+add_dependencies(battle battle_assets)
 target_link_libraries(battle PRIVATE battle_art multiplayer)
 
 if(BUILD_TESTING)
@@ -26,6 +35,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_poses PRIVATE battle_art)
   add_test(NAME poses COMMAND test_poses)
 
+  add_executable(test_people tests/test_people.cpp)
+  target_link_libraries(test_people PRIVATE battle_art)
+  add_dependencies(test_people battle_assets)
+  add_test(NAME people COMMAND test_people "$<TARGET_FILE_DIR:test_people>/art")
+
   add_executable(test_strategy tests/test_strategy.cpp)
   target_link_libraries(test_strategy PRIVATE strategy)
   add_test(NAME strategy COMMAND test_strategy)
@@ -35,3 +49,6 @@ if(BUILD_TESTING)
   add_test(NAME network COMMAND test_network)
   set_tests_properties(network PROPERTIES TIMEOUT 45)
 endif()
+
+add_executable(export_harness EXCLUDE_FROM_ALL tools/export_harness.cpp)
+target_link_libraries(export_harness PRIVATE battle_art)
