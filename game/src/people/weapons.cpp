@@ -46,7 +46,8 @@ void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,b
   switch(gear.weapon){
     case Weapon::Spear:a.mount(spear,MainHand);break;
     case Weapon::Pick:a.mount(pick,MainHand);break;
-    case Weapon::Hammer:a.mount(hammer,MainHand);break;
+    // The flat striking face of the hammer is on -X, unlike the axe edge and pick.
+    case Weapon::Hammer:a.mount(hammer,a.at(MainHand)*yaw(pi));break;
     case Weapon::Bow:{
       Basis grip=a.at(OffHand);
       Basis limbs=root*roll(.063f+.427f*(1-wave(phase,0,.41f,.898f)));

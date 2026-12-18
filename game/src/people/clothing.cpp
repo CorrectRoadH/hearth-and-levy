@@ -22,7 +22,8 @@ Wardrobe::Wardrobe(const Assets& library){
     auto fitted=[&](const char* part){return library.id(std::string(i?"f-":"m-")+part);};
     fit[i]={fitted("tunic"),fitted("doublet"),fitted("belt"),fitted("cape"),fitted("bib"),
       fitted("apron-l"),fitted("apron-r"),fitted("hem"),fitted("sleeve"),fitted("hose")};
-    glove[i]=library.id(i?"glove-r":"glove-l");
+    glove[i][0]=library.id(i?"glove-r":"glove-l");
+    glove[i][1]=library.id(i?"mitten-r":"mitten-l");
   }
   straw=library.id("straw");cap=library.id("cap");
   gaiter=library.id("gaiter");shoe=library.id("shoe");
@@ -71,7 +72,7 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
     }
     if(clothes.gloves!=Gloves::Gauntlets){
       a.hide(fore);
-      if(clothes.gloves==Gloves::Leather)a.mount(glove[i],fore);
+      if(clothes.gloves==Gloves::Leather)a.mount(glove[i][a.relaxed[i]],fore);
     }
     if(!clothes.cuisses){a.hide(thigh);a.mount(f.hose,thigh);}
     if(!clothes.greaves){a.hide(shin);a.mount(gaiter,shin);}

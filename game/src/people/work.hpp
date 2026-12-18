@@ -8,5 +8,5 @@ struct WorkPose {
   float tilt=0,sweep=0,edge=-pi*.5f;
   V hands[2];
 };
-WorkPose workPose(Grip grip,float phase,float bounce,float stride,float run);
+WorkPose workPose(Grip grip,float phase,float bounce,float stride,float run,float distance=1.25f);
 } // namespace battle::people

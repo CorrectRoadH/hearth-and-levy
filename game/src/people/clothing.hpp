@@ -32,6 +32,6 @@ class Wardrobe {
     uint32_t tunic, doublet, belt, cape, bib, apronLeft,apronRight,hem, sleeve, hose;
   };
   Fit fit[2];
-  uint32_t straw, cap, glove[2], gaiter, shoe;
+  uint32_t straw, cap, glove[2][2], gaiter, shoe;
 };
 } // namespace battle::people

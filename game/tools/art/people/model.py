@@ -1,18 +1,37 @@
 """Common anatomical parts. Nothing in this module knows an occupation, team or loadout."""
 from .patterns import *
 
-def grip_hand(sign,covered=False):
+def grip_hand(sign,covered=False,relaxed=False):
+    """Fingers close around the grip centre at 340 mm, thumb on the leading side."""
     b=Batch()
-    # Work gloves have a low cuff and folded fingers around a 32 mm round handle.
-    shell(b,[(-.375,.022,.038),(-.35,.045,.053),(-.312,.042,.048),(-.284,.036,.041),
-             (-.259,.044,.046),(-.241,.047,.053)],apron_dark if covered else sun_skin,28,10,caps=True)
-    if covered:seam(b,lambda a,t:(.047*sin(a),-.052*cos(a),-.244+.007*cos(a*2)),0,.004,leather)
-    for j in range(4):
-        y=-.034+.022*j
-        b.sweep([(sign*.029,y,-.309),(sign*.044,y,-.331),(sign*.044,y,-.361),(sign*.018,y,-.38),
-            (-sign*.013,y,-.371),(-sign*.024,y,-.355)], [.009,.012,.012,.011,.011,.007],brown if covered else sun_skin,9)
-    b.sweep([(-sign*.027,.027,-.305),(-sign*.041,.008,-.331),(-sign*.039,-.035,-.354),(0,-.044,-.359)],
-            [.014,.018,.016,.011],brown if covered else sun_skin,10)
+    hide=brown if covered else sun_skin
+    palm=apron_dark if covered else sun_skin
+    cuff=.044 if covered else .035
+    shell(b,[(-.352,.009,.031,0,sign*.024),(-.34,.017,.045,0,sign*.024),
+             (-.316,.024,.046,0,sign*.015),(-.294,.032,.039,0,sign*.005),
+             (-.27,cuff,.037,0,0),(-.25,cuff,.038,0,0),(-.231,.03,.031,0,0)],
+          palm,32,16,caps=True)
+    if covered:
+        b.lathe((0,0,0),[(-.28,.042,.041),(-.272,.046,.046),(-.241,.048,.049),
+            (-.237,.046,.046)],apron_dark,32,smooth=True)
+        for z in (-.273,-.243):b.hoop((0,0,z),.046,.002,brown)
+    for j,length in enumerate((.074,.081,.077,.063)):
+        y=-.033+.022*j
+        r=(.0116 if covered else .0106)*(1-.14*(j==3))
+        if relaxed:
+            pts=[(.022,-.316),(.025,-.338),(.023,-.339-length*.32),
+                 (.017,-.339-length*.62),(.006,-.338-length*.84),(-.006,-.338-length*.96),
+                 (-.01,-.338-length*.97)]
+        else:
+            pts=[(.023,-.314),(.032,-.333),(.029,-.353),(.015,-.367),
+                 (-.005,-.37),(-.022,-.359),(-.026,-.347)]
+        b.sweep([(sign*x,y,z) for x,z in pts],[r*k for k in (1.18,1.1,1,.97,.93,.83,.41)],hide,12)
+        b.blob((sign*.028,y,-.332),(.012,r,.014),hide,0,2,smooth=True)
+    b.blob((-sign*.014,-.019,-.302),(.023,.022,.031),hide,0,2,smooth=True)
+    thumb=[(-.019,-.023,-.294),(-.034,-.034,-.316),(-.038,-.033,-.333)]
+    thumb+=([(-.035,-.035,-.345),(-.029,-.034,-.351)] if relaxed else
+            [(-.038,-.016,-.352),(-.035,-.003,-.356)])
+    b.sweep([(sign*x,y,z) for x,y,z in thumb],[.018,.016,.014,.012,.007],hide,14)
     return b
 
 
@@ -77,7 +96,8 @@ def make(workshop):
     arm=form.solid('Arm',form.arm(),(.077,-.135,.956),(.61,.16,1.558),.006,mirror=False)
     for key,female in (('m-',False),('f-',True)):
         parts.extend((key+name,part) for name,part in anatomy(arm,female))
-    parts.extend([('hand-l',grip_hand(1)),('hand-r',grip_hand(-1))])
+    parts.extend([('hand-l',grip_hand(1)),('hand-r',grip_hand(-1)),
+                  ('rest-l',grip_hand(1,False,True)),('rest-r',grip_hand(-1,False,True))])
     discard_sources(before)
     workshop.section('Anatomy and grooming')
     for key,b in parts:workshop.add(key,b)

@@ -8,6 +8,8 @@ struct Attachments {
   const iso_crowd_instance& skeleton;
   iso_crowd_instance& visible;
   std::vector<iso_crowd_piece>& pieces;
+  // The pose and the clothing share one grip decision per hand.
+  bool relaxed[2]{};
   Basis at(Joint j)const{return readPose(skeleton.joints[unsigned(j)]);}
   void hide(Joint j)const{std::fill_n(visible.joints[unsigned(j)],12,0.f);}
   void mount(uint32_t model,Basis frame)const{

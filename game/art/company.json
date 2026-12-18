@@ -140,23 +140,43 @@
     ]
   },
   "hand-l": {
-    "vertices": 564,
-    "triangles": 1104,
+    "vertices": 1160,
+    "triangles": 2276,
     "degenerate_filtered": 0,
     "dimensions": [
-      0.1132,
-      0.1077,
-      0.1498
+      0.0951,
+      0.0964,
+      0.1486
     ]
   },
   "hand-r": {
-    "vertices": 564,
-    "triangles": 1104,
+    "vertices": 1160,
+    "triangles": 2276,
     "degenerate_filtered": 0,
     "dimensions": [
-      0.1143,
-      0.1075,
-      0.1494
+      0.0951,
+      0.0962,
+      0.1486
+    ]
+  },
+  "rest-l": {
+    "vertices": 1160,
+    "triangles": 2276,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0931,
+      0.0964,
+      0.192
+    ]
+  },
+  "rest-r": {
+    "vertices": 1160,
+    "triangles": 2276,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0931,
+      0.0962,
+      0.192
     ]
   },
   "m-tunic": {
@@ -380,23 +400,43 @@
     ]
   },
   "glove-l": {
-    "vertices": 876,
-    "triangles": 1728,
+    "vertices": 1800,
+    "triangles": 3552,
     "degenerate_filtered": 0,
     "dimensions": [
-      0.1132,
-      0.1118,
-      0.1577
+      0.0999,
+      0.0986,
+      0.1495
     ]
   },
   "glove-r": {
-    "vertices": 876,
-    "triangles": 1728,
+    "vertices": 1800,
+    "triangles": 3552,
     "degenerate_filtered": 0,
     "dimensions": [
-      0.1143,
-      0.1118,
-      0.1572
+      0.0999,
+      0.0984,
+      0.1495
+    ]
+  },
+  "mitten-l": {
+    "vertices": 1800,
+    "triangles": 3552,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0998,
+      0.0986,
+      0.1926
+    ]
+  },
+  "mitten-r": {
+    "vertices": 1800,
+    "triangles": 3552,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0999,
+      0.0984,
+      0.1926
     ]
   },
   "gaiter": {

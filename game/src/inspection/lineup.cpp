@@ -35,14 +35,17 @@ iso_crowd Fitting::lineup(Actors& renderer,float time) const {
       auto set=outfit<0?Fitting::preset(style):view.current;
       Motion pose;
       person.fit(pose);
+      // Comparable silhouettes without synchronising the entire row.
+      float localTime=time+random(128u+i*23u+style)*19.f;
       pose.facing=pose.lastFacing=-.178f+view.heading;
       pose.p=pose.previous={outfit<0?(j-2)*1.144f:row<0?(i-.5f)*1.41f:0.f,
                            row<0 && outfit<0?(i-.5f)*2.79f:0.f};
-      pose.phase=working?cycle(set.action,time,0):1.f;
+      pose.strike=view.strike;
+      pose.phase=working?(phaseOverride>=0?phaseOverride:cycle(set.action,time,0)):1.f;
       if(!working)set.action=Action::Ready;
       stepFeet(pose,true,style<3||style==7||style==8);
       auto root=shift({pose.p.x,heightAt(pose.p.x,pose.p.z),pose.p.z})*yaw(pose.facing);
-      renderer.submit(person,set,pose,root,time,3,colours[0]);
+      renderer.submit(person,set,pose,root,localTime,3,colours[0]);
     }
   }
   return renderer.finish();

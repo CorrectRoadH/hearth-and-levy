@@ -17,11 +17,11 @@ using game::check;
 double seconds(Timer::time_point time){return std::chrono::duration<double>(Timer::now()-time).count();}
 struct Options {
   Screen viewport{};
-  int body=-1,outfit=-1;
+  int body=-1,outfit=-1,weapon=-1,shield=-1,gloves=-1;
   int samples=-1,bench=0,heading=-1;
   float start=0,zoom=0;
   Point at{};
-  std::string shot,screen;
+  std::string shot,screen,review;
   bool smoke=false,validate=false,aim=false,hud=true,paused=false,pan=false;
   Faction faction=Faction::Medieval;
   Options(int argc,char** argv){
@@ -32,12 +32,16 @@ struct Options {
       if(arg=="--size"){viewport.w=std::stoi(next());viewport.h=std::stoi(next());}
       else if(arg=="--smoke")smoke=true;
       else if(arg=="--validate")validate=true;
+      else if(arg=="--review")review=next();
       else if(arg=="--shot")shot=next();
       else if(arg=="--screen")screen=next();
       else if(arg=="--body"){auto who=next();
         if(who!="male"&&who!="female")throw std::runtime_error("Body must be male or female");
         body=who=="female";
       }
+      else if(arg=="--weapon")weapon=std::stoi(next());
+      else if(arg=="--shield")shield=std::stoi(next());
+      else if(arg=="--gloves")gloves=std::stoi(next());
       else if(arg=="--outfit")outfit=std::stoi(next());
       else if(arg=="--bench")bench=std::stoi(next());
       else if(arg=="--time")start=std::stof(next());
@@ -57,7 +61,8 @@ struct Options {
     if(heading<0)heading=screen=="clash"?1:0;
     if(viewport.w<640||viewport.h<360||viewport.w>7680||viewport.h>4320||samples>64||samples< -1||
       start<0||start>3600||!std::isfinite(start)||!std::isfinite(zoom)||
-      !std::isfinite(at.x)||!std::isfinite(at.z)||bench<0||zoom<0||zoom>119||outfit< -1||outfit>9)
+      !std::isfinite(at.x)||!std::isfinite(at.z)||bench<0||zoom<0||zoom>119||outfit< -1||outfit>9||
+      weapon< -1||weapon>6||shield< -1||shield>4||gloves< -1||gloves>2)
       throw std::runtime_error("Invalid character scene options");
   }
 };
@@ -85,7 +90,7 @@ int inspectCharacters(int argc,char** argv){
   auto& s=o.viewport;
   const bool fitting=o.screen=="wardrobe";
 
-  const bool interactive=o.smoke||(o.shot.empty() && !o.bench);
+  const bool interactive=o.review.empty() && (o.smoke||(o.shot.empty() && !o.bench));
   HWND hwnd=interactive?windowFor(s,o.smoke):nullptr;
   auto before=Timer::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
@@ -119,6 +124,13 @@ int inspectCharacters(int argc,char** argv){
     studio=std::make_unique<Fitting>();
     studio->row=o.body;studio->select(o.outfit);studio->moving=o.pan;
     studio->hud=o.hud;studio->zoom=o.zoom;s.cam.heading=o.heading;
+    if(o.weapon>=0){
+      studio->current.gear.weapon=people::Weapon(o.weapon);
+      studio->current.action=o.weapon==2?people::Action::Fell:o.weapon==5?people::Action::Mine:
+        o.weapon==6?people::Action::Build:people::Action::Ready;
+    }
+    if(o.shield>=0)studio->current.gear.shield=people::Shield(o.shield);
+    if(o.gloves>=0)studio->current.clothes.gloves=people::Gloves(o.gloves);
     studio->camera(s);
   }
   iso_frame frame=ISO_INIT(iso_frame);
@@ -157,6 +169,47 @@ int inspectCharacters(int argc,char** argv){
   if(!studio)for(int t=0;t<int(o.start*tickRate)&&!world.finished();t++)world.step();
   std::printf("Ready in %.2f s\n",seconds(before));
   std::fflush(stdout);
+  if(!o.review.empty()){
+    if(!studio)throw std::runtime_error("Review requires --screen wardrobe");
+    const std::filesystem::path dir(o.review);
+    std::filesystem::create_directories(dir);
+    std::ofstream manifest(dir/"clips.csv");
+    manifest<<"clip,width,height,frames,seconds\n";
+    auto capture=[&](const char* clip,int outfit,float duration,bool active,Strike strike=Strike::right){
+      studio->row=-1;studio->select(outfit);studio->moving=active;studio->hud=false;
+      studio->strike=strike;
+      studio->zoom=active?3.22f:2.34f;
+      studio->camera(s);frame.camera=s.cam;
+      manifest<<clip<<','<<s.w<<','<<s.h<<",60,"<<duration<<'\n';
+      std::vector<uint8_t> buffer(size_t(s.w)*s.h*4);
+      std::ofstream stream(dir/(std::string(clip)+".rgba"),std::ios::binary);
+      for(int i=-6;i<60;i++){
+        float phase=std::max(i,0)/60.f;
+        studio->phaseOverride=phase;
+        auto cast=studio->lineup(scene,phase*duration);
+        frame.crowd=&cast;
+        check(iso_render(engine,&frame,nullptr));
+        if(i<0)continue;
+        check(iso_read_pixels(engine,buffer.data(),buffer.size()));
+        stream.write(reinterpret_cast<char*>(buffer.data()),std::streamsize(buffer.size()));
+        if(!stream)throw std::runtime_error("Cannot write review frames");
+      }
+      std::printf("Reviewed %s\n",clip);
+    };
+    capture("rest",0,8,false);
+    capture("carry-axe",1,8,false);
+    capture("guard",3,8,false);
+    capture("chop",1,1.17f,true);
+    capture("mine",7,1.17f,true);
+    capture("build",8,.833f,true);
+    capture("loose",6,1.17f,true);
+    capture("spear",5,.54f,true,Strike::thrust);
+    capture("cut-right",4,.64f,true);
+    capture("cut-left",4,.64f,true,Strike::left);
+    capture("thrust",4,.54f,true,Strike::thrust);
+    capture("overhead",4,.74f,true,Strike::overhead);
+    return 0;
+  }
   double accumulated=0;
   std::vector<double> times,gpu,game;
   iso_stats stats=ISO_INIT(iso_stats);

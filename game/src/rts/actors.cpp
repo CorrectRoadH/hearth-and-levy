@@ -29,6 +29,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
   u.side=o.owner;u.strike=o.strike;
   const bool job=o.order.task==Task::Build || o.order.task==Task::Gather;
   const Kind target=job && w.valid(o.order.target)?w.objects[o.order.target].kind:Kind::Count;
+  if(target==Tree)u.targetDistance=std::sqrt((o.p-w.objects[o.order.target].p).sq())/u.scale();
   const bool working=job&&o.velocity.sq()<.01f&&o.alive();
   auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,o.swing>=0);
   if(kit.action==people::Action::Haul)kit.gear.cargo=std::array{people::Cargo::Fruit,people::Cargo::Logs,

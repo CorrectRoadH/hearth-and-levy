@@ -53,8 +53,29 @@ int main(int argc,char** argv){
     Loadout worker=loadout(Kind::Worker,Faction::Medieval,7,Kind::Tree,true);
     Loadout soldier=loadout(Kind::Guard,Faction::Medieval,7);
     put({});
-    check(piece(head)&&piece(b==Body::Male?"m-tunic":"f-tunic")&&piece("hand-r"),"missing base model");
+    check(piece(head)&&piece(b==Body::Male?"m-tunic":"f-tunic")&&piece("rest-r")&&piece("rest-l"),"missing base model");
     check(!piece(b==Body::Male?"f-head":"m-head"),"two heads");
+    for(auto layer:{Gloves::None,Gloves::Leather,Gloves::Gauntlets}){
+      auto kit=soldier;
+      kit.clothes.gloves=layer;
+      kit.gear={};
+      put(kit);
+      for(int i:{0,1}){
+        if(layer==Gloves::Gauntlets){
+          check(present(out.joints[10+2*i]),"missing gauntlet");
+        }else{
+          check(piece(layer==Gloves::None?(i?"rest-r":"rest-l"):(i?"mitten-r":"mitten-l")),
+                "empty hand hidden");
+        }
+      }
+      for(auto w:{Weapon::Sword,Weapon::Axe,Weapon::Hammer,Weapon::Pick}){
+        kit.gear={w,Shield::Heater};
+        put(kit);
+        Basis grip=readPose(w==Weapon::Sword?out.joints[14]:w==Weapon::Axe?out.joints[23]:
+                            piece(w==Weapon::Hammer?"hammer":"pick"));
+        check(grip.x.z*(w==Weapon::Hammer?-1.f:1.f)>.3f,"edge facing backwards in guard");
+      }
+    }
     put(worker);
     check(piece(head)&&piece("straw")&&piece("glove-l")&&!piece("hand-l"),"work clothing coverage");
     check(piece(b==Body::Male?"m-apron-l":"f-apron-l"),"missing apron");

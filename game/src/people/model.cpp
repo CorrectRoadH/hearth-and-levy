@@ -23,7 +23,8 @@ Models::Models(const Assets& library) {
     const std::string style=i?"knot":"crop";
     hair[i][0]=library.id(style);hair[i][1]=library.id(style+"-under");
     beard[i]=library.id(i?"beard-full":"beard-short");
-    hand[i]=library.id(i?"hand-r":"hand-l");
+    hand[i][0]=library.id(i?"hand-r":"hand-l");
+    hand[i][1]=library.id(i?"rest-r":"rest-l");
   }
 }
 void Models::draw(const Attachments& a,const Person& person,Coverage covered)const{
@@ -39,7 +40,7 @@ void Models::draw(const Attachments& a,const Person& person,Coverage covered)con
     Joint upper=i?RightArm:LeftArm,fore=i?RightForearm:LeftForearm;
     if(!covered.upperArms)a.mount(f.arm,upper);
     if(!covered.forearms)a.mount(f.forearm,fore);
-    if(!covered.hands)a.mount(hand[i],fore);
+    if(!covered.hands)a.mount(hand[i][a.relaxed[i]],fore);
   }
 }
 } // namespace battle::people

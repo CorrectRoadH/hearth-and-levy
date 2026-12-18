@@ -32,6 +32,6 @@ class Models {
  private:
   struct Anatomy {uint32_t head,neck,arm,forearm;};
   Anatomy fit[2];
-  uint32_t hair[2][2],beard[2],hand[2];
+  uint32_t hair[2][2],beard[2],hand[2][2];
 };
 } // namespace battle::people

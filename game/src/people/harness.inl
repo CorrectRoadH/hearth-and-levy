@@ -239,14 +239,32 @@ void limbs(int k){
     band(-.238f,.066f,.068f,.011f,edge);
   }
   turn({{-.313f,.043f,.046f},{-.239f,.064f,.065f}},blueSteel);
-  turn({{-.395f,.024f,.031f},{-.368f,.05f,.051f},{-.314f,.048f,.052f},{-.296f,.042f,.043f}},belt);
-  if(middle()){
-    for(int j=0;j<4;j++){
-      float a=-.031f+.021f*j;
-      turn({{-.049f,.008f,.009f},{-.031f,.013f,.018f},{-.006f,.012f,.016f},{0,.008f,.009f}},
-            j==3?iron:steel,shift({s*.037f,-.325f,a})*roll(-s*.35f),7);
-    }
-    for(int j=0;j<3;j++)band(-.34f+.018f*j,.052f,.055f,.013f,blueSteel);
+  // A lined hand under the sliding plates. The shaft crosses the palm at
+  // y=-.34 along the local z axis. Close both ends even at the coarsest detail.
+  turn({{-.365f,0,0},{-.357f,.027f,.041f},{-.333f,.034f,.049f},
+        {-.305f,.037f,.046f},{-.277f,.04f,.042f}},belt,shift({s*.01f,0,0}));
+  auto link=[&](V a,V b,float r,Paint mat){
+    V axis=b-a,y=axis.unit();
+    V x=V{0,0,1}.cross(y).unit();
+    float h=std::sqrt(axis.dot(axis));
+    turn({{-.64f*r,0,0},{-.35f*r,.86f*r,.86f*r},{0,r,r},{h,r,r},
+          {h+.35f*r,.89f*r,.89f*r},{h+.68f*r,0,0}},mat,
+          {x,y,x.cross(y),a},fine()?12:7);
+  };
+  for(int j=0;j<4;j++){
+    float z=.0345f-.023f*j,r=j==3?.0105f:.0118f;
+    V knuckle{s*.039f,-.346f,z},bend{s*.023f,-.372f,z};
+    link({s*.039f,-.314f,z},knuckle,r,blueSteel);
+    link(knuckle,bend,r,steel);
+    link(bend,{-s*.007f,-.376f,z},r*.94f,iron);
+    link({-s*.007f,-.376f,z},{-s*.027f,-.354f,z},r*.91f,boots);
+    if(fine())pin({s*.047f,-.349f,z},.0041f,edge);
+  }
+  link({-s*.022f,-.30f,.026f},{-s*.038f,-.332f,.036f},.018f,iron);
+  link({-s*.038f,-.332f,.036f},{-s*.038f,-.359f,.008f},.014f,blueSteel);
+  for(int j=0;j<3;j++){
+    float y=-.291f-.014f*j;
+    link({s*.041f,y,-.033f},{s*.041f,y+.003f,.033f},.009f,steel);
   }
 }
 void shield(){

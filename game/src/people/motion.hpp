@@ -54,6 +54,8 @@ struct Motion {
   Point p, previous, velocity;
   float facing = 0, lastFacing = 0, gait = 0, running = 0, stride = 0, seed = 0;
   int side = 0, wing = 0, hp = 100;
+  float targetDistance=1.25f;
+  bool emptyLeft=false,emptyRight=false;
   bool selected = false, checked = false;
   int severed = 0;  // lower limb joint detached at a fatal cut
   Strike strike = Strike::right;

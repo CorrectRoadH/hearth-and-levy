@@ -54,7 +54,16 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   const bool labour=grip>=Grip::Relaxed;
   const float phase=labour?u.phase:std::max(0.f,u.phase-rewind/u.duration());
   const float run=u.running*(1-fall);
-  const float breath=std::sin((time-t)*(2.76f+style)+u.seed*26);
+  // Respiration, load transfer and attention have different rhythms. Only
+  // the ribs rise on inhalation. Weight settles over a planted foot.
+  float seconds=time-t, clock=seconds*(1.31f+.33f*build)+u.seed*26;
+  float breath=std::sin(clock-.16f*std::cos(clock));
+  float restWeight=(1-run)*(1-fall)*(1-ease(phase/.18f)+ease((phase-.79f)/.21f));
+  float balance=std::sin(seconds*(.59f+.14f*style)+u.seed*13);
+  float settle=restWeight*(.63f*balance+.37f*std::sin(.39f*seconds+style*31));
+  float glance=std::fmod(seconds+u.seed*15.f,15.f);
+  float attention=restWeight*(.25f*(ease((glance-2.f)/.61f)-ease((glance-3.9f)/.89f))
+                   -.19f*(ease((glance-9.f)/.72f)-ease((glance-10.f)/.71f)));
   const bool stab=u.strike==Strike::thrust,high=u.strike==Strike::overhead;
   const float side=u.strike==Strike::left ? 1.f : -1.f;
   const float load=wave(phase,0,.285f,.54f)*(1-fall);
@@ -82,23 +91,23 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   }
   float stride=std::clamp((feet[0].z-feet[1].z)*1.31f,-1.f,1.f)*run;
   float spring=std::max(feet[0].y,feet[1].y)-.099f;
-  const float bounce=(.008f*breath-.033f*run+.184f*spring)*(1-fall);
+  const float bounce=(-.033f*run+.184f*spring)*(1-fall);
   // Hips rotate before the shoulder, then the wrist and blade sweep across.
   float hipTwist=-.148f*(1-run)+side*(.195f*load-.235f*wave(phase,.23f,.526f,.846f))-.158f*stride;
-  float twist=-.238f*(1-run)+.198f*stride+.041f*breath-.24f*guard+.235f*brace;
+  float twist=-.238f*(1-run)+.198f*stride+.011f*breath-.24f*guard+.235f*brace;
   twist+=side*(stab||high?.21f:.44f)*load+(side>0?-.193f:.669f)*drive-.26f*rebound;
   twist+=(side>0?-.31f:.40f)*wave(phase,.536f,.721f,.992f)*(u.checked?.13f:1.f);
   const float draw=wave(phase,.025f,.49f,.82f);
   if(grip==Grip::Bow)twist=-.83f*draw-.1f;
   if(grip==Grip::Tool)twist=-.24f*load+.32f*drive+.17f*stride;
   if(grip==Grip::Cart)twist=.04f*stride;
-  V hips={.022f*breath+.033f*drive-.036f*stride,.919f+bounce-.054f*load-.071f*drive-.047f*guard,
+  V hips={.024f*settle+.033f*drive-.036f*stride,.919f+bounce-.054f*load-.071f*drive-.047f*guard,
           .131f*drive-.045f*load-.061f*rebound-.073f*recoil-.052f*brace};
   people::WorkPose work;
   if(labour){
-    work=people::workPose(grip,phase,bounce,stride,run);
+    work=people::workPose(grip,phase,bounce,stride,run,u.targetDistance);
     hipTwist=work.pelvis;twist=work.twist;
-    hips={.014f*breath-.028f*stride,.919f+bounce-work.drop,work.shift};
+    hips={.028f*settle-.028f*stride,.919f+bounce-work.drop,work.shift};
   }
   hips.y-=.24f*buckle;
   hips.z-=.056f*buckle;
@@ -108,21 +117,25 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     hips.y=std::min(hips.y,feet[k].y+std::sqrt(std::max(.472f,.855f*.855f-d.x*d.x-d.z*d.z)));
   }
   hips=hips*(1-fall)+V{0,.802f,.012f}*fall;
+  hipTwist+=.037f*settle;
+  twist+=-.046f*settle+.011f*attention;
+  hips.y-=.004f*settle*settle;
   Basis waist=shift(hips)*yaw(hipTwist*(1-fall));
   set(0,scaled(waist,width,1,width));
   float lean=.084f+.153f*run+.155f*drive-.121f*load-.227f*recoil+.077f*guard-.105f*brace;
   if(grip==Grip::Tool)lean+=.39f*drive;
   if(grip==Grip::Cart)lean=.17f+.06f*run;
   if(labour)lean=work.lean;
-  Basis chest=shift(hips)*yaw(twist*(1-fall))*pitch(lean*(1-fall)+.167f*buckle)*
-       roll((labour?work.bank:side*.104f*load-.086f*drive-.091f*recoil-.045f*stride)*(1-fall));
+  lean-=.012f*breath*(1-fall);
+  Basis chest=shift(hips+V{0,.004f*breath*(1-fall),0})*yaw(twist*(1-fall))*pitch(lean*(1-fall)+.167f*buckle)*
+       roll((labour?work.bank:side*.104f*load-.086f*drive-.091f*recoil-.045f*stride)*(1-fall)+.022f*settle);
   set(1,scaled(chest,width,1,width));
-  set(helm,shift(chest.at({0,.661f,.015f}))*yaw(.182f*twist+.052f*breath+.41f*fall)*
-        pitch(.065f+.048f*run+.114f*guard-.18f*recoil-.101f*fall));
+  set(helm,shift(chest.at({0,.661f,.015f}))*yaw(.182f*twist+.008f*breath+attention+.41f*fall)*
+        pitch(.041f+.014f*std::sin(.81f*seconds+style*12)+.048f*run+.114f*guard-.18f*recoil-.101f*fall));
   set(22,waist*shift({.192f*width,.084f,-.037f})*pitch(.987f+.063f*stride)*roll(.174f));
   {
     set(21,shift(chest.at({0,.474f,-.127f}))*yaw(twist*.51f)*
-        pitch(.31f*run+.053f*breath+.089f*stride-.28f*fall)*roll(.069f*breath-.098f*stride));
+        pitch(.31f*run+.012f*breath+.089f*stride-.28f*fall)*roll(.019f*settle-.098f*stride));
   }
   for(int k=0;k<2;k++){
     const float s=k?-1.f:1.f;
@@ -153,9 +166,9 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
         action+=((u.checked?deflected:end)-impact)*through;
         return action+(ready-action)*recover;
       };
-      const float rest=.231f+.64f*style+.129f*stride+.067f*breath;
-      float guardHeight=1.038f+.211f*style+bounce;
-      float poised=.282f+.17f*stride+.029f*breath;
+      const float rest=.914f+.177f*style+.129f*stride+.012f*breath;
+      float guardHeight=.971f+.074f*style+bounce;
+      float poised=.282f+.17f*stride+.008f*breath;
       if(stab){
         hand={path(-.348f,-.353f,-.092f,-.162f,-.46f),
           path(guardHeight,1.14f,1.31f,1.14f,1.26f),path(poised,.018f,.832f,.588f,.224f)};
@@ -176,7 +189,10 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
         sweep=path(.165f-.402f*run,side*(side>0?1.13f:1.916f),.132f-side*.129f,-side*1.266f,side*.872f);
         edgeAngle=side>0?pi:.036f;
       }
-      edgeAngle*=cock*(1-recover);
+      // The long edge runs along +X in the original weapon meshes.
+      // Roll from forward guard into the authored cutting plane and back.
+      if(edgeAngle>pi*.5f)edgeAngle-=2*pi;
+      edgeAngle=-pi*.5f+(edgeAngle+pi*.5f)*cock*(1-recover);
       sweep+=(.165f-.402f*run-(stab?.114f:high?.091f:.165f-.402f*run))*(1-cock+recover);
       hand.x+=((stab?.348f:high?.347f:.361f)-.361f)*(1-cock+recover);
       hand=hand+V{-.094f*guard,-.047f*recoil,-.077f*recoil-.077f*guard};
@@ -202,20 +218,41 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     }else if(grip==Grip::Cart){
       hand={s*.433f,.912f+bounce*.33f,-.064f};
     }
+    if(grip==Grip::Sword && ((k&&u.emptyRight)||(!k&&u.emptyLeft)))
+      hand={s*.299f,.804f+bounce,.123f-s*.2f*stride};
+    if(grip==Grip::Relaxed || (grip==Grip::Tool&&!k)){
+      hand={s*(.268f+.018f*build),.791f+bounce,.117f-s*.22f*stride};
+    }
+    if(grip==Grip::Tool&&k){
+      hand.x-=.043f;hand.z-=.037f;hand.y-=.05f;
+      tilt+=.233f*restWeight;
+    }
+    hand=hand+V{.019f*settle,(s*.006f*settle+.003f*breath)*restWeight,
+                s*.013f*settle+.005f*std::sin(clock-.65f)*restWeight};
+    tilt+=.013f*settle;
     hand=hand*(1-fall)+V{s*(.604f+.145f*style),.582f+.385f*build,.022f}*fall;
     V reach=hand-shoulder;
     if(reach.dot(reach)>.668f*.668f)hand=shoulder+reach.unit()*.668f;
     V elbow=bend(shoulder,hand,{s*(.61f+fall),-1,-.58f+.39f*fall},.34f);
     set(9+k*2,limb(shoulder,elbow,.34f));
-    set(10+k*2,limb(elbow,hand,.34f));
+    Basis forearm=limb(elbow,hand,.34f);
+    // Roll the wrist towards the handle. Limit pronation near full
+    // extension, where projection onto the wrist plane is ill-conditioned.
+    if((k&&!u.emptyRight)||(!k&&!u.emptyLeft)){
+      V shaft=k?(yaw(sweep)*pitch(tilt)).y:V{0,1,0};
+      float x=shaft.dot(forearm.x),z=shaft.dot(forearm.z);
+      float rollAngle=std::atan2(x,std::max(.2f,z));
+      forearm=forearm*yaw(rollAngle*.89f);
+    }
+    set(10+k*2,forearm);
     if(!k)
       set(board,shift(hand)*yaw((.434f+.207f*style-.439f*guard+.444f*drive+.185f*stride)*(1-fall))*
-          pitch((.025f-.201f*guard+.112f*brace-.071f*stride)*(1-fall))*roll(.123f*breath+.342f*fall));
+          pitch((.025f-.201f*guard+.112f*brace-.071f*stride)*(1-fall))*roll(.015f*breath+.342f*fall));
     else
       set(blade,shift(hand)*yaw(sweep*(1-fall)-1.57f*fall)*pitch(tilt*(1-fall)+1.916f*fall)*yaw(edgeAngle));
   }
-  set(15, shift(chest.at({.12f, .25f, -.235f})) * roll(.077f * breath) * pitch(-.14f + .07f * stride) *
-                yaw(.3f * breath + .24f));
+  set(15, shift(chest.at({.12f, .25f, -.235f})) * roll(.015f * breath) * pitch(-.14f + .07f * stride) *
+                yaw(.035f * breath + .24f));
 
   if (u.severed) {
     // Evaluate the exact launch pose even when a frame was skipped or the camera just arrived.
@@ -259,15 +296,15 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     writePose(out.joints[joint], detached);
     auto gear = move * readPose(start.joints[attached]);
     if (!leg) {
-      float settle = ease((t - landTime + .1f) / .27f);
+      float settled = ease((t - landTime + .1f) / .27f);
       float a = std::atan2(gear.y.x, gear.y.z);
       Basis rest = yaw(a) * pitch(joint == 10 ? -1.57f : 1.57f);
       if (joint == 12) rest = rest * roll(1.57f);
-      gear.x = gear.x * (1 - settle) + rest.x * settle;
-      gear.y = gear.y * (1 - settle) + rest.y * settle;
-      gear.z = gear.z * (1 - settle) + rest.z * settle;
-      gear.p.y = gear.p.y * (1 - settle) +
-                 (heightAt(gear.p.x, gear.p.z) + (joint == 10 ? .06f : .04f) - .95f * ease((t - 20) / 2)) * settle;
+      gear.x = gear.x * (1 - settled) + rest.x * settled;
+      gear.y = gear.y * (1 - settled) + rest.y * settled;
+      gear.z = gear.z * (1 - settled) + rest.z * settled;
+      gear.p.y = gear.p.y * (1 - settled) +
+                 (heightAt(gear.p.x, gear.p.z) + (joint == 10 ? .06f : .04f) - .95f * ease((t - 20) / 2)) * settled;
     }
     writePose(out.joints[attached], gear);
     auto upper = readPose(out.joints[joint - 1]);

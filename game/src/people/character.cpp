@@ -5,10 +5,16 @@ void Characters::compose(const Person& person,const Loadout& look,const Motion& 
     float alpha,float time,int style,V colour,iso_crowd_instance& result,
     std::vector<iso_crowd_piece>& pieces)const{
   iso_crowd_instance skeleton;
-  animate(motion,skeleton,alpha,time,style,look.grip());
+  Motion pose=motion;
+  pose.emptyLeft=look.gear.shield==Shield::None && look.gear.weapon!=Weapon::Bow;
+  pose.emptyRight=look.gear.weapon==Weapon::None;
+  animate(pose,skeleton,alpha,time,style,look.grip());
   skeleton.tint[0]=colour.x;skeleton.tint[1]=colour.y;skeleton.tint[2]=colour.z;
   result=skeleton;
   Attachments a{skeleton,result,pieces};
+  const bool free=look.action==Action::Ready;
+  a.relaxed[0]=free && look.gear.shield==Shield::None && look.gear.weapon!=Weapon::Bow;
+  a.relaxed[1]=free && look.gear.weapon==Weapon::None;
   models.draw(a,person,look.clothes.coverage());
   wardrobe.dress(a,person.body,look.clothes);
   armoury.equip(a,look.gear,root,motion.phase,motion.alive());

@@ -2,7 +2,7 @@
 namespace battle::people {
 // The load, turn, press and recovery curves are adapted from the original
 // RPG character work.js. The same two-bone solver handles combat and work.
-WorkPose workPose(Grip grip,float phase,float bounce,float stride,float run){
+WorkPose workPose(Grip grip,float phase,float bounce,float stride,float run,float distance){
   WorkPose p;
   p.hands[0]={.279f,.822f+bounce,.122f-.234f*stride};
   p.hands[1]={-.279f,.822f+bounce,.122f+.234f*stride};
@@ -48,7 +48,13 @@ WorkPose workPose(Grip grip,float phase,float bounce,float stride,float run){
   p.hands[1]={-.323f+.247f*drive-.027f*lift,.963f+bounce+.543f*lift+
     (hammer?.081f:low?-.246f:-.095f)*drive+.05f*recoil,
     .229f+.119f*stride+(hammer?.468f:.352f)*drive+.242f*arc-.147f*lift};
-  p.tilt=.568f-1.44f*lift+(low?1.42f:1.053f)*drive-.093f*recoil;
+  // Reach the near face of the trunk with the bit, keeping the poll behind it.
+  if(grip==Grip::Chop){
+    float extension=std::clamp(distance-1.25f,-.105f,.14f);
+    p.hands[1].z+=(.056f+extension)*drive;
+    p.lean+=.085f*drive;
+  }
+  p.tilt=.568f-1.44f*lift+(low?1.42f:hammer?1.053f:.665f)*drive-.093f*recoil;
   p.sweep=.115f-.55f*lift;
   if(!hammer){
     V guide=p.hands[1]+(yaw(p.sweep)*pitch(p.tilt)).y*(-.132f-.016f*load);

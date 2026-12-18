@@ -206,6 +206,7 @@ def make(workshop):
     straw=Batch()
     hat(straw)
     parts.extend([('straw',straw),('cap',cap()),('glove-l',grip_hand(1,True)),('glove-r',grip_hand(-1,True)),
+        ('mitten-l',grip_hand(1,True,True)),('mitten-r',grip_hand(-1,True,True)),
         ('gaiter',legs(hose,boots,'shin')),('shoe',legs(hose,boots,'foot'))])
     discard_sources(before)
     workshop.section('Tailoring')
