@@ -66,6 +66,6 @@ Run the hidden-window input check and a reproducible offscreen stress test with 
 
 ## Sources and licence
 
-[MIT](LICENSE). The engine and game landscape helpers derive from [iso-native at 5df43f7](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf) with the crowd, ray tracing, vegetation update and overlay changes included here. The original rig and clothing are under [game/assets/hero](game/assets/hero). The armoured fighters themselves are generated in [game/src/army.cpp](game/src/army.cpp) and [game/src/harness.inl](game/src/harness.inl).
+[MIT](LICENSE). The engine and game landscape helpers derive from [iso-native at 5df43f7](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf) with the crowd, ray tracing, vegetation update and overlay changes included here. The armoured fighters are generated in [game/src/army.cpp](game/src/army.cpp) and [game/src/harness.inl](game/src/harness.inl).
 
 [TreeGen](treegen) is a source snapshot of [treegen-native at f7b595a](https://github.com/SamG-Coder/treegen-native/tree/f7b595af7b1575b7dd7fb67f33c2697b9152f6f3). Its [MIT licence](treegen/LICENSE) and the [engine licence](engine/LICENSE) are included.
