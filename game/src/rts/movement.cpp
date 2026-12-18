@@ -65,7 +65,12 @@ void World::unit(Object& u){
     case Task::Garrison:{
       if(!valid(u.order.target)){next(u);break;}
       auto& b=objects[u.order.target];
-      if(int(b.sheltered.size())>=garrisonLimit(b.kind)){next(u);break;}
+      int places=garrisonLimit(b.kind);
+      if(managed&&b.complete()&&b.owner==u.owner){
+        if(b.kind==House)places=4;
+        if(b.kind==Forge||b.kind==Barracks||b.kind==Range||b.kind==Market)places=2;
+      }
+      if(int(b.sheltered.size())>=places){next(u);break;}
       if(approach(u,b,1.25f)){
         u.inside=b.id;b.sheltered.push_back(u.id);
         issue(u,{});

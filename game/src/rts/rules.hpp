@@ -22,7 +22,7 @@ enum class Kind : uint8_t {
 enum class Tech : uint8_t { Town, Harvest, Saw, Masonry, Blades, Armour, Fletching, Caravan, Count };
 enum class Task : uint8_t { Idle, Move, AttackMove, Patrol, Guard, Gather, Deposit, Build, Trade, Attack, Garrison };
 enum class Verb : uint8_t { Go, AttackMove, Patrol, Hold, Stop, Target, Build, Train, Research, Cancel, Rally,
-  Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation };
+  Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation, Project, Pledge, Assign, Release };
 enum class Formation : uint8_t { Line, Column, Square, Loose };
 struct Slot {
   Seat seat=Seat::Open;

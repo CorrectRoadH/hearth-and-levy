@@ -25,7 +25,7 @@ iso_crowd Army::pose(const Battle& sim, const iso_camera& camera, int width, int
   poses.resize(visible.size());
   std::for_each(std::execution::par, poses.begin(), poses.end(), [&](iso_crowd_instance& pose) {
     int id = visible[&pose - poses.data()];
-    animate(sim.units[id], pose, sim.alpha, sim.time(), id);
+    animate(sim.units[id], pose, sim.alpha, sim.time(), id,people::Equipment::infantry(id).grip(people::Action::Ready));
     people::dressInfantry(pose,id);
   });
   pieces.clear();

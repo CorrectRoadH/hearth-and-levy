@@ -40,10 +40,18 @@ iso_crowd Fitting::lineup(Actors& renderer,float time) const {
       pose.facing=pose.lastFacing=-.178f+view.heading;
       pose.p=pose.previous={outfit<0?(j-2)*1.144f:row<0?(i-.5f)*1.41f:0.f,
                            row<0 && outfit<0?(i-.5f)*2.79f:0.f};
-      pose.strike=view.strike;
-      pose.phase=working?(phaseOverride>=0?phaseOverride:cycle(set.action,time,0)):1.f;
-      if(!working)set.action=Action::Ready;
+      // Reset only the preview's foot anchors. Varying the step target
+      // with strike phase during reset used to skate the lead boot.
+      pose.planted=true;
       stepFeet(pose,true,style<3||style==7||style==8);
+      float duration=set.gear.weapon==Weapon::Bow?1.55f:set.gear.weapon==Weapon::Spear?1.05f:.85f;
+      if(set.gear.weapon==Weapon::Axe&&set.gear.shield!=Shield::None)set.action=Action::Fight;
+      if(set.gear.weapon==Weapon::Sword||set.action==Action::Fight)
+        pose.strike=Strike(int(time/duration)%4);
+      if(set.gear.weapon==Weapon::Spear)pose.strike=Strike::thrust;
+      bool work=set.action!=Action::Ready&&set.action!=Action::Fight;
+      pose.phase=working?(work?cycle(set.action,time,.5f):std::fmod(time/duration,1.f)):1.f;
+      if(!working)set.action=Action::Ready;
       auto root=shift({pose.p.x,heightAt(pose.p.x,pose.p.z),pose.p.z})*yaw(pose.facing);
       renderer.submit(person,set,pose,root,localTime,3,colours[0]);
     }

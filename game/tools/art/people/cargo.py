@@ -42,7 +42,52 @@ def basket(content):
         else:b.blob(p,(.059,.052,.058),ore if content=='gold' and i%3==1 else slate,.19,2,smooth=True)
     return b
 
+def handcart():
+    from forms import iron, brass, leather
+    b=Batch()
+    # A pegged bed on a cross axle. The handles line up with the palm sockets.
+    for i in range(9):
+        b.box(((i-4)*.079,-1.06,.48),(.076,.93,.04),board if i%2 else timber)
+    for y in (-.68,-1.39):b.box((0,y,.43),(.78,.094,.068),oak)
+    for s in (-1,1):
+        x=.315*s
+        b.beam((x,-.38,.87),(x,-1.38,.404),.049,oak)
+        b.rod((x,-.268,.88),(x,-.438,.88),.024,leather,20)
+        for y in (-.29,-.415):
+            b.rod((x,y,.88),(x,y-.009,.88),.026,brass,20)
+        for y in (-.63,-1.065,-1.48):
+            b.box((s*.349,y,.65),(.04,.045,.44),oak)
+            for j in range(3):
+                b.blob((s*.381,y,.561+.117*j),(.008,.01,.01),iron,0,2,smooth=True)
+        for j in range(3):
+            z=.561+.117*j
+            b.box((s*.364,-1.06,z),(.022,.921,.105),timber if j%2 else board)
+            b.box((0,-1.06+s*.455,z),(.723,.023,.105),board)
+        for y in (-.86,-1.27):
+            b.blob((s*.149,y,.669),(.15,.172,.215),thatch,.027,3,smooth=True)
+            b.hoop((s*.149,y,.845),.061,.008,leather)
+    b.rod((-.506,-1.06,.36),(.506,-1.06,.36),.041,iron,24)
+    return b
+
+def wheel():
+    from forms import iron, brass
+    b=Batch()
+    for i in range(14):
+        a=2*pi*i/14
+        b.rod((0,0,0),(0,.338*cos(a),.338*sin(a)),.017,oak,14,.012,True)
+    b.rod((-.061,0,0),(.061,0,0),.073,timber,32)
+    for s in (-1,1):
+        b.hoop((s*.047,0,0),.073,.007,iron,rot(pi*.5,'Y'))
+        b.hoop((s*.019,0,0),.33,.022,oak,rot(pi*.5,'Y'),64)
+        for i in range(14):
+            a=2*pi*i/14
+            b.blob((s*.039,.33*cos(a),.33*sin(a)),(.008,.009,.009),brass,0,1,smooth=True)
+    b.hoop((0,0,0),.334,.027,iron,rot(pi*.5,'Y'),64,12)
+    return b
+
 def make(workshop):
     workshop.section('Cargo')
+    workshop.add('handcart',handcart())
+    workshop.add('wheel',wheel())
     workshop.add('logs',logs())
     for label in ('fruit','gold','stone'):workshop.add(label+'-basket',basket(label))

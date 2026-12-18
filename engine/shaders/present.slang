@@ -82,6 +82,7 @@ float4 presentFragment(float4 position : SV_Position) : SV_Target {
   if (view.softness > 0.0) { colour = lerp(colour, blurredWorld(pixel), min(view.softness, 1.0)); }
   colour = withActors(pixel, withMarker(pixel, colour));
   switch (view.debugView) {
+    case 6u: { return float4(0,0,0,1); }
     case 1u: { return float4(sqrt(albedoMean[pixel].rgb), 1.0); }
     case 2u: { return float4(normalBuffer[pixel].xyz * 0.5 + 0.5, 1.0); }
     case 3u: { return float4(agx(irradiance[pixel].rgb * 0.3 * view.exposure), 1.0); }

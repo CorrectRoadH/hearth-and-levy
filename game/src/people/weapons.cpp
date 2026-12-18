@@ -9,26 +9,43 @@ Grip Equipment::grip(Action action)const{
   if(weapon==Weapon::Bow)return Grip::Bow;
   if(weapon==Weapon::Spear)return Grip::Spear;
   if(weapon==Weapon::Sword)return Grip::Sword;
-  if(action==Action::Fell && weapon==Weapon::Axe)return Grip::Chop;
+  if(action==Action::Fell && weapon==Weapon::Axe&&shield==Shield::None)return Grip::Chop;
   if(action==Action::Mine && weapon==Weapon::Pick)return Grip::Mine;
   if(action==Action::Build && weapon==Weapon::Hammer)return Grip::Hammer;
-  if(weapon==Weapon::Axe&&shield!=Shield::None)return Grip::Sword;
+  if(weapon==Weapon::Axe&&(shield!=Shield::None||action==Action::Fight))return Grip::BattleAxe;
+  if(weapon==Weapon::Pick)return Grip::Pick;
+  if(weapon==Weapon::Hammer)return Grip::Mallet;
   if(weapon!=Weapon::None)return Grip::Tool;
   if(action==Action::Push)return Grip::Cart;
   if(action==Action::Harvest)return Grip::Pluck;
-  if(action==Action::Haul)return Grip::Carry;
+  if(action==Action::Haul){
+    if(cargo==Cargo::Logs)return Grip::Timber;
+    if(cargo==Cargo::Stone)return Grip::Stone;
+    if(cargo==Cargo::Gold)return Grip::Ore;
+    return Grip::Carry;
+  }
   return shield==Shield::None?Grip::Relaxed:Grip::Sword;
 }
 
 Armoury::Armoury(const Assets& a):spear(a.id("spear")),hammer(a.id("hammer")),pick(a.id("pick")),
   bow(a.id("bow")),arrow(a.id("arrow")),quiver(a.id("quiver")),string(a.id("string")),
   scutum(a.id("scutum")),aspis(a.id("aspis")),
-  loads{a.id("fruit-basket"),a.id("logs"),a.id("stone-basket"),a.id("gold-basket")}{}
+  loads{a.id("fruit-basket"),a.id("logs"),a.id("stone-basket"),a.id("gold-basket")},
+  cart(a.id("handcart")),wheel(a.id("wheel")){
+  for(int i=0;i<6;i++)stave[i]=a.id("stave-"+std::to_string(i));
+}
+
+void Armoury::handcart(const Attachments& a,Basis root,float gait)const{
+  a.mount(cart,root);
+  for(float s:{-1.f,1.f})
+    a.mount(wheel,root*shift({s*.444f,.36f,1.06f})*pitch(gait));
+}
 
 void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,bool alive)const{
   using enum Joint;
   if(alive && gear.cargo!=Cargo::None){
     root.p=(a.at(OffHand).p+a.at(MainHand).p)*.5f;
+    if(gear.cargo==Cargo::Logs)root.p=root.at({0,.073f,0});
     a.mount(loads[unsigned(gear.cargo)-1],root);
   }
   if(gear.weapon!=Weapon::Sword)a.hide(Scabbard);
@@ -50,22 +67,39 @@ void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,b
     case Weapon::Hammer:a.mount(hammer,a.at(MainHand)*yaw(pi));break;
     case Weapon::Bow:{
       Basis grip=a.at(OffHand);
-      Basis limbs=root*roll(.063f+.427f*(1-wave(phase,0,.41f,.898f)));
+      float open=ease(phase/.305f)-ease((phase-.736f)/.264f);
+      Basis limbs=root*roll(.44f-.402f*open);
       limbs.p=grip.p;
       if(!alive)limbs=grip;
       a.mount(bow,limbs);
       a.mount(quiver,a.at(Torso)*shift({-.108f,.248f,-.208f})*roll(.475f));
-      V rest=limbs.at({0,0,-.204f});
-      float draw=alive?ease(phase/.29f)*(1-ease((phase-contact)/.048f)):0.f;
-      V nock=rest+(a.at(MainHand).p-rest)*draw;
+      V rest=limbs.at({0,0,-.2f});
+      float pull=alive?1-ease((phase-contact)/.036f)+ease((phase-.924f)/.076f):0.f;
+      V nock=rest+(a.at(MainHand).p-rest)*pull;
+      V delta=limbs.p-nock;
+      float distance=std::sqrt(delta.dot(delta)/limbs.y.dot(limbs.y));
+      // Angles solved for a half-string of 804 mm, six 120 mm stave
+      // sections and a recurved tip. No stretching the handgrip.
+      constexpr float angles[]{.4612f,.4988f,.5451f,.597f,.6529f,.7119f,.7734f,
+                                .8374f,.9037f,.9724f,1.0436f,1.1177f,1.1949f};
+      float index=std::clamp((distance-.2f)*20.f,0.f,11.999f);
+      int j=int(index);
+      float bend=std::lerp(angles[j],angles[j+1],index-j);
       for(float sign:{-1.f,1.f}){
-        V end=limbs.at({0,sign*.791f,-.104f});
+        V end=limbs.at({0,sign*.1f,0});
+        Basis half=limbs*roll(sign<0?pi:0);
+        for(int i=0;i<6;i++){
+          Basis section=half*pitch(-bend*(i+.5f)/6+(i==5?.18f:0.f));
+          section.p=end;
+          a.mount(stave[i],section);
+          end=section.at({0,.12f,0});
+        }
         V axis=end-nock;
         V x=axis.cross(limbs.x).unit();
         a.mount(string,{x,axis,x.cross(axis.unit()),nock});
       }
-      if(phase<contact && alive){
-        V axis=(limbs.p-nock).unit();
+      if(alive && (phase<contact || phase>.955f)){
+        V axis=delta.unit();
         V side=axis.cross(limbs.y).unit();
         a.mount(arrow,{side,axis,side.cross(axis),nock+axis*.731f});
       }

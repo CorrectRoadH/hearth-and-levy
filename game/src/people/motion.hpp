@@ -52,10 +52,13 @@ struct Motion {
   float stature=1.f;
   float scale() const {return (.924f + .147f * seed)*stature;}
   Point p, previous, velocity;
+  Point impact{}; // horizontal impulse of the final hit, in world space
   float facing = 0, lastFacing = 0, gait = 0, running = 0, stride = 0, seed = 0;
   int side = 0, wing = 0, hp = 100;
   float targetDistance=1.25f;
-  bool emptyLeft=false,emptyRight=false;
+  float burden=0; // effective load for foot placement, normalised to a heavy basket
+  bool sampledPhase=false; // Strategy playback already interpolates the server tick.
+  bool emptyLeft=false,emptyRight=false,planted=false;
   bool selected = false, checked = false;
   int severed = 0;  // lower limb joint detached at a fatal cut
   Strike strike = Strike::right;

@@ -12,7 +12,7 @@ Loadout loadout(Kind role,Faction faction,int style,Kind target,bool working,boo
     c.gloves=Gloves::Leather;
     if(attacking){
       set.gear.weapon=Weapon::Axe;
-      set.action=Action::Fell;
+      set.action=Action::Fight;
     }else if(carrying&&!working){
       set.action=Action::Haul;
     }else if(target==Kind::Tree){

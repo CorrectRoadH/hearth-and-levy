@@ -5,7 +5,7 @@ using namespace wire;
 // A compact solo save contains the initial map and the ordered human inputs.
 // Rebuild off to the side and check the digest before replacing a live match.
 bool Session::save(const std::filesystem::path& path){
-  if(online()||!world||world->finished()||world->tick>tickRate*3600*6 || journal.size()>100000){
+  if(online()||!world||world->managed||world->finished()||world->tick>tickRate*3600*6 || journal.size()>100000){
     message("Saving is available during local skirmishes.");return false;
   }
   try{
@@ -25,7 +25,7 @@ bool Session::save(const std::filesystem::path& path){
   }catch(...){message("Could not write the skirmish save.");return false;}
 }
 bool Session::load(const std::filesystem::path& path){
-  if(online())return false;
+  if(online()||(world&&world->managed))return false;
   try{
     auto size=std::filesystem::file_size(path);
     if(size>48u*1024*1024||size<16)throw Error{};

@@ -18,6 +18,7 @@ class Actors {
               Basis root,float time,int style,V colour){
     characters.compose(p,kit,motion,root,1,time,style,colour,poses.emplace_back(),pieces);
   }
+  void flight(Basis launch,V end,float duration,float progress,float stature,bool tower=false);
   iso_crowd finish()const;
   unsigned samples=2;
  private:

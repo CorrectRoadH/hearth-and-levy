@@ -1,6 +1,7 @@
 #include "rts/app.hpp"
 #include "rts/actors.hpp"
 #include "fitting.hpp"
+#include "review.hpp"
 #include "rts/woodland.hpp"
 
 #include "base/check.hpp"
@@ -21,8 +22,8 @@ struct Options {
   int samples=-1,bench=0,heading=-1;
   float start=0,zoom=0;
   Point at{};
-  std::string shot,screen,review;
-  bool smoke=false,validate=false,aim=false,hud=true,paused=false,pan=false;
+  std::string shot,screen,review,clip="cut-right";
+  bool fallsOnly=false,smoke=false,validate=false,aim=false,hud=true,paused=false,pan=false;
   Faction faction=Faction::Medieval;
   Options(int argc,char** argv){
     viewport.w=1600;viewport.h=900;
@@ -33,8 +34,10 @@ struct Options {
       else if(arg=="--smoke")smoke=true;
       else if(arg=="--validate")validate=true;
       else if(arg=="--review")review=next();
+      else if(arg=="--review-falls"){review=next();fallsOnly=true;}
       else if(arg=="--shot")shot=next();
       else if(arg=="--screen")screen=next();
+      else if(arg=="--clip")clip=next();
       else if(arg=="--body"){auto who=next();
         if(who!="male"&&who!="female")throw std::runtime_error("Body must be male or female");
         body=who=="female";
@@ -56,7 +59,7 @@ struct Options {
         faction=value=="rome"?Faction::Rome:value=="greek"?Faction::Greek:Faction::Medieval;
       }else throw std::runtime_error("Unknown option "+std::string(arg));
     }
-    if(screen!="wardrobe"&&screen!="company"&&screen!="clash"&&screen!="harvest")
+    if(screen!="wardrobe"&&screen!="motion"&&screen!="company"&&screen!="clash"&&screen!="harvest")
         throw std::runtime_error("Unknown character scene");
     if(heading<0)heading=screen=="clash"?1:0;
     if(viewport.w<640||viewport.h<360||viewport.w>7680||viewport.h>4320||samples>64||samples< -1||
@@ -89,6 +92,11 @@ int inspectCharacters(int argc,char** argv){
   Options o(argc,argv);
   auto& s=o.viewport;
   const bool fitting=o.screen=="wardrobe";
+  std::unique_ptr<MotionPlayer> player;
+  if(o.screen=="motion"){
+    player=std::make_unique<MotionPlayer>(o.clip,o.paused,o.start);
+    player->hud=o.hud;player->zoom=o.zoom;
+  }
 
   const bool interactive=o.review.empty() && (o.smoke||(o.shot.empty() && !o.bench));
   HWND hwnd=interactive?windowFor(s,o.smoke):nullptr;
@@ -138,7 +146,7 @@ int inspectCharacters(int argc,char** argv){
   frame.sun_elevation=.609f;frame.sun_azimuth=-2.163f;
   Landscape landscape(engine,frame,[]{pump();if(!open)throw std::runtime_error("Closed during load");});
   Woodland woods(landscape);
-  if(hwnd)SetWindowTextW(hwnd,fitting?L"iso-battle | Wardrobe":L"Battle");
+  if(hwnd)SetWindowTextW(hwnd,player?L"iso-battle | Motion":fitting?L"iso-battle | Wardrobe":L"Battle");
   if(o.screen=="clash" || o.screen=="company"){
       const bool duel=o.screen=="clash";
       world.config.fog=false;
@@ -165,49 +173,14 @@ int inspectCharacters(int argc,char** argv){
     world.apply(0,{Verb::Target,0,tree,node.p,{worker}});
     if(!o.zoom)o.zoom=4.2f;
   }
-  if(!studio)home(s,o.aim?o.at:Point{},o.zoom,o.heading);
-  if(!studio)for(int t=0;t<int(o.start*tickRate)&&!world.finished();t++)world.step();
+  if(!studio&&!player)home(s,o.aim?o.at:Point{},o.zoom,o.heading);
+  if(!studio&&!player)for(int t=0;t<int(o.start*tickRate)&&!world.finished();t++)world.step();
   std::printf("Ready in %.2f s\n",seconds(before));
   std::fflush(stdout);
   if(!o.review.empty()){
     if(!studio)throw std::runtime_error("Review requires --screen wardrobe");
-    const std::filesystem::path dir(o.review);
-    std::filesystem::create_directories(dir);
-    std::ofstream manifest(dir/"clips.csv");
-    manifest<<"clip,width,height,frames,seconds\n";
-    auto capture=[&](const char* clip,int outfit,float duration,bool active,Strike strike=Strike::right){
-      studio->row=-1;studio->select(outfit);studio->moving=active;studio->hud=false;
-      studio->strike=strike;
-      studio->zoom=active?3.22f:2.34f;
-      studio->camera(s);frame.camera=s.cam;
-      manifest<<clip<<','<<s.w<<','<<s.h<<",60,"<<duration<<'\n';
-      std::vector<uint8_t> buffer(size_t(s.w)*s.h*4);
-      std::ofstream stream(dir/(std::string(clip)+".rgba"),std::ios::binary);
-      for(int i=-6;i<60;i++){
-        float phase=std::max(i,0)/60.f;
-        studio->phaseOverride=phase;
-        auto cast=studio->lineup(scene,phase*duration);
-        frame.crowd=&cast;
-        check(iso_render(engine,&frame,nullptr));
-        if(i<0)continue;
-        check(iso_read_pixels(engine,buffer.data(),buffer.size()));
-        stream.write(reinterpret_cast<char*>(buffer.data()),std::streamsize(buffer.size()));
-        if(!stream)throw std::runtime_error("Cannot write review frames");
-      }
-      std::printf("Reviewed %s\n",clip);
-    };
-    capture("rest",0,8,false);
-    capture("carry-axe",1,8,false);
-    capture("guard",3,8,false);
-    capture("chop",1,1.17f,true);
-    capture("mine",7,1.17f,true);
-    capture("build",8,.833f,true);
-    capture("loose",6,1.17f,true);
-    capture("spear",5,.54f,true,Strike::thrust);
-    capture("cut-right",4,.64f,true);
-    capture("cut-left",4,.64f,true,Strike::left);
-    capture("thrust",4,.54f,true,Strike::thrust);
-    capture("overhead",4,.74f,true,Strike::overhead);
+    landscape.flush();
+    review(engine,scene,frame,s,o.review,o.fallsOnly);
     return 0;
   }
   double accumulated=0;
@@ -246,7 +219,8 @@ int inspectCharacters(int argc,char** argv){
       }
       pump();
       for(const auto& event:events){
-        if(studio)studio->input(event);
+        if(player)player->input(event);
+        else if(studio)studio->input(event);
         else if(event.event==WM_KEYDOWN){
           if(event.key==VK_ESCAPE)open=false;
           if(event.key==VK_SPACE)o.paused=!o.paused;
@@ -256,7 +230,7 @@ int inspectCharacters(int argc,char** argv){
       }
       events.clear();
     }
-    if(!studio&&!o.paused){
+    if(!studio&&!player&&!o.paused){
       accumulated+=dt;
       while(accumulated>=tickSeconds){world.step();accumulated-=tickSeconds;}
     }
@@ -267,12 +241,14 @@ int inspectCharacters(int argc,char** argv){
     if(studio)studio->camera(s);
     frame.camera=s.cam;
     frame.time=float(clock);
-    crowd=studio?studio->lineup(scene,o.start+float(clock)):
+    crowd=player?player->sample(scene,s,frame,dt):studio?studio->lineup(scene,o.start+float(clock)):
                    scene.draw(world,0,alpha,s);
     frame.crowd=&crowd;
     iso_overlay overlay{};
     frame.overlay=nullptr;
-    if(studio&&studio->hud){
+    if(player&&player->hud){
+      overlay=player->draw(s);frame.overlay=&overlay;
+    }else if(studio&&studio->hud){
       overlay=studio->draw(s);frame.overlay=&overlay;
     }
     double logic=seconds(now)*1e3;

@@ -36,6 +36,7 @@ struct Object {
   int hp=1,maxHp=1;
   int built=0,amount=0,inside=0;
   int killed=-1,hurt=-999,work=0,idle=0,stuck=0,mark=0;
+  int paidWork=0; // productive ticks toward the next household wage
   Order order{};
   std::vector<Order> pending;
   Route route;
@@ -50,6 +51,7 @@ struct Object {
   Strike strike=Strike::right;
   bool checked=false;
   int lost=0, kills=0;
+  Point impact{};
   float gait=0;
   bool alive()const{return hp>0;}
   bool complete()const{return built>=spec(kind).seconds*tickRate*100;}
@@ -62,6 +64,7 @@ struct Realm {
   Stock stock{},collected{};
   int population=0,capacity=0,reserved=0;
   int base=0,defeated=-1,slain=0,earned=0,trips=0,raised=0,trained=0;
+  int ore=0;
   int nextWave=0,wave=0,lastRaid=0,warning=-999;
   Point capital{},alarm{};
   uint32_t upgrades=0,pending=0;
@@ -115,7 +118,7 @@ class World {
   bool allied(int a,int b)const{
     return a>=0 && b>=0 && config.slots[a].team==config.slots[b].team;
   }
-  bool valid(int id)const{return id>0 && id<int(objects.size()) && objects[id].alive();}
+  bool valid(int id)const{return id>0 && id<int(objects.size()) && objects[id].id==id && objects[id].alive();}
   bool enemy(int a,int b)const{return a>=0 && b>=0 && !allied(a,b);}
   bool canPlace(int player,Kind k,Point p,bool ai=false)const;
   int exchange(int resource,bool buying) const;
@@ -126,6 +129,7 @@ class World {
   int caravanGold(int player,Point from,Point to)const;
   uint64_t digest()const;
   void notify(int player,std::string text,Point p);
+  bool managed=false;
   Settings config;
   std::array<Realm,players> sides{};
   std::array<Vision,players> sight{};
@@ -139,6 +143,7 @@ class World {
   bool finished()const{return winner!=-1;}
   Navigation nav;
  private:
+  friend class Community;
   Neighbours space;
   bool changed=true;
   struct Hit{int from,to,amount;bool sever;};

@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "town/view.hpp"
 #include <format>
 #include <fstream>
 namespace battle::rts {
@@ -23,6 +24,7 @@ bool Session::join(std::string addr,std::string player,Faction faction){
 }
 void Session::leave(std::string reason){
   std::string name=local>=0&&local<players?settings.slots[local].name:"Player";
+  community.reset();privateView={};incoming.clear();
   io.close();peers.fill(-1);deadline.fill(0);world.reset();chat.clear();
   local=0;settings={};settings.slots[0].name=name;
   mode=Mode::Local;paused=false;speed=1;leavers=0;batch.clear();journal.clear();
@@ -46,20 +48,32 @@ void Session::ready(Slot profile){
     profile.ready=true;settings.slots[0]=profile;changed();
   }
 }
-void Session::begin(){
-  world=std::make_unique<World>(settings);
+void Session::begin(bool settlement){
+  community.reset();privateView={};incoming.clear();
+  if(settlement){
+    if(authority()){
+      world=std::make_unique<World>(settings,Community::found);
+      community=std::make_unique<Community>(*world);
+    }else{
+      // The joining machine has no map generator, resident AI or production queue.
+      world=std::make_unique<World>(settings,[](World& w){w.managed=true;});
+    }
+  }else world=std::make_unique<World>(settings);
   batch.clear();journal.clear();accumulated=0;alpha=0;verified=0;
   paused=false;speed=1;leavers=0;status.clear();
 }
-bool Session::start(){
+bool Session::start(bool settlement){
   if(!authority()||world)return false;
   if(!settings.valid()){message("Add an opponent on a different team.");return false;}
   for(const auto& p:settings.slots)if(p.seat==Seat::Human&&!p.ready){message("Waiting for players to ready up.");return false;}
-  Writer beginMsg(Message::Begin);beginMsg.settings(settings);
-  broadcast(beginMsg);begin();return true;
+  Writer beginMsg(settlement?Message::Found:Message::Begin);beginMsg.settings(settings);
+  broadcast(beginMsg);begin(settlement);
+  if(community)publish();
+  return true;
 }
 void Session::lobby(){
   if(!authority())return;
+  community.reset();incoming.clear();
   world.reset();batch.clear();journal.clear();leavers=0;
   for(int i=1;i<players;i++)if(settings.slots[i].seat==Seat::Human)settings.slots[i].ready=false;
   broadcast(Writer(Message::Return));changed();
@@ -103,7 +117,41 @@ void Session::removed(int id){
   settings.slots[slot]={Seat::Open,Faction(slot%3),slot,"",false};
   changed();
 }
+void Session::publish(){
+  if(mode!=Mode::Host)return;
+  for(int i=0;i<int(peers.size());i++)if(peers[i]>0){
+    int player=peers[i];
+    auto msg=snapshot(*world,community->view(player),player);
+    if(msg.data.size()<=frameLimit){io.send(i,msg.data);continue;}
+    // Framing is 16-bit. TCP preserves ordering. Assemble a complete
+    // snapshot before exposing any of its objects to the renderer.
+    constexpr size_t chunk=frameLimit-6;
+    for(size_t off=0;off<msg.data.size();off+=chunk){
+      size_t end=std::min(off+chunk,msg.data.size());
+      Writer fragment(Message::Fragment);
+      fragment.byte(end==msg.data.size());
+      fragment.data.insert(fragment.data.end(),msg.data.begin()+off,msg.data.begin()+end);
+      io.send(i,fragment.data);
+    }
+  }
+}
 void Session::turn(){
+  if(community){
+    for(int i=1;i<players;i++)if(leavers&(1<<i))world->disconnect(i);
+    leavers=0;
+    for(auto& action:batch){
+      auto error=community->request(action.slot,action.cmd);
+      if(error.empty())continue;
+      if(action.slot==local)message(error);
+      else for(int i=0;i<int(peers.size());i++)if(peers[i]==action.slot){
+        Writer alert(Message::Notice);alert.text(error);io.send(i,alert.data);
+      }
+    }
+    batch.clear();
+    community->step();
+    publish();
+    return;
+  }
   Writer msg(Message::Turn);
   msg.integer(world->tick);msg.byte(leavers);
   for(int i=1;i<players;i++)if(leavers&(1<<i))world->disconnect(i);
@@ -168,13 +216,35 @@ void Session::handle(int id,Reader& r){
       if(source>=players)throw Error{};
       line(source,std::move(text));break;
     }
+    case Message::Notice:{
+      if(!world||!world->managed)throw Error{};
+      message(r.text());r.finish();break;
+    }
+    case Message::Fragment:{
+      if(!world||!world->managed)throw Error{};
+      int final=r.byte();auto bytes=r.remaining();
+      if(final>1||bytes.empty()||bytes.size()+incoming.size()>480*1024)throw Error{};
+      incoming.append_range(bytes);
+      if(final){
+        Reader whole(incoming);
+        receiveView(whole,*world,privateView,local);
+        incoming.clear();accumulated=0;++verified;
+      }
+      break;
+    }
+    case Message::View:{
+      if(!world||!world->managed||!incoming.empty())throw Error{};
+      receiveView(r,*world,privateView,local);accumulated=0;++verified;
+      break;
+    }
+    case Message::Found:
     case Message::Begin:{
       auto game=r.settings();r.finish();
       if(mode!=Mode::Guest||world||!game.valid()||game.slots[local].seat!=Seat::Human)throw Error{};
-      settings=game;begin();break;
+      settings=game;begin(r.type==Message::Found);break;
     }
     case Message::Turn:{
-      if(!world||r.integer()!=uint32_t(world->tick)||world->finished())throw Error{};
+      if(!world||world->managed||r.integer()!=uint32_t(world->tick)||world->finished())throw Error{};
       auto gone=r.byte();
       for(int slot=1;slot<players;slot++)if(gone&(1<<slot))world->disconnect(slot);
       auto count=r.byte();
@@ -193,7 +263,7 @@ void Session::handle(int id,Reader& r){
       r.finish();break;
     }
     case Message::Pause:paused=r.byte()!=0;r.finish();break;
-    case Message::Return:r.finish();world.reset();paused=false;break;
+    case Message::Return:r.finish();incoming.clear();world.reset();paused=false;break;
     default:throw Error{};
   }
 }

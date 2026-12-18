@@ -218,11 +218,15 @@ void crowdPaths(uint3 tid:SV_DispatchThreadID){
     Surface h;
     if(figure(p+view.toEye*36.0,-view.toEye,36.075,h)){
       surface+=float4(h.n,.15+h.metal*.55+luminance(h.colour));
-      sum+=float4(shade(h,view.toEye,l),1);
-    }else if(blocked(p+float3(0,.008,0),l,36.0)){
+      if(view.debugView==6u){
+        let depth=saturate(.5+dot(h.p-view.focus,view.toEye)/5.0);
+        sum+=float4(float3(depth),1.0);
+      }else sum+=float4(shade(h,view.toEye,l),1);
+    }else if(view.debugView!=6u && blocked(p+float3(0,.008,0),l,36.0)){
       sum+=float4(float3(.011,.016,.022),.57);
     }
   }
   guide[i]=surface/count;
+  if(view.debugView==6u){ result[i]=float4(sum.rgb/max(sum.w,.01),sum.a/count);return; }
   result[i]=float4(agx(sum.rgb*(view.exposure/max(sum.w,.01))),sum.a/count);
 }

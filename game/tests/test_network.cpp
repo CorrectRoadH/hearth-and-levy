@@ -25,7 +25,7 @@ void process(bool server,int port,bool fourth=false){
     s.update(started&&server&&s.world->tick<600?.05:0);
     if(!s.online()){std::fprintf(stderr,"Left %s\n",s.status.c_str());break;}
     if(server&&!started&&s.settings.slots[1].ready&&s.settings.slots[2].ready){
-      check(s.start(),"multiplayer start");started=true;
+      check(s.start(false),"multiplayer start");started=true;
     }
     if(!server && s.mode==Mode::Guest && !readied){
       auto me=s.settings.slots[s.local];me.ready=true;me.team=s.local;s.ready(me);
@@ -57,14 +57,14 @@ int main(int argc,char** argv){
   auto pump=[&](int n){while(n--){host.update(0);guest.update(0);third.update(0);std::this_thread::sleep_for(1ms);}};
   pump(40);
   check(guest.mode==Mode::Guest&&third.mode==Mode::Guest&&guest.local!=third.local,"unique slots");
-  check(!host.start(),"cannot start with unready guests");
+  check(!host.start(false),"cannot start with unready guests");
   int peer=third.local;
   for(Session* g:{&guest,&third}){
     auto me=g->settings.slots[g->local];me.ready=true;g->ready(me);
   }
   guest.say("Check in");pump(30);
   check(host.chat.size()==1&&third.chat.size()==1,"chat broadcast");
-  check(host.start(),"ready match");pump(25);
+  check(host.start(false),"ready match");pump(25);
   check(guest.world&&third.world,"match begin");
   guest.command(train(host)); // Authenticated as the guest. Cannot train in the host's building.
   guest.command(train(guest));third.command(train(third));pump(20);
@@ -83,7 +83,7 @@ int main(int argc,char** argv){
   check(!guest.world&&guest.mode==Mode::Guest&&!guest.settings.slots[guest.local].ready,"rematch");
   host.leave();pump(20);
   check(guest.mode==Mode::Local,"host drop");
-  check(host.start(),"solo game");
+  check(host.start(false),"solo game");
   host.command(train(host));host.update(30);
   auto f=std::filesystem::temp_directory_path()/"iso-battle-test-roundtrip.bin";
   check(host.save(f),"save");

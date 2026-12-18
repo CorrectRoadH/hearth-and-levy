@@ -61,7 +61,7 @@ Command Reader::command(){
   Command c;
   c.verb=Verb(byte());c.value=small();c.target=small();c.p=point();c.append=byte()!=0;
   auto n=byte();
-  if(n>maxSelection||c.verb>Verb::Formation)throw Error{};
+  if(n>maxSelection||c.verb>Verb::Release)throw Error{};
   c.ids.reserve(n);for(int i=0;i<n;i++)c.ids.push_back(small());
   return c;
 }

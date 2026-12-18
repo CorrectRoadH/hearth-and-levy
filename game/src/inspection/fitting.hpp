@@ -8,8 +8,7 @@ namespace battle::rts {
 struct Fitting {
   int row=-1,outfit=-1;
   bool hud=true,moving=false;
-  float heading=0,zoom=0,phaseOverride=-1;
-  Strike strike=Strike::right;
+  float heading=0,zoom=0;
   people::Loadout current;
   people::Person models[2]{
     {people::Body::Male,people::Hair::Cropped,people::Beard::Short,.51f,1},

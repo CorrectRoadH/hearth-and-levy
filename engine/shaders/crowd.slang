@@ -87,6 +87,7 @@ Figure crowdVertex(uint id : SV_VulkanInstanceID, [[vk::location(0)]] float3 pos
 float4 crowdColour(Figure f) : SV_Target {
   let pixel = int2(f.clip.xy * 0.5 + margin);
   if (f.clip.z > terrainDepth[pixel] + 0.055/DEPTH_RANGE) discard;
+  if(view.debugView==6u)return float4(float3(saturate(.5+dot(f.point-view.focus,view.toEye)/5.0)),1);
   var n = normalize(f.normal);
   if(dot(n, view.toEye)<0)n=-n;
   let l = view.sunDirection;
@@ -132,6 +133,7 @@ float4 footColour(Foot f) : SV_Target {
   let r = length(f.uv);
   let line = 1.0-smoothstep(0.025,0.035+min(0.14,fwidth(r)),abs(r-0.83));
   let ring = saturate(f.selection * line);
+  if(view.debugView==6u)discard;
   return float4(float3(0.48,1.0,0.87)*ring,max(0.54*saturate(1.0-r*r*1.6),ring));
 }
 
@@ -142,7 +144,7 @@ float4 footColour(Foot f) : SV_Target {
 float4 crowdResolve(float4 pos : SV_Position) : SV_Target {
   let at = int2(pos.xy)*2;
   let fg = (figures[at]+figures[at+int2(1,0)]+figures[at+int2(0,1)]+figures[at+1])*0.25;
-  if (fg.a == 1.0) return fg;
+  if (fg.a == 1.0 || view.debugView==6u) return fg;
   let pixel = int2(pos.xy + margin);
   let point = worldPosition(float2(pixel)+0.5+view.jitter, terrainDepth[pixel]);
   let shade = 0.53*(1.0-visibility(point,0.016));

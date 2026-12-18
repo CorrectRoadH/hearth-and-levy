@@ -1,5 +1,6 @@
 #pragma once
 #include "transport.hpp"
+#include "town/community.hpp"
 #include <filesystem>
 
 namespace battle::rts {
@@ -12,7 +13,11 @@ class Session {
   bool host(int port=gamePort,bool loopback=false);
   bool join(std::string address,std::string player,Faction faction);
   void leave(std::string reason={});
-  bool start();
+  bool start(bool settlement=true);
+  const TownView* ledger()const{
+    if(!world||!world->managed)return nullptr;
+    return community?&community->view(local):&privateView;
+  }
   void lobby();
   void ready(Slot profile);
   void changed();
@@ -46,7 +51,11 @@ class Session {
   double clock=0,accumulated=0;
   int leavers=0;
   std::vector<Issued> batch;
-  void begin();
+  void begin(bool settlement);
+  void publish();
+  std::unique_ptr<Community> community;
+  TownView privateView;
+  wire::Bytes incoming;
   void broadcast(const wire::Writer& message);
   void handle(int id,wire::Reader& reader);
   void removed(int id);

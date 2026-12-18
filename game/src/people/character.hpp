@@ -10,6 +10,19 @@ struct Loadout {
   Equipment gear;
   Action action=Action::Ready;
   Grip grip()const{return gear.grip(action);}
+  float burden()const{
+    switch(grip()){
+      case Grip::Carry:return .21f;
+      case Grip::Timber:return .61f;
+      case Grip::Stone:return .82f;
+      case Grip::Ore:return 1.f;
+      case Grip::Cart:return .48f;
+      case Grip::Pick:return .19f;
+      case Grip::Tool:return .13f;
+      case Grip::Mallet:return .06f;
+      default:return 0;
+    }
+  }
 };
 
 class Characters {

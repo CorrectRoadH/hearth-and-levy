@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iso-battle · Motion review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1015;color:#eae3d0;font:15px system-ui}
+header,main{max-width:1500px;margin:auto;padding:18px 3vw}header{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+h1,h2{font:30px Georgia;margin:5px 0}h2{font-size:22px;margin:25px 0 9px}small{color:#e5b871;letter-spacing:2px;font-weight:700}
+nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center}button,select,a{color:inherit;border:1px solid #4c585a;background:#18242c;padding:9px 13px;font:inherit;border-radius:4px;cursor:pointer;text-decoration:none}
+button:hover,select:hover,button.active{color:#ffce86;border-color:#ffce86}main{padding-top:0}
+video,img{width:100%;display:block;background:#06090b}video{border:1px solid #37454d}#scrub{flex:1;accent-color:#e2b16a}
+#transport{margin:10px 0}output{font-variant-numeric:tabular-nums}p,footer{color:#afbfc0;line-height:1.6;margin:8px 0}
+[hidden]{display:none!important}#peaks{margin-top:14px;gap:10px}#peaks button{font-variant-numeric:tabular-nums}#sheet{cursor:crosshair}#heat{max-width:800px}footer{font-size:13px}
+</style>
+<header><div><small>ISO-BATTLE &nbsp; / &nbsp; 60 FPS</small><h1>Motion review</h1></div>
+<nav><button id="prev">Previous</button><select id="choose"></select><button id="next">Next</button><a id="track">Joint data</a></nav></header>
+<main>
+<video id="movie" loop muted playsinline controls></video>
+<nav id="transport"><button id="back">−1 frame</button><button id="play">Play / pause</button><button id="forward">+1 frame</button>
+<input type="range" min="0" id="scrub" value="0"><output id="count"></output>
+<select id="speed"><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option><option value=".1">⅒×</option></select></nav>
+<p>Front and side views appear alongside their depth pass. Lighter surfaces are closer to the camera. Use the arrow keys to move one frame at a time.</p>
+<nav id="peaks" hidden><small>LARGEST SINGLE-FRAME CHANGES</small><button id="distance"></button><button id="angle"></button></nav>
+<p id="meaning" hidden>Select a measurement to inspect that frame. Fast strikes and impacts can have large changes. Check the neighbouring frames for a sudden reversal.</p>
+<h2>60 samples across the clip</h2>
+<nav><button id="lit">Colour</button><button id="z">Depth</button></nav>
+<p>Choose a frame to inspect it above. Short attacks include the return to guard. Longer clips show evenly spaced samples.</p>
+<img id="sheet" alt="Animation contact sheet">
+<h2>Motion heat map</h2><img id="heat" alt="Cumulative depth change">
+<footer>Brighter areas moved more in camera depth or crossed a silhouette. Each map uses its own scale. Camera tracking keeps walking and running centred.</footer>
+</main>
+<script>
+const clips=@CLIPS@, $=id=>document.getElementById(id), v=$('movie'), pick=$('choose'), bar=$('scrub');
+const metrics=@METRICS@, joints=['hips','chest','head','left thigh','left shin','left foot','right thigh','right shin','right foot','left upper arm','left forearm','right upper arm','right forearm','off-hand item','main-hand item'];
+let depth=false,n,key;
+for(const [id] of clips)pick.add(new Option(id.replaceAll('-',' '),id));
+function show(){ $('sheet').src=key+(depth?'-depth':'')+'.jpg';$('lit').classList.toggle('active',!depth);$('z').classList.toggle('active',depth) }
+function load(i){
+ pick.selectedIndex=(i+clips.length)%clips.length;[key,n]=clips[pick.selectedIndex];
+ const result=metrics[key];$('peaks').hidden=$('meaning').hidden=!result;
+ if(result){
+   const [d,j,f,a,axis,g]=result;
+   $('distance').textContent=joints[j]+' · '+(d/10).toFixed(1)+' cm · frame '+(f+1);
+   $('angle').textContent=joints[axis]+' · '+a.toFixed(1)+'° · frame '+(g+1);
+   $('distance').onclick=()=>seek(f);$('angle').onclick=()=>seek(g);
+ }
+ v.src=key+'.mp4';v.playbackRate=+$('speed').value;bar.max=n-1;$('heat').src=key+'-heat.png';$('track').href=key+'.csv';show()
+}
+function seek(i){v.pause();v.currentTime=(Math.min(n-1,Math.max(0,i))+.1)/60}
+function step(d){seek(Math.floor(v.currentTime*60)+d)}
+function toggle(){v.paused?v.play():v.pause()}
+pick.onchange=()=>load(pick.selectedIndex);$('prev').onclick=()=>load(pick.selectedIndex-1);$('next').onclick=()=>load(pick.selectedIndex+1);
+$('speed').onchange=()=>v.playbackRate=+$('speed').value;$('back').onclick=()=>step(-1);$('forward').onclick=()=>step(1);
+$('play').onclick=toggle;bar.oninput=()=>seek(+bar.value);
+$('lit').onclick=()=>{depth=false;show()};$('z').onclick=()=>{depth=true;show()};
+$('sheet').onclick=e=>{const b=e.target.getBoundingClientRect();let k=Math.floor(10*e.offsetX/b.width)+10*Math.floor(6*e.offsetY/b.height);seek(Math.round(k*(n-1)/59));v.scrollIntoView({block:'center'})};
+onkeydown=e=>{if(e.target.tagName==='SELECT')return;if(['ArrowLeft','ArrowRight',' '].includes(e.key)){e.preventDefault();if(e.key===' ')toggle();else step(e.key==='ArrowLeft'?-1:1)}};
+function update(){const i=Math.min(n-1,Math.floor(v.currentTime*60));bar.value=i;$('count').value=(i+1)+' / '+n;requestAnimationFrame(update)}
+if(clips.length){load(Math.max(0,clips.findIndex(([id])=>id===location.hash.slice(1))));update()}
+</script></html>

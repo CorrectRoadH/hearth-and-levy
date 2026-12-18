@@ -80,6 +80,7 @@ void World::construct(Object& u){
   if(!approach(u,b,1.15f))return;
   auto& side=sides[u.owner];
   if(!b.complete()){
+    if(managed)++u.paidWork;
     float before=b.progress();
     b.built+=config.slots[u.owner].faction==Faction::Rome?120:100;
     int total=spec(b.kind).hp-spec(b.kind).hp/9;
@@ -115,7 +116,9 @@ void World::gather(Object& u){
     if(!u.order.target){next(u);return;}
     if(!approach(u,objects[u.order.target],1.18f))return;
     int r=int(u.cargo);
-    side.stock[r]+=u.load;side.collected[r]+=u.load;
+    if(managed&&u.cargo==Resource::Gold)side.ore+=u.load;
+    else side.stock[r]+=u.load;
+    side.collected[r]+=u.load;
     u.load=0;u.work=0;
     if(u.source && (valid(u.source)||u.pending.empty())){
       auto& source=objects[u.source];
@@ -140,6 +143,13 @@ void World::gather(Object& u){
   }
   const int capacity=14+(side.has(Tech::Saw)?6:0);
   auto& node=objects[u.source];
+  if(managed&&node.kind==Ore){
+    int mine=nearest(u.owner,node.p,Depot);
+    if(!mine||distance(objects[mine].p,node.p)>9.f){
+      if(u.load)returnGoods();else next(u);
+      return;
+    }
+  }
   auto r=yields(node.kind);
   if(u.load && (r!=u.cargo||u.load>=capacity)){returnGoods();return;}
   // The canopy controls resource spacing. Work at the actual trunk.
@@ -149,6 +159,7 @@ void World::gather(Object& u){
   if(r==Resource::Food && side.has(Tech::Harvest))speed+=40;
   if(r==Resource::Wood && side.has(Tech::Saw))speed+=40;
   if(node.kind==Farm && config.slots[u.owner].faction==Faction::Medieval)speed+=25;
+  if(managed&&node.amount>0)++u.paidWork;
   u.work+=speed;
   if(u.work>=900 && node.amount>0){
     u.work-=900;

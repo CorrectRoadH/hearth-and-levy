@@ -268,6 +268,7 @@ void Battle::tick() {
         ++severances;
       }
       Point dir = a.impulse;
+      if(!u.alive())u.impact=dir;
       if (u.severed) {
         const float side = (u.severed == 4 || u.severed == 10) ? 1.f : -1.f;
         dir = Point{side * std::cos(u.facing), -side * std::sin(u.facing)} + dir * .35f;

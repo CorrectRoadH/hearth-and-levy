@@ -1,5 +1,6 @@
 #include "actors.hpp"
 #include "loadouts.hpp"
+#include "people/combat_pose.hpp"
 #include <cstring>
 namespace battle::rts {
 using enum Kind;
@@ -26,6 +27,10 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
   auto& u=saved.u;
   if(saved.tick<0)saved.person=people::Person::generate(o.id+w.config.seed);
   saved.person.fit(u);
+  if(o.kind==Trader && saved.tick!=w.tick)
+    u.gait=std::fmod(u.gait+std::sqrt((o.p-o.prev).sq())/(.36f*u.scale()),2*pi);
+  u.sampledPhase=true;
+  u.planted=o.kind==Bowman;
   u.side=o.owner;u.strike=o.strike;
   const bool job=o.order.task==Task::Build || o.order.task==Task::Gather;
   const Kind target=job && w.valid(o.order.target)?w.objects[o.order.target].kind:Kind::Count;
@@ -34,17 +39,26 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
   auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,o.swing>=0);
   if(kit.action==people::Action::Haul)kit.gear.cargo=std::array{people::Cargo::Fruit,people::Cargo::Logs,
       people::Cargo::Stone,people::Cargo::Gold}[unsigned(o.cargo)];
-  float animTick=float(w.tick-1)+a;
+  u.burden=kit.burden();
+  float animTick=o.alive()?float(w.tick-1)+a:float(o.killed);
   u.phase=o.swing<0?1.f:std::clamp((animTick-o.swing)/spec(o.kind).cooldown,0.f,1.f);
+  // The host commits contact on an integer strategy tick. Put the
+  // animation's impact key at that exact time even for odd cooldowns.
+  if(o.swing>=0){
+    float span=float(spec(o.kind).cooldown),hit=float(int(span*contact));
+    float elapsed=std::clamp(animTick-o.swing,0.f,span);
+    if(hit>0&&hit<span)u.phase=elapsed<=hit?contact*elapsed/hit:
+      contact+(1-contact)*(elapsed-hit)/(span-hit);
+  }
   if(working&&o.swing<0)u.phase=cycle(kit.action,time,u.seed);
   u.hp=o.hp*100/o.maxHp;
   u.selected=selected[o.id]!=0 && o.alive();
-  u.severed=o.lost;
+  u.severed=o.lost;u.impact=o.impact;
   u.checked=o.checked;
   u.block=u.checked?std::max(0.f,.224f-(u.phase-contact)*.82f):0;
   u.flinch=std::max(0.f,.29f-(animTick-o.stagger)*tickSeconds);
   u.parry=std::clamp(.253f+(o.parrying-animTick)*tickSeconds,0.f,.419f);
-  u.death=o.alive()?0.f:std::max(0.f,(animTick-o.killed)*tickSeconds);
+  u.death=o.alive()?0.f:std::max(0.f,(float(w.tick-1)+a-o.killed)*tickSeconds);
   if(saved.tick!=w.tick){
     // Integrate the stance model at 60 Hz, preserving the two endpoints of
     // the current strategy tick for arbitrary display refresh rates.
@@ -74,20 +88,37 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
 
 }
 
+void Actors::flight(Basis launch,V end,float duration,float progress,float stature,bool tower){
+  V start=launch.at({0,4.87f,0});
+  if(!tower){
+    // Arrow meshes pivot at the point. Start at the tip of the nocked
+    // shaft and align the head with the tangent of the ballistic arc.
+    auto pose=people::drawPose(contact,0,0);
+    V tip=pose.nock*stature+(pose.bow-pose.nock).unit()*.731f;
+    start=launch.at(tip);
+  }
+  V offset=end-start;
+  float arc=std::min(std::sqrt(offset.dot(offset))*.12f,4.905f*duration*duration);
+  V position=start+offset*progress;
+  position.y+=arc*progress*(1-progress);
+  V tangent=offset+V{0,arc*(1-2*progress),0};
+  float horizontal=std::sqrt(tangent.x*tangent.x+tangent.z*tangent.z);
+  Basis m=shift(position)*yaw(std::atan2(tangent.x,tangent.z))*pitch(std::atan2(horizontal,tangent.y));
+  add(art.id("arrow"),m);
+}
+
 void Actors::effects(const World& w,int local,float now,const Screen& screen){
   float ppm=screen.h/screen.cam.view_height;
   for(const auto& shot:w.missiles){
+    if(now*tickRate<shot.start)continue;
     float t=std::clamp((now*tickRate-shot.start)/(shot.arrive-shot.start),0.f,1.f);
-    Point p=shot.a+(shot.b-shot.a)*t;
-    if(!inFrame(screen,p,6))continue;
-    Point to=shot.b-shot.a;
-    float d=std::sqrt(to.sq());
-    float start=shot.tower?4.87f:1.46f;
-    float alt=start*(1-t)+t+(.52f+.106f*d)*4*t*(1-t);
-    float upward=1-start+(.52f+.106f*d)*4*(1-2*t);
-    auto m=ground(p,std::atan2(to.x,to.z))*pitch(std::atan2(d,upward));
-    m.p.y+=alt;
-    add(art.id("arrow"),m);
+    Point delta=shot.b-shot.a;
+    if(!inFrame(screen,shot.a+delta*t,6))continue;
+    Basis launch=ground(shot.a,std::atan2(delta.x,delta.z));
+    V end={shot.b.x,heightAt(shot.b.x,shot.b.z)+1.f,shot.b.z};
+    Motion m;
+    people::Person::generate(shot.from+w.config.seed).fit(m);
+    flight(launch,end,(shot.arrive-shot.start)*tickSeconds,t,m.scale(),shot.tower);
   }
   for(auto& fx:w.effects){
     if(!inFrame(screen,fx.p,5)||(!w.finished()&&!w.sight[local].at(fx.p)))continue;

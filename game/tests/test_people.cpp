@@ -115,12 +115,16 @@ int main(int argc,char** argv){
             anchored("bow",13);
             check(!present(out.joints[13])&&!present(out.joints[20])&&!piece("aspis")&&!piece("scutum"),
               "shield and bow in the same hand");
-            Basis bow=readPose(piece("bow"));
+            std::vector<V> tips;
+            for(auto& part:parts)if(part.joint==assets.id("stave-5"))
+              tips.push_back(readPose(part.transform).at({0,.12f,0}));
+            check(tips.size()==2,"incomplete bow");
             int strings=0;
             for(auto& part:parts)if(part.joint==assets.id("string")){
               auto string=readPose(part.transform);
               auto tip=string.at({0,1,0});
-              check(near(tip,bow.at({0,-.791f,-.104f}))||near(tip,bow.at({0,.791f,-.104f})),"loose bowstring");
+              check(near(tip,tips[0])||near(tip,tips[1]),"loose bowstring");
+              if(m.phase<contact)check(near(string.p,readPose(skeleton.joints[14]).p),"draw hand left nock");
               strings++;
             }
             check(strings==2,"missing bowstring");
@@ -133,7 +137,7 @@ int main(int argc,char** argv){
   for(int i=0;i<500;i++){
     Motion m; Person p; p.fit(m);m.phase=(i%101)*.01f;
     stepFeet(m,true);
-    animate(m,skeleton,1,1.f,i);
+    animate(m,skeleton,1,1.f,i,Equipment::infantry(i).grip(Action::Ready));
     dressInfantry(skeleton,i);
     parts.clear();
     auto l=loadout(Kind::Guard,Faction::Medieval,i);

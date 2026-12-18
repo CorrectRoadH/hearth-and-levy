@@ -12,12 +12,18 @@ void Characters::compose(const Person& person,const Loadout& look,const Motion& 
   skeleton.tint[0]=colour.x;skeleton.tint[1]=colour.y;skeleton.tint[2]=colour.z;
   result=skeleton;
   Attachments a{skeleton,result,pieces};
-  const bool free=look.action==Action::Ready;
+  const bool free=look.action==Action::Ready||look.action==Action::Fight;
   a.relaxed[0]=free && look.gear.shield==Shield::None && look.gear.weapon!=Weapon::Bow;
   a.relaxed[1]=free && look.gear.weapon==Weapon::None;
   models.draw(a,person,look.clothes.coverage());
   wardrobe.dress(a,person.body,look.clothes);
-  armoury.equip(a,look.gear,root,motion.phase,motion.alive());
+  if(look.grip()==Grip::Cart&&motion.alive()){
+    auto cart=scaled(root,motion.scale(),motion.scale(),motion.scale());
+    armoury.handcart(a,cart,motion.gait);
+  }
+  auto carried=look.gear;
+  if(look.grip()==Grip::Mine)carried.shield=Shield::None;
+  armoury.equip(a,carried,root,motion.phase,motion.alive());
 }
 void dressInfantry(iso_crowd_instance& p,int id){
   const Clothing clothes=Clothing::harness(id);

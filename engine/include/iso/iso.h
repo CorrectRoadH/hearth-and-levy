@@ -308,7 +308,7 @@ typedef struct iso_frame {
   float marker_radius;
   float marker_strength;   /* 0 for no ring */
   float softness;          /* blurs all but the actors, as a share of the image height */
-  uint32_t debug_view;     /* 0 for the finished picture */
+  uint32_t debug_view;     /* 0 finished picture, 6 crowd depth relative to focus (+/-2.5 m) */
   const iso_crowd* crowd;     /* or NULL */
   const iso_overlay* overlay; /* or NULL */
 } iso_frame;

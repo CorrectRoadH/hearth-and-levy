@@ -59,16 +59,22 @@ def spear():
 
 def bow():
     b=Batch()
-    binding(b,-.088,.176,.019)
-    for s in (-1,1):
-        line=[(0,.161*u*u-.057*u**9,s*.791*u) for u in [i/36 for i in range(37)]]
-        b.sweep(line,[.0164-.009*(i/36)**1.2 for i in range(37)],ash,16)
-        b.sweep([(x,y-.013+.0076*abs(z),z) for x,y,z in line],.0046,raw,7)
-        b.hoop((0,.002,s*.092),.017,.0038,brass)
-        b.sweep(line[-4:],[.0095,.012,.011,.009],iron,12)
-        for j in range(5):
-            b.hoop(line[29+j],.011,.00174,wrap)
+    binding(b,-.1,.2,.019)
+    for sign in (-1,1):b.hoop((0,0,sign*.092),.017,.0038,brass)
     return b
+
+def stave(i):
+    # Matched tapers on overlapping sections allow the stave to flex under load.
+    b=Batch()
+    r=.017-.0015*i
+    b.lathe((0,0,0),[(-.003,r,r*.79),(.06,r-.00075,(r-.00075)*.79),
+        (.123,r-.0015,(r-.0015)*.79)],ash,20,smooth=True)
+    b.sweep([(0,-.011+.001*i,-.002),(0,-.010+.001*i,.122)],.0038,raw,9)
+    if i==5:
+        b.lathe((0,0,0),[(.084,.009),(.103,.012),(.117,.009),(.128,.011),(.135,.002)],iron,18,smooth=True)
+        for j in range(7):b.hoop((0,0,.047+.0045*j),.009,.0018,wrap)
+    return b
+
 
 def arrow():
     b=Batch()
@@ -145,6 +151,7 @@ def make(workshop):
     for key,part in [('scutum',shield(False)),('aspis',shield(True)),('bow',bow()),('quiver',quiver()),
           ('arrow',arrow()),('pick',pick()),('hammer',hammer()),('spear',spear())]:
         workshop.add(key,part)
+    for i in range(6):workshop.add('stave-'+str(i),stave(i))
     string=Batch()
     string.rod((0,0,0),(0,0,1),.002,wrap,7)
     workshop.add('string',string)

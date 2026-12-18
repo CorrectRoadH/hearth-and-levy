@@ -5,7 +5,7 @@ namespace battle::rts::wire {
 using Bytes=std::vector<uint8_t>;
 constexpr uint32_t protocol=0x4254540a;
 constexpr uint32_t frameLimit=64000;
-enum class Message : uint8_t { Hello, Lobby, Profile, Chat, Begin, Order, Turn, Pause, Reject, ChatLine, Return, Save };
+enum class Message : uint8_t { Hello, Lobby, Profile, Chat, Begin, Order, Turn, Pause, Reject, ChatLine, Return, Save, Found, View, Fragment, Notice };
 struct Error {};
 class Writer {
  public:
@@ -34,6 +34,7 @@ class Reader {
   Slot slot();
   Settings settings();
   Command command();
+  std::span<const uint8_t> remaining()const{return bytes.subspan(at);}
   void finish()const{if(at!=bytes.size())throw Error{};}
  private:
   std::span<const uint8_t> bytes;

@@ -126,6 +126,7 @@ void World::kill(Object& v,int from,bool sever){
     else{
       if(sever)v.lost=std::array{4,7,10,12}[hash(tick+v.id*501u)%4];
       Point dir=from?(v.p-objects[from].p).unit():Point{0,1};
+      v.impact=dir;
       effect(Effect::Fatal,v,v.lost,dir);
     }
   }else{

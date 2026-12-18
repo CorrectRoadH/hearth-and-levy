@@ -20,13 +20,13 @@
     ]
   },
   "bow": {
-    "vertices": 5635,
-    "triangles": 11238,
+    "vertices": 1277,
+    "triangles": 2546,
     "degenerate_filtered": 0,
     "dimensions": [
       0.0416,
-      0.1422,
-      1.5851
+      0.0415,
+      0.2031
     ]
   },
   "quiver": {
@@ -79,6 +79,66 @@
       2.404
     ]
   },
+  "stave-0": {
+    "vertices": 78,
+    "triangles": 148,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.034,
+      0.0281,
+      0.126
+    ]
+  },
+  "stave-1": {
+    "vertices": 78,
+    "triangles": 148,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.031,
+      0.0259,
+      0.126
+    ]
+  },
+  "stave-2": {
+    "vertices": 78,
+    "triangles": 148,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.028,
+      0.0237,
+      0.126
+    ]
+  },
+  "stave-3": {
+    "vertices": 78,
+    "triangles": 148,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.025,
+      0.0215,
+      0.126
+    ]
+  },
+  "stave-4": {
+    "vertices": 78,
+    "triangles": 148,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.022,
+      0.0194,
+      0.126
+    ]
+  },
+  "stave-5": {
+    "vertices": 1960,
+    "triangles": 3908,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.024,
+      0.0236,
+      0.138
+    ]
+  },
   "string": {
     "vertices": 42,
     "triangles": 24,
@@ -89,14 +149,34 @@
       1.0
     ]
   },
+  "handcart": {
+    "vertices": 4036,
+    "triangles": 5688,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.012,
+      1.2585,
+      0.587
+    ]
+  },
+  "wheel": {
+    "vertices": 3224,
+    "triangles": 6020,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.122,
+      0.721,
+      0.7206
+    ]
+  },
   "logs": {
     "vertices": 7317,
     "triangles": 13314,
     "degenerate_filtered": 0,
     "dimensions": [
-      0.9308,
+      1.0238,
       0.3225,
-      0.3328
+      0.331
     ]
   },
   "fruit-basket": {
@@ -115,8 +195,8 @@
     "degenerate_filtered": 0,
     "dimensions": [
       0.4595,
-      0.3364,
-      0.3689
+      0.3545,
+      0.3777
     ]
   },
   "stone-basket": {
@@ -125,8 +205,8 @@
     "degenerate_filtered": 0,
     "dimensions": [
       0.4595,
-      0.3369,
-      0.376
+      0.3476,
+      0.3688
     ]
   }
 }

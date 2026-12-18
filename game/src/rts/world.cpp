@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "town/community.hpp"
 #include <bit>
 #include <stdexcept>
 
@@ -20,11 +21,14 @@ void World::vision(){
   for(auto& view:sight)
     for(auto& tile:view.tiles)tile=config.fog?std::min(tile,uint8_t(1)):2;
   if(!config.fog)return;
+  const int hour=Community::hour(tick);
+  const bool night=managed&&(hour>=21||hour<6);
   auto reveal=[&](int id){
     auto& u=objects[id];
     if(!u.active()||u.owner<0)return;
     float radius=u.kind==Tower?25.f:u.kind==Town?24.f:building(u.kind)?12.f:
       u.kind==Bowman?18.f:military(u.kind)?15.f:12.f;
+    if(night)radius*=u.kind==Tower?.84f:.65f;
     sight[u.owner].reveal(u.p,radius);
   };
   for(int id:actors)reveal(id);
@@ -88,11 +92,20 @@ void World::generate(){
     const Point p=side.capital=origins[total-2][index++];
     const Point x={p.x>0?-1.f:1.f,0},z={0,p.z>0?-1.f:1.f};
     auto at=[&](float a,float b){return p+x*a+z*b;};
+    if(managed){
+      side.automated=false;
+      side.stock={95,325,185,180};
+      // Founders arrive with supplies for the hall and two cottages.
+      side.base=spawn(Town,i,p,false);
+      spawn(House,i,at(-7,2),false);
+      spawn(House,i,at(-7,-4),false);
+    }else{
     side.base=spawn(Town,i,p);
     spawn(House,i,at(-7,2));
     spawn(Barracks,i,at(7,-5));
     spawn(Farm,i,at(-5,-6));
     spawn(Depot,i,at(5,8));
+    }
     int berry=spawn(Berries,-1,at(-2,7.5f));
     spawn(Berries,-1,at(-5,8.7f));
     int stone=spawn(Rock,-1,at(-13,4));
@@ -106,8 +119,9 @@ void World::generate(){
     std::array<int,8> goals{berry,berry,oak,oak+3,oak+6,stone,gold,0};
     for(int n=0;n<int(goals.size());n++){
       auto& worker=objects[spawn(Worker,i,at(-3.4f+n,.48f*std::sin(float(n))+5.21f))];
-      if(goals[n])issue(worker,{Task::Gather,goals[n]});
+      if(!managed&&goals[n])issue(worker,{Task::Gather,goals[n]});
     }
+    if(managed)continue;
     for(int n=0;n<5;n++){
       auto& soldier=objects[spawn(n==4?Bowman:n%2?Spear:Guard,i,at(8.5f+(n%2)*1.5f,n*1.13f-1.05f))];
       soldier.angle=soldier.lastAngle=std::atan2(-p.x,-p.z);
@@ -186,7 +200,7 @@ void World::effect(Effect::Type type,const Object& o,int amount,Point dir){
 }
 void World::disconnect(int player){
   if(player<=0||player>=players||sides[player].defeated>=0)return;
-  sides[player].automated=true;
+  if(!managed)sides[player].automated=true;
   notify(-1,config.slots[player].name+" left. AI has taken command.",sides[player].capital);
 }
 } // namespace battle::rts
