@@ -1,0 +1,71 @@
+# iso-battle
+
+A native isometric RTS in development for Windows. The game, Vulkan renderer and native TreeGen library build together from one checkout. Each library also builds independently.
+
+![Original battle fighters](docs/fighters.png)
+
+## Fighter checkpoint
+
+The playable executable at this checkpoint is the large battle sandbox. The command system, strategy simulation, AI, economy and network session run in tests. The interactive RTS interface and new settlement art are still in development. This checkpoint preserves the original combat models before that work continues.
+
+| Folder | Responsibility |
+| --- | --- |
+| [game](game) | Units, combat, animation, RTS rules, multiplayer, field generation and controls |
+| [engine](engine) | General Vulkan renderer, path tracing, animation support and public C API |
+| [treegen](treegen) | Deterministic native plant, terrain material and rock generation |
+
+Read the [project goal](GOAL.md), [art and engineering style](STYLE.md) and [working agreement](.agent).
+
+## Build and run
+
+Use 64-bit Windows, a C++23 compiler supporting AVX2, CMake 3.28 or newer, the Vulkan SDK with Slang and a compatible graphics driver. The following commands use a Visual Studio multi-configuration generator.
+
+```powershell
+git clone https://github.com/SamG-Coder/iso-battle.git
+Set-Location iso-battle
+cmake -S . -B build
+cmake --build build --config Release --parallel 8
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\battle.exe
+```
+
+Keep `iso.dll` and `treegen.dll` beside the executable. No external asset checkout or submodule is required.
+
+```powershell
+cmake -S engine -B build-engine
+cmake --build build-engine --config Release --parallel 8
+cmake -S treegen -B build-treegen -DTREEGEN_TESTS=OFF -DTREEGEN_SAMPLES=OFF
+cmake --build build-treegen --config Release --parallel 8
+```
+
+## Sandbox
+
+The default battle starts with 4,096 soldiers. Press Space to pause. The simulation resolves all contacts on a fixed 60 Hz tick. The close model has articulated plates, several helmet styles, shields, weapon grips, mail, mantles and scabbards. The path tracer renders blood, wound marks and detached limbs. Hardware rays default to two samples per pixel. Use `--spp 0` for the raster crowd fallback.
+
+| Input | Action |
+| --- | --- |
+| Click or drag | Select soldiers. Shift extends the selection. |
+| 1 through 4 | Select a wing or the entire army |
+| Right click | March to a point and hold formation |
+| F, then click | Fight on the way to a point and charge |
+| C or H | Charge or hold |
+| Space, minus and plus | Pause or change speed |
+| WASD or arrows, wheel, Q and E | Pan, zoom and rotate |
+| Home or map click | Frame the armies or move the camera |
+| Tab or F11 | Toggle the HUD or fullscreen |
+| R | Restart |
+| F1 through F6 | Start battles from 256 to 24,576 soldiers |
+| Escape | Cancel, clear selection or exit |
+
+Run the hidden-window input check and a reproducible offscreen stress test with these commands.
+
+```powershell
+.\build\bin\Release\battle.exe --smoke --validate --size 1280 720
+.\build\bin\Release\battle.exe --size 2560 1440 --each 12288 --heading 0 --zoom 118 --pan --spp 2 --bench 300
+```
+
+## Sources and licence
+
+[MIT](LICENSE). The engine and game landscape helpers derive from [iso-native at 5df43f7](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf) with the crowd, ray tracing, vegetation update and overlay changes included here. The original rig and clothing are under [game/assets/hero](game/assets/hero). The armoured fighters themselves are generated in [game/src/army.cpp](game/src/army.cpp) and [game/src/harness.inl](game/src/harness.inl).
+
+[TreeGen](treegen) is a source snapshot of [treegen-native at f7b595a](https://github.com/SamG-Coder/treegen-native/tree/f7b595af7b1575b7dd7fb67f33c2697b9152f6f3). Its [MIT licence](treegen/LICENSE) and the [engine licence](engine/LICENSE) are included.

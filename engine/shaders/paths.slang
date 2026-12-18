@@ -1,0 +1,228 @@
+#define HARDWARE_RAYS
+#include "rays.slang"
+#include "grade.slang"
+[[vk::binding(32)]] RaytracingAccelerationStructure moving;
+[[vk::binding(33)]] StructuredBuffer<float> geometryData;
+[[vk::binding(34)]] StructuredBuffer<uint> triangles;
+[[vk::binding(35)]] StructuredBuffer<float4> colours;
+[[vk::binding(36)]] Texture2D<float> landDepth;
+[[vk::binding(37)]] RWTexture2D<float4> result;
+[[vk::binding(38)]] RWTexture2D<float4> guide;
+[[vk::push_constant]] ConstantBuffer<uint4> settings;
+
+struct Surface {
+  float3 p;
+  float3 n;
+  float3 colour;
+  float metal;
+  float roughness;
+};
+
+float3 triple(uint i) {return float3(geometryData[i],geometryData[i+1],geometryData[i+2]);}
+float grit(float3 p){
+  let q=uint3(int3(floor(p)));
+  return float(scramble(q.x*9377u+q.y*87311u+q.z*443u)>>8u)*(1.0/16777216.0);
+}
+
+float noise3(float3 p){
+  let b=floor(p);
+  let t=frac(p);
+  let f=t*t*(3.0-2.0*t);
+  let x=float3(1,0,0);
+  let y=x.zxy;
+  let z=x.yzx;
+  return lerp(lerp(lerp(grit(b),grit(b+x),f.x),lerp(grit(b+y),grit(b+y+x),f.x),f.y),
+              lerp(lerp(grit(b+z),grit(b+x+z),f.x),lerp(grit(b+z+y),grit(b+1.0),f.x),f.y),f.z);
+}
+
+// A microscopic finish is evaluated in the part's rest frame. This keeps scratches,
+// grain and links in the same place through a turn, impact or fall.
+bool figure(float3 o,float3 d,float limit,out Surface hit){
+  RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
+  q.TraceRayInline(moving,RAY_FLAG_NONE,255,RayDesc(o,.001,d,limit));
+  q.Proceed();
+  hit=Surface(float3(0),float3(0),float3(0),0,0);
+  if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT)return false;
+  let i=q.CommittedInstanceID()+q.CommittedPrimitiveIndex()*3u;
+  let a=13u*triangles[i]; let b=13u*triangles[i+1]; let c=13u*triangles[i+2];
+  let uv=q.CommittedTriangleBarycentrics();
+  let w=float3(1-uv.x-uv.y,uv);
+  let local=triple(a)*w.x+triple(b)*w.y+triple(c)*w.z;
+  let normal=triple(a+3)*w.x+triple(b+3)*w.y+triple(c+3)*w.z;
+  let face=cross(triple(b)-triple(a),triple(c)-triple(a));
+  var n=normalize(mul(select(dot(normal,normal)>.00001,normal,face),(float3x3)q.CommittedWorldToObject3x4()));
+  if(dot(n,d)>0)n=-n;
+  let tint=colours[2*q.CommittedInstanceIndex()];
+  let wear=colours[2*q.CommittedInstanceIndex()+1];
+  let metal=geometryData[a+9];
+  let p=local+tint.w*3.71;
+  let tex=asuint(geometryData[a+12]);
+  let requested=geometryData[a+11];
+  let scale=saturate(view.pixelsPerMetre*.009);
+  let grain=grit(p*630.0);
+  let broad=noise3(p*15);
+  let chip=noise3(p*113.0);
+  let aged=.32*broad+.28*chip+.13*grain+.27*grit(p*38);
+  let stain=smoothstep(.855,.94,aged+.36*wear.w+.09*sin(p.x*45+p.z*32)*cos(p.y*38))*saturate(wear.w*8);
+  var albedo=triple(a+6)*select(metal<0,tint.rgb,float3(.76+tint.w*.35));
+  var rough=requested>0.0?requested:lerp(.7,.31,saturate(metal));
+  var metallic=saturate(metal);
+  let tn=abs(normal);
+  let u=tn.x>tn.z?local.z:local.x;
+  let v=tn.y>max(tn.x,tn.z)?local.z:local.y;
+  let st=float2(u,v)+tint.w;
+  float2 perturb=float2(0);
+  if(tex==1){
+    // Broad hammer marks, directional polishing and short, crossing scratches.
+    let lines=grit(float3(st*float2(14,860),0));
+    let scuff=smoothstep(.952,.993,grit(float3((st.x+st.y*.76)*760,(st.y-st.x*.76)*23,11)));
+    let dents=float2(noise3(p*43),noise3(p.zxy*31+12.7))-.5;
+    perturb=dents*.083+float2(grain-.5,lines-.5)*.055*scale;
+    rough+=.18*(broad-.48)+scale*(.07*(lines-.5)+.11*scuff)+.066*(chip-.5);
+    albedo*=lerp(.58,1.04,smoothstep(.07,.62,broad))*(.92+grain*.16+scale*(lines*.12+scuff*.42));
+    albedo=lerp(albedo,float3(.125,.059,.027),.59*(1-smoothstep(.12,.28,aged)));
+  }else if(tex==4){
+    // Alternating courses of overlapping oxidised rings.
+    let row=floor(st.y*165.0);
+    float2 r=frac(st*float2(99,165)+float2(row*.5,0))-.5;
+    r.x+=.30*r.y*select(frac(row*.5)<.4,1.,-1.);
+    let radius=length(r*float2(1,1.08));
+    let ridge=saturate(1-abs(radius-.35)*8.);
+    let detail=smoothstep(64.,320.,view.pixelsPerMetre);
+    perturb=detail*r*clamp((radius-.35)*18.,-1.,1.)*1.8;
+    albedo*=lerp(.48,.06+1.6*ridge,detail);
+    rough+=.17*(1-ridge);
+  }else if(tex==3){
+    let warp=sin(st.x*2130.)*sin(st.y*1970.);
+    albedo*=(.6+.55*broad+.22*grain+.11*warp*scale);
+    perturb=float2(grain-.5,chip-.5)*.19*scale;
+  }else if(tex==2 || tex==5){
+    let fibre=noise3(float3(st.x*300+1.3*sin(st.y*27),st.y*12,0));
+    let split=1.-smoothstep(.001,.003,abs(frac((u+.012)*10.2)-.5)*.098);
+    let peel=smoothstep(.62,.74,.49*fibre+.34*broad+.17*grain);
+    let oak=float3(.149,.075,.028)*(.55+fibre*.73);
+    albedo=lerp(albedo*(.66+.3*broad+.23*chip),oak,tex==2?1.:peel)*(1.-split*.66);
+    perturb=float2(fibre-.5,grain-.5)*float2(.2,.068);
+  }else if(tex==6){
+    albedo*=.5+.62*chip+.32*broad+.13*grain;
+    perturb=float2(chip-.5,grain-.5)*.14;
+  }else if(tex==7 || tex==10){
+    // Offset courses, chipped edges, and variation at the scale of one block.
+    let tile=tex==10;
+    let pitch=select(tile,float2(.228,.199),float2(.68,.312));
+    let uv0=float2(u,v)/pitch;
+    let uv=uv0+float2(.5*floor(uv0.y),0)+.023*(broad-.5);
+    let centre=frac(uv)-.5;
+    let dist=(.5-abs(centre))*pitch;
+    let ridge=smoothstep(.003,.017,min(dist.x,dist.y));
+    let block=grit(float3(floor(uv),tint.w));
+    albedo*= (.65+.48*block)*(.75+.36*broad+.21*grain);
+    albedo*= lerp(.39,1.,ridge);
+    perturb=sign(centre)*(1.-smoothstep(.003,.019,dist))*.24+.125*(float2(chip,grain)-.5);
+    if(tile) perturb.x+=sin(centre.x*6.283)*.205;
+  }else if(tex==8){
+    let blotch=noise3(p*1.53);
+    let foot=saturate(1.-local.y*.47);
+    albedo*= (.76+.39*blotch+.16*(chip-.5)+.14*(grain-.5))*(1-.38*foot);
+    perturb=float2(chip-.5,grain-.5)*.12;
+  }else if(tex==9){
+    albedo*=.68+.68*noise3(p*2.3)+.21*(grain-.5);
+  }
+  let objectNormal=normalize(normal+float3(1e-6,0,0));
+  let tangent=normalize(cross(objectNormal,select(abs(objectNormal.y)<.96,float3(0,1,0),float3(0,0,1))));
+  let bump=tangent*perturb.x+cross(tangent,objectNormal)*perturb.y;
+  n=normalize(n+mul(bump,(float3x3)q.CommittedWorldToObject3x4()));
+  hit.p=o+d*q.CommittedRayT();
+  hit.n=n;
+  hit.colour=lerp(albedo,wear.rgb,stain);
+  hit.metal=metallic*(1-stain);
+  hit.roughness=clamp(lerp(rough,.28,stain),.16,.94);
+  return true;
+}
+
+bool blocked(float3 o,float3 d,float t){
+  RayQuery<RAY_FLAG_FORCE_OPAQUE|RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+  q.TraceRayInline(moving,RAY_FLAG_NONE,255,RayDesc(o,.002,d,t));
+  q.Proceed();
+  return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT;
+}
+
+float3 directSun(Surface h,float3 eye,float3 l){
+  let cosine=saturate(dot(h.n,l));
+  let origin=h.p+h.n*.003;
+  if(cosine<=0 || blocked(origin,l,36.0) || visibility(origin,l,40.0)==0)return float3(0);
+  let halfVector=normalize(eye+l);
+  let nh=saturate(dot(h.n,halfVector));
+  let nv=max(.025,dot(h.n,eye));
+  let a=h.roughness*h.roughness;
+  let a2=a*a;
+  let denom=nh*nh*(a2-1.)+1.;
+  let D=a2/(PI*denom*denom);
+  let V=.5/max(.001,cosine*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(cosine*cosine*(1.-a2)+a2));
+  let f0=lerp(float3(.037),h.colour,h.metal);
+  let F=f0+(1.-f0)*pow(1.-saturate(dot(eye,halfVector)),5.);
+  return (h.colour*(1.-h.metal*.95)/PI+F*(D*V))*view.sunColour*cosine;
+}
+
+// A sampled diffuse or glossy scattering event. Trace the secondary ray against both
+// acceleration structures, and connect the closest hit to the sun.
+float3 incoming(Surface a,float3 dir,float3 light){
+  let o=a.p+a.n*.004;
+  Surface b;
+  let found=figure(o,dir,8.0,b);
+  let w=traceRay(o,dir,found?distance(o,b.p):16.0,false);
+  if(w.distance>0){
+    let p=o+w.distance*dir;
+    let m=matterAt(w,p);
+    let n=select(dot(m.normal,m.normal)<.1,float3(0,1,0),m.normal);
+    let direct=blocked(p+n*.016,light,9.0)?0.0:saturate(dot(n,light));
+    return m.albedo*(.29*view.horizon+direct*view.sunColour/PI);
+  }
+  if(!found)return sky(dir);
+  return min(float3(1.85),directSun(b,-dir,light))+b.colour*view.horizon*.22;
+}
+
+float3 shade(Surface h,float3 eye,float3 l){
+  let diffuse=h.colour*(1-.87*h.metal);
+  let f0=lerp(float3(.035),h.colour,h.metal);
+  let f=lerp(f0,float3(.97),pow(1-saturate(dot(h.n,eye)),5.0));
+  let chance=clamp(luminance(f)/(luminance(diffuse+f)+.0001),.12,.88);
+  var colour=directSun(h,eye,l);
+  if(random()<chance){
+    let r=reflect(-eye,h.n);
+    let dir=normalize(r+cosineDirection(r,random2())*1.8*h.roughness*h.roughness);
+    if(dot(dir,h.n)>0)colour+=incoming(h,dir,l)*f/chance;
+  }else{
+    colour+=incoming(h,cosineDirection(h.n,random2()),l)*diffuse/(1.0-chance);
+  }
+  return min(colour,float3(12));
+}
+
+// entry: crowdPaths compute
+[shader("compute")]
+[numthreads(8,8,1)]
+void crowdPaths(uint3 tid:SV_DispatchThreadID){
+  if(any(tid.xy>=settings.xy))return;
+  let i=int2(tid.xy);
+  let pixel=i+46;
+  let ground=worldPosition(float2(pixel)+.5+view.jitter,landDepth[pixel]);
+  let count=settings.z;
+  float4 sum=0;
+  float4 surface=0;
+  seed=scramble(uint(i.x)*9161u+uint(i.y)*39133u);
+  let rotation=random2();
+  for(uint k=0;k<count;k++){
+    let j=frac(rotation+float2(float(k)/float(count),float(k)*.61803399))-.5;
+    let p=ground+(view.right*j.x+view.up*j.y)/view.pixelsPerMetre;
+    let l=sunSample(random2());
+    Surface h;
+    if(figure(p+view.toEye*36.0,-view.toEye,36.075,h)){
+      surface+=float4(h.n,.15+h.metal*.55+luminance(h.colour));
+      sum+=float4(shade(h,view.toEye,l),1);
+    }else if(blocked(p+float3(0,.008,0),l,36.0)){
+      sum+=float4(float3(.011,.016,.022),.57);
+    }
+  }
+  guide[i]=surface/count;
+  result[i]=float4(agx(sum.rgb*(view.exposure/max(sum.w,.01))),sum.a/count);
+}

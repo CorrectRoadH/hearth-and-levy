@@ -1,0 +1,68 @@
+#include "wire.hpp"
+#include <bit>
+namespace battle::rts::wire {
+Writer::Writer(Message type){integer(protocol);byte(int(type));}
+void Writer::byte(int value){data.push_back(uint8_t(value));}
+void Writer::small(int value){byte(value);byte(value>>8);}
+void Writer::integer(uint32_t v){small(v&65535);small(v>>16);}
+void Writer::hash(uint64_t v){integer(uint32_t(v));integer(uint32_t(v>>32));}
+void Writer::point(Point p){integer(std::bit_cast<uint32_t>(p.x));integer(std::bit_cast<uint32_t>(p.z));}
+void Writer::text(std::string_view s){
+  if(s.size()>255)throw Error{};
+  byte(int(s.size()));data.insert(data.end(),s.begin(),s.end());
+}
+void Writer::slot(const Slot& p){
+  byte(int(p.seat));byte(int(p.faction));byte(p.team);text(p.name);byte(p.ready);
+}
+void Writer::settings(const Settings& s){
+  for(auto& p:s.slots)slot(p);
+  byte(int(s.map));integer(s.seed);byte(s.limit);byte(s.fog);byte(s.rich);
+}
+void Writer::command(const Command& c){
+  byte(int(c.verb));small(c.value);small(c.target);point(c.p);byte(c.append);
+  byte(int(c.ids.size()));
+  for(int id:c.ids)small(id);
+}
+Reader::Reader(std::span<const uint8_t> message):bytes(message){
+  if(integer()!=protocol)throw Error{};
+  type=Message(byte());
+}
+uint8_t Reader::byte(){if(at>=bytes.size())throw Error{};return bytes[at++];}
+int Reader::small(){int lo=byte();return lo|(int(byte())<<8);}
+uint32_t Reader::integer(){uint32_t lo=small();return lo|(uint32_t(small())<<16);}
+uint64_t Reader::hash(){uint64_t lo=integer();return lo|(uint64_t(integer())<<32);}
+Point Reader::point(){
+  Point p{std::bit_cast<float>(integer()),std::bit_cast<float>(integer())};
+  if(!std::isfinite(p.x)||!std::isfinite(p.z)||std::abs(p.x)>edge||std::abs(p.z)>edge)throw Error{};
+  return p;
+}
+std::string Reader::text(size_t cap){
+  auto len=byte();
+  if(len>cap||at+len>bytes.size())throw Error{};
+  std::string s;
+  for(int i=0;i<len;i++){
+    auto c=byte();if(c<32||c>126)throw Error{};s.push_back(char(c));
+  }
+  return s;
+}
+Slot Reader::slot(){
+  Slot p{Seat(byte()),Faction(byte()),int(byte()),text(18),byte()!=0};
+  if(p.seat>=Seat::Count||p.faction>=Faction::Count||p.team>=players)throw Error{};
+  return p;
+}
+Settings Reader::settings(){
+  Settings s;
+  for(auto& p:s.slots)p=slot();
+  s.map=Map(byte());s.seed=integer();s.limit=byte();s.fog=byte()!=0;s.rich=byte()!=0;
+  if(s.map>=Map::Count||s.slots[0].seat!=Seat::Human||(s.limit!=80&&s.limit!=120&&s.limit!=200))throw Error{};
+  return s;
+}
+Command Reader::command(){
+  Command c;
+  c.verb=Verb(byte());c.value=small();c.target=small();c.p=point();c.append=byte()!=0;
+  auto n=byte();
+  if(n>maxSelection||c.verb>Verb::Formation)throw Error{};
+  c.ids.reserve(n);for(int i=0;i<n;i++)c.ids.push_back(small());
+  return c;
+}
+} // namespace battle::rts::wire

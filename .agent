@@ -1,0 +1,20 @@
+# iso-battle
+
+Read [GOAL.md](GOAL.md) and [STYLE.md](STYLE.md) before changing the game.
+Compare the running game with [the original fighter close-up](docs/fighters.png).
+
+## Working agreement
+
+* Keep game rules, presentation, controllers, art and matches in game/.
+* Add reusable rendering features in engine/. Keep its public API in include/iso/iso.h.
+* Keep native growth algorithms in treegen/. Game seeds, species selection, resource IDs and harvest timing belong to the game.
+* Build each library on its own when changing that library. Never add game data to a library to make one scene work.
+* Keep the original fighters, their equipment choices and the close camera working. Use the shared pose solver for movement and combat.
+* Grow every tree with TreeGen's close-up recipes. Use the same species for harvestable and decorative trees.
+* Use BlenderCLI for new art. Check the model in isolation and in a working settlement before creating variants. Compare surfaces, scale and motion under the same light as the fighters.
+* Keep game state independent of frame rate and camera position. Test host and guests with separate processes. Distinguish loopback from a physical LAN test.
+* Test the build with CTest and inspect a real rendered frame. Report the camera, resolution, sample count, population and GPU for performance claims.
+* Preserve the names supplied for places, projects and factions.
+* Keep local builds, saves, user settings, captures and credentials out of the repository. Check licences and retain attribution for imported work.
+
+The Windows build and test commands live in [README.md](README.md).

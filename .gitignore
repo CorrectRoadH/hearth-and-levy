@@ -1,0 +1,14 @@
+/build*/
+/out/
+/captures/
+/play/
+.vs/
+__pycache__/
+*.pyc
+*.user
+*.blend[0-9]*
+*.log
+*.sav
+*.tmp
+Thumbs.db
+.DS_Store

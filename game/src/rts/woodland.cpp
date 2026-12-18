@@ -1,0 +1,119 @@
+#include "woodland.hpp"
+
+namespace battle::rts {
+namespace {
+using enum FloraKind;
+using Kind::Tree;
+using Kind::Berries;
+using Kind::Crag;
+using Kind::Farm;
+using Kind::Wall;
+std::vector<Planting> planting(const Object& o,uint32_t seed,bool empty) {
+  std::vector<Planting> group;
+  auto dice=[&](){return random(++seed);};
+  auto part=[&](FloraKind kind,Point at,float scale,float sink=0.f){
+    group.push_back({kind,at.x,at.z,scale,hash(++seed),sink});
+  };
+  auto ring=[&](float angle,float r){return o.p+Point{std::sin(angle),std::cos(angle)}*r;};
+  if(o.kind==Tree){
+    const float form=dice();
+    // Keep actual, full-resolution branching and leaves at every zoom.
+    // The young trees have smaller crowns where the timberline meets a town.
+    FloraKind kind=form<.31f?Oak:form<.57f?Birch:form<.7f?Hawthorn:
+                   form<.82f?Pine:form<.9f?Poplar:form<.956f?Apple:Maple;
+    float size=(kind==Hawthorn||kind==Apple?.97f:kind==Oak?.454f:kind==Poplar?.449f:.501f)
+               *(.807f+.411f*dice());
+    part(empty?Stump:kind,o.p,empty?.33f+.21f*dice():size,.039f);
+    part(LeafLitter,o.p,.75f+dice()*.46f,.006f);
+    for(int i=0;i<(empty?0:3);++i){
+      const Point at=ring(2*pi*dice(),.31f+dice()*.73f);
+      part(i==0?Fern:Clover,at,i==0?.204f+.251f*dice():.38f+.24f*dice(),.009f);
+    }
+  }else if(o.kind==Berries && !empty){
+    part(Bilberry,o.p,1.79f,.046f);
+    for(int i=0;i<10;++i){
+      Point at=ring(o.angle+2.4f*i,.33f*std::sqrt(float(i+1)));
+      part(Bilberry,at,1.08f+.65f*dice(),.037f);
+    }
+    for(int i=0;i<3;++i)part(Poppy,ring(2*pi*dice(),1.14f),.61f+.276f*dice());
+  }else if(o.kind==Crag){
+    part(Granite,o.p,3.7f+.94f*dice(),.45f);
+    for(int i=0;i<15;++i){
+      const float t=(i+.5f)/15;
+      Point at=ring(i*2.4f+o.angle,2.81f*std::sqrt(t));
+      part(i%4==1?Limestone:Boulder,at,(2.93f-2.64f*t)*(.85f+.44f*dice()),.172f);
+      if(i%3==0)part(Fern,ring(i*2.4f+o.angle,2.96f),.72f+.3f*dice(),.01f);
+    }
+  }else if(o.kind==Farm && !empty){
+    for(float x:{-1.f,1.f})for(float z:{-1.f,1.f})
+       part(Wheat,o.p+Point{x*.912f,z*.893f},.645f+.023f*dice(),-.039f);
+  }
+  return group;
+}
+}
+void Woodland::populate(const World& w){
+  current=&w;
+  stands.clear();fallen=0;
+  std::vector<Track> tracks;
+  for(int id:w.structures){
+    const auto& o=w.objects[id];
+    if(!o.alive())continue;
+    auto p=o.p;
+    auto to=w.sides[o.owner].capital;
+    tracks.push_back({p.x,p.z,p.x,p.z,o.radius()*1.087f});
+    if(distance(to,p)<18 && o.kind!=Wall)tracks.push_back({p.x,p.z,to.x,to.z,1.124f});
+  }
+  for(const auto& realm:w.sides)if(realm.base){
+    auto p=realm.capital;
+    // The cart track meanders on the journey out of a town.
+    Point previous=p;
+    for(int i=1;i<=7;++i){
+      auto to=p*(1-i/7.f)+Point{0,1.65f*std::sin(1.29f*i)};
+      tracks.push_back({previous.x,previous.z,to.x,to.z,1.14f});
+      previous=to;
+    }
+  }
+  land.reset(tracks);
+  for(const auto& o:w.objects){
+    if(o.kind!=Tree && o.kind!=Berries && o.kind!=Crag && o.kind!=Farm)continue;
+    bool empty=o.kind==Farm?!o.alive()||!o.complete():!o.alive() && (o.kind!=Tree || w.tick-o.killed>34);
+    stands.push_back({o.id,empty});
+    if(empty&&o.kind==Tree)++fallen;
+    land.plant(o.id,planting(o,hash(o.id+w.config.seed),empty));
+  }
+}
+void Woodland::update(const World& w,float alpha){
+  if(current!=&w||lastTick>w.tick)populate(w);
+  if(lastTick!=w.tick){
+    for(int id:w.structures){
+      if(w.objects[id].kind!=Farm)continue;
+      if(std::ranges::find(stands,id,&Stand::id)==stands.end())stands.push_back({id,true});
+    }
+  }
+  for(auto& entry:stands){
+    const Object& o=w.objects[entry.id];
+    if(o.kind==Farm){
+      bool empty=!o.alive()||!o.complete();
+      if(entry.exhausted==empty)continue;
+      entry.exhausted=empty;
+      land.plant(o.id,planting(o,hash(o.id+w.config.seed),empty));
+      continue;
+    }
+    if(entry.exhausted||o.alive())continue;
+    if(o.kind==Tree){
+      float t=std::max(0.f,w.tick-1+alpha-o.killed)*tickSeconds;
+      if(t<1.70f){
+        const float s=std::min(1.f,t/1.334f);
+        const float settle=.086f*wave(t,1.334f,1.431f,1.629f);
+        land.tilt(o.id,1.485f*s*s*(.31f+.69f*s)-settle,o.angle);
+        continue;
+      }
+      ++fallen;
+    }
+    entry.exhausted=true;
+    land.plant(o.id,planting(o,hash(o.id+w.config.seed),true));
+  }
+  land.flush();
+  lastTick=w.tick;
+}
+} // namespace battle::rts

@@ -1,0 +1,173 @@
+#pragma once
+#include "navigation.hpp"
+#include <deque>
+#include <optional>
+#include <span>
+
+namespace battle::rts {
+
+// No pointers or UI state in the command stream. The host supplies the issuing
+// slot and copies these inputs into one ordered batch for each simulation turn.
+struct Command {
+  Verb verb=Verb::Stop;
+  int value=0, target=0;
+  Point p{};
+  std::vector<int> ids;
+  bool append=false;
+};
+struct Issued {int slot; Command cmd;};
+struct Order {
+  Task task=Task::Idle;
+  int target=0;
+  Point p{};
+};
+struct Product {
+  Kind unit=Kind::Count;
+  Tech upgrade=Tech::Count;
+  int remaining=0;
+  Stock cost() const{return unit==Kind::Count?tech(upgrade).cost:spec(unit).cost;}
+  int time() const{return tickRate*(unit==Kind::Count?tech(upgrade).seconds:spec(unit).seconds);}
+};
+struct Object {
+  int id=0,owner=-1;
+  Kind kind=Kind::Worker;
+  Point p{},prev{},velocity{};
+  float angle=0,lastAngle=0;
+  int hp=1,maxHp=1;
+  int built=0,amount=0,inside=0;
+  int killed=-1,hurt=-999,work=0,idle=0,stuck=0,mark=0;
+  Order order{};
+  std::vector<Order> pending;
+  Route route;
+  Point anchor{},rally{};
+  int rallyId=0, source=0,home=0;
+  bool hasRally=false;
+  std::vector<Product> queue;
+  std::vector<int> sheltered;
+  Resource cargo=Resource::Food;
+  int load=0;
+  int enemy=0,swing=-1,delay=0,stagger=-100,parrying=-100;
+  Strike strike=Strike::right;
+  bool checked=false;
+  int lost=0, kills=0;
+  float gait=0;
+  bool alive()const{return hp>0;}
+  bool complete()const{return built>=spec(kind).seconds*tickRate*100;}
+  float progress()const{return complete()?1.f:float(built)/(spec(kind).seconds*tickRate*100.f);}
+  float radius()const{return spec(kind).radius;}
+  bool active() const{return alive()&&!inside;}
+  bool idleWorker() const{return active()&&kind==Kind::Worker&&order.task==Task::Idle&&!enemy;}
+};
+struct Realm {
+  Stock stock{},collected{};
+  int population=0,capacity=0,reserved=0;
+  int base=0,defeated=-1,slain=0,earned=0,trips=0,raised=0,trained=0;
+  int nextWave=0,wave=0,lastRaid=0,warning=-999;
+  Point capital{},alarm{};
+  uint32_t upgrades=0,pending=0;
+  Formation formation=Formation::Line;
+  bool automated=false;
+  bool has(Tech t)const{return (upgrades&(1u<<int(t)))!=0;}
+  bool canPay(Stock amount) const{
+    for(int i=0;i<4;i++)if(stock[i]<amount[i])return false;
+    return true;
+  }
+  void pay(Stock amount){for(int i=0;i<4;i++)stock[i]-=amount[i];}
+  void refund(Stock amount,int percent=100){for(int i=0;i<4;i++)stock[i]+=amount[i]*percent/100;}
+};
+struct Missile {
+  int owner,from,target,start,arrive,damage;
+  Point a,b;
+  bool tower;
+};
+struct Effect {
+  enum Type { Wound, Fatal, Parry, Rubble, Profit, Construction, Dust, Ping } type;
+  Point p,dir;
+  int tick,player,value=0;
+  uint32_t seed=0;
+};
+struct Vision {
+  static constexpr int side=80;
+  std::array<uint8_t,side*side> tiles{};
+  static int cell(Point p){
+    return std::clamp(int((p.x+edge)*.5f),0,side-1)+side*std::clamp(int((p.z+edge)*.5f),0,side-1);
+  }
+  void reveal(Point,float radius);
+  uint8_t at(Point p) const{return tiles[cell(p)];}
+};
+struct Event {
+  int tick,player;
+  Point p;
+  std::string text;
+};
+class World {
+ public:
+  explicit World(Settings settings);
+  std::string apply(int player,const Command& cmd);
+  void step();
+  void disconnect(int player);
+  void rebuild();
+  int spawn(Kind kind,int owner,Point p,bool finished=true);
+  int nearest(int owner,Point p,Kind k,int skip=0)const;
+  int nearestStore(int owner,Point p)const;
+  bool visible(int player,const Object& o) const;
+  bool allied(int a,int b)const{
+    return a>=0 && b>=0 && config.slots[a].team==config.slots[b].team;
+  }
+  bool valid(int id)const{return id>0 && id<int(objects.size()) && objects[id].alive();}
+  bool enemy(int a,int b)const{return a>=0 && b>=0 && !allied(a,b);}
+  bool canPlace(int player,Kind k,Point p,bool ai=false)const;
+  int exchange(int resource,bool buying) const;
+  int count(int player,Kind k,bool ready=true)const;
+  int damage(const Object& u,const Object& enemy)const;
+  int armour(const Object& u)const;
+  float range(const Object& u)const;
+  int caravanGold(int player,Point from,Point to)const;
+  uint64_t digest()const;
+  void notify(int player,std::string text,Point p);
+  Settings config;
+  std::array<Realm,players> sides{};
+  std::array<Vision,players> sight{};
+  std::array<int,3> rates{62,71,88};
+  std::deque<Object> objects{1}; // ID zero means no target, IDs are stable for the match.
+  std::vector<int> actors,structures,sources,remains;
+  std::vector<Missile> missiles;
+  std::vector<Effect> effects;
+  std::deque<Event> news;
+  int tick=0,winner=-1;
+  bool finished()const{return winner!=-1;}
+  Navigation nav;
+ private:
+  Neighbours space;
+  bool changed=true;
+  struct Hit{int from,to,amount;bool sever;};
+  std::vector<Hit> hits;
+  void generate();
+  void vision();
+  void updateStock();
+  void ai(int player);
+  void produce(Object& b);
+  void complete(Object& b);
+  void finishUnit(Object& site,Kind k);
+  void evict(Object& b);
+  void kill(Object& target,int from,bool sever=false);
+  void lose(int player);
+  void victory();
+  void gather(Object& u);
+  void trade(Object& u);
+  void construct(Object& u);
+  bool attack(Object& u);
+  void hurt();
+  void unit(Object& u);
+  void issue(Object& u,Order order,bool append=false);
+  void next(Object& u);
+  Order target(const Object& u,const Object& t)const;
+  int acquire(const Object& u,float radius)const;
+  int deposit(int player,Kind kind,Point p)const;
+  Point nearby(Point origin,float radius,int salt)const;
+  bool approach(Object& u,const Object& target,float reach);
+  bool walk(Object& u,Point goal,float tolerance=.3f);
+  void motion();
+  void effect(Effect::Type type,const Object& o,int value=0,Point dir={});
+};
+} // namespace battle::rts
