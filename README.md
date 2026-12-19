@@ -29,7 +29,13 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\battle.exe
 ```
 
-Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. No external asset checkout or submodule is required.
+Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. CMake copies all five runtime packs and the item atlas from [game/art/runtime](game/art/runtime). The default Windows build links its C++ runtime statically. No other game checkout, art tool or submodule is required.
+
+To assemble a portable folder, a ZIP and its SHA-256 checksum, use a new output directory.
+
+```powershell
+.\game\tools\package.ps1 -Build .\build -Output .\build\portable
+```
 
 ```powershell
 cmake -S engine -B build-engine
@@ -77,7 +83,7 @@ The Wardrobe is a development tool. The regular executable opens the multiplayer
 
 Select a preset in the Wardrobe and use the side panel to change clothing or equipment. M, F and B show the male model, female model or both. Space plays the action. Arrow keys turn the models, the mouse wheel zooms, Tab hides the controls and Escape exits.
 
-The [BlenderCLI generators](game/tools/art) produce the editable scenes and runtime packs in [game/art](game/art). Run BlenderCLI with the script 'tools/art/bake.py' from the game directory to rebuild the packs. Source patterns and work motions were adapted from [iso-rpg-engine](https://github.com/SamG-Coder/iso-rpg-engine/tree/743186211d790fc2001bc1cb4b59348cf4197988), with the [MIT licence](game/tools/art/people/fitting/LICENSE) retained.
+[Editable Blender scenes](game/art/blender), [source motion](game/art/motion) and [BlenderCLI generators](game/tools/art) are included. See [rebuilding the art](game/art/README.md) for complete rebuilds and exporting your own edits. Fitting and motion derive from [iso-rpg-engine](https://github.com/SamG-Coder/iso-rpg-engine/tree/743186211d790fc2001bc1cb4b59348cf4197988).
 
 ## Motion review
 
@@ -247,13 +253,7 @@ The input checks use a hidden game window. They exercise lobby and council contr
 .\build\bin\Release\battle.exe --screen architecture --model house --variants
 ```
 
-The checkout includes the runtime art. To regenerate the settlement and inventory portraits with BlenderCLI on PATH, run the following from `game`.
-
-```powershell
-blender.exe tools/art/bake.py art grips equipment settlement
-blender.exe tools/art/inventory.py ..\build\items
-Copy-Item -LiteralPath ..\build\items\inventory.rgba -Destination .\art\inventory.rgba
-```
+[Rebuilding the art](game/art/README.md) covers the five scene generators, edited meshes, inventory portraits and animation keys.
 
 ### Historical references
 
@@ -265,4 +265,4 @@ The game separates ownership from equipment. Female residents can own armour but
 
 [MIT](LICENSE). The engine and game landscape helpers derive from [iso-native at 5df43f7](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf) with the crowd, ray tracing, vegetation update and overlay changes included here. The armoured fighters are generated in [game/src/people/armour.cpp](game/src/people/armour.cpp) and [game/src/people/harness.inl](game/src/people/harness.inl).
 
-[TreeGen](treegen) is a source snapshot of [treegen-native at f7b595a](https://github.com/SamG-Coder/treegen-native/tree/f7b595af7b1575b7dd7fb67f33c2697b9152f6f3). Its [MIT licence](treegen/LICENSE) and the [engine licence](engine/LICENSE) are included.
+[TreeGen](treegen) is a source snapshot of [treegen-native at f7b595a](https://github.com/SamG-Coder/treegen-native/tree/f7b595af7b1575b7dd7fb67f33c2697b9152f6f3). Its [contributor notice](treegen/LICENSE) is included.

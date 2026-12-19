@@ -48,7 +48,7 @@ foreach ($name in 'battle.exe', 'iso.dll', 'treegen.dll') {
 }
 foreach ($name in 'atelier.pack', 'company.pack', 'equipment.pack', 'grips.pack', 'settlement.pack', 'inventory.rgba') {
     $path = Join-Path $bin "art\$name"
-    $source = Join-Path $root "game\art\$name"
+    $source = Join-Path $root "game\art\runtime\$name"
     if ((Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
         throw "Stale runtime art $name. Rebuild the battle target before packaging."
     }
@@ -57,10 +57,7 @@ foreach ($name in 'atelier.pack', 'company.pack', 'equipment.pack', 'grips.pack'
 foreach ($name in 'Lobby.cmd', 'Muster.cmd', 'Frontier.cmd', 'README.txt') {
     $inputsToShip[$name] = Join-Path $PSScriptRoot "launchers\$name"
 }
-$inputsToShip['licences/iso-battle.txt'] = Join-Path $root 'LICENSE'
-$inputsToShip['licences/engine.txt'] = Join-Path $root 'engine\LICENSE'
 $inputsToShip['licences/treegen.txt'] = Join-Path $root 'treegen\LICENSE'
-$inputsToShip['licences/garments.txt'] = Join-Path $root 'game\tools\art\people\fitting\LICENSE'
 foreach ($path in $inputsToShip.Values) {
     if ((Get-Item -LiteralPath $path).Length -eq 0) { throw "Empty packaging input $path" }
 }

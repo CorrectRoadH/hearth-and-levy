@@ -6,7 +6,6 @@ from mathutils import Matrix, Vector
 import bpy
 import bmesh
 
-materials = []
 def material(name, colour, finish=0, metal=0., rough=.76):
     mat = bpy.data.materials.new(name)
     rgb = [pow(int(colour[i:i+2],16)/255,2.2) for i in (0,2,4)]
@@ -15,7 +14,6 @@ def material(name, colour, finish=0, metal=0., rough=.76):
     mat.roughness = rough
     mat["iso_metal"] = metal
     mat["iso_finish"] = finish
-    materials.append(mat)
     return mat
 
 stone=material("Dressed limestone","b1a285",7)

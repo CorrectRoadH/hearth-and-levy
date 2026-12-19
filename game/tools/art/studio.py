@@ -144,7 +144,7 @@ def floor_plane():
     plane.data.materials.append(mat)
 
 if __name__=='__main__':
-    base=Path(__file__).resolve().parents[2]/'art'
+    base=Path(__file__).resolve().parents[2]/'art'/'blender'
     folder=Path(sys.argv[1]).resolve()
     load(base,['company','equipment'])
     reference(folder/'harness.dat')

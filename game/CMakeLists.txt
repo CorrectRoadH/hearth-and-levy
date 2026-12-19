@@ -29,8 +29,8 @@ add_executable(battle src/main.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
 add_custom_target(battle_assets
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/settlement.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/grips.pack"
-    "${CMAKE_CURRENT_SOURCE_DIR}/art/inventory.rgba" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/settlement.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/grips.pack"
+    "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/inventory.rgba" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
   VERBATIM)
 add_dependencies(battle battle_assets)
 target_link_libraries(battle PRIVATE battle_art multiplayer)

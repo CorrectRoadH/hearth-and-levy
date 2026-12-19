@@ -9,7 +9,7 @@ import io
 import bpy
 import bl_shape
 import numpy as np
-from forms import Batch, materials
+from forms import Batch
 
 ROOT=Path(__file__).resolve().parents[2]
 VERTEX=np.dtype([('position','<f4',3),('normal','<i2',3),('material','<u2')])
@@ -23,7 +23,7 @@ def buffer(items,field,size,dtype=np.float32):
 def game_axes(a):
     return np.column_stack((a[:,0],a[:,2],-a[:,1]))
 
-def surface(ob,graph):
+def surface(ob,graph,palette):
     """Preserve hard edges, split normals, real material boundaries and the local pivot."""
     obj=ob.evaluated_get(graph)
     mesh=obj.data
@@ -37,7 +37,7 @@ def surface(ob,graph):
     valid=area>1.e-10
     if not np.isfinite(tri).all() or not np.isfinite(normals).all():
         raise ValueError('Invalid position or normal in '+ob.name)
-    by_slot=np.array([materials.index(m.original) for m in mesh.materials],np.uint16)
+    by_slot=np.array([palette[m.original] for m in mesh.materials],np.uint16)
     slot=buffer(mesh.loop_triangles,'material_index',1,np.int32).ravel()[valid]
     ids=local[valid].ravel()
     vertices=np.empty(len(ids),VERTEX)
@@ -66,7 +66,8 @@ def compress(raw):
 class Workshop:
     def __init__(self,out,stem):
         self.out=Path(out)
-        self.out.mkdir(exist_ok=True,parents=True)
+        for folder in ('blender','manifests','runtime'):
+            (self.out/folder).mkdir(exist_ok=True,parents=True)
         self.scene=bpy.context.scene
         self.scene.unit_settings.system='METRIC'
         self.pieces=[]
@@ -97,21 +98,30 @@ class Workshop:
         self.x+=max(hi[0]-lo[0],.56)+1.12
         self.pieces.append(obj)
         return obj
-    def export(self):
+    def export(self,save_scene=True):
         bpy.context.view_layer.update()
         preflight=bl_shape.command("shape","preflight",{})
         if preflight.get('risks'):
             raise RuntimeError(str(preflight))
         bpy.context.preferences.filepaths.save_version=0
-        bpy.ops.wm.save_as_mainfile(filepath=str(self.out/(self.stem+'.blend')),compress=True)
+        if save_scene:
+            bpy.ops.wm.save_as_mainfile(filepath=str(self.out/'blender'/(self.stem+'.blend')),compress=True)
         graph=bpy.context.evaluated_depsgraph_get()
+        # Order by first use so a single-scene build, a full build and
+        # a re-export from an edited .blend use the same material slots.
+        palette={}
+        for ob in self.pieces:
+            for m in ob.data.materials:
+                if not m or 'iso_metal' not in m or 'iso_finish' not in m:
+                    raise ValueError('Missing iso surface values on '+ob.name)
+                palette.setdefault(m,len(palette))
         stream=io.BytesIO()
-        stream.write(struct.pack('<II',len(materials),len(self.pieces)))
-        for m in materials:
+        stream.write(struct.pack('<II',len(palette),len(self.pieces)))
+        for m in palette:
             stream.write(struct.pack('<fffffI',*m.diffuse_color[:3],m['iso_metal'],m.roughness,m['iso_finish']))
         manifest={}
         for ob in self.pieces:
-            data,ids,removed=surface(ob,graph)
+            data,ids,removed=surface(ob,graph,palette)
             if not len(data) or not len(ids):raise ValueError('Invalid asset '+ob.name)
             manifest[ob.name]={'vertices':len(data),'triangles':len(ids)//3,'degenerate_filtered':removed,
                 'dimensions':[round(x,4) for x in ob.dimensions]}
@@ -120,10 +130,10 @@ class Workshop:
             stream.write(ids.tobytes())
         raw=stream.getvalue()
         packed=compress(raw)
-        prefix=self.out/self.stem
+        prefix=self.out/'runtime'/self.stem
         tmp=prefix.with_suffix('.pack.tmp')
         tmp.write_bytes(struct.pack('<8sII',b'ISOPACK3',len(raw),len(packed))+packed)
         tmp.replace(prefix.with_suffix('.pack'))
-        prefix.with_suffix('.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+        (self.out/'manifests'/(self.stem+'.json')).write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8',newline='\n')
         print(self.stem,len(manifest),'models',sum(a['triangles'] for a in manifest.values()),
               'triangles',len(packed),'bytes',flush=True)

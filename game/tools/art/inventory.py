@@ -1,4 +1,4 @@
-"""Render the town item atlas with BlenderCLI. Run from game with the four .blend files available."""
+"""Render the town item atlas with BlenderCLI. Use the generated Blender scenes or the checked-in sources."""
 import random
 import sys
 from pathlib import Path
@@ -11,9 +11,10 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import studio
 
 ART=Path(__file__).resolve().parents[2]/'art'
-root=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ART
+root=Path(sys.argv[1]).resolve() if len(sys.argv)>1 else ART/'runtime'
+scenes=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else ART/'blender'
 root.mkdir(parents=True,exist_ok=True)
-studio.load(ART,['company','equipment','atelier'])
+studio.load(scenes,['company','equipment','atelier'])
 from forms import (Batch, rot, material, leather, bark, board, oak, stone, slate, iron, steel,
                    bronze, brass, cloth, grain, honey, charcoal, tile, green, plaster, shadow)
 from settlement.markets import bolt, crust, meal, madder, weld, woad, plum, balance

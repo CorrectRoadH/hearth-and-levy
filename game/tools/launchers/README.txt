@@ -9,8 +9,7 @@ Windows requirements
   graphics driver. First person requires hardware ray tracing with Vulkan
   ray queries, acceleration structures and opacity micromaps.
 
-  If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install or
-  repair the latest Microsoft Visual C++ v14 Redistributable for x64.
+  The portable build includes the C++ runtime. No art tools are needed.
   The game is silent.
 
 Two quick starts

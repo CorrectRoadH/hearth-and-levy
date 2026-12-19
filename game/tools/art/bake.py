@@ -18,6 +18,18 @@ for key in (sys.argv[2:] or parts):
     for i,module in enumerate(parts[key]):
         random.seed(12813+i)
         importlib.import_module(module).make(w)
+    # The finished hairstyles are ordinary meshes. Drop the temporary
+    # Blender hair tools so an editable scene has no local library paths.
+    for group in list(bpy.data.node_groups):
+        if group.type == 'GEOMETRY' and not any(
+                getattr(mod, 'node_group', None) == group for obj in w.pieces for mod in obj.modifiers):
+            bpy.data.node_groups.remove(group, do_unlink=True)
+    for library in list(bpy.data.libraries):
+        if not library.users_id:
+            bpy.data.libraries.remove(library)
     w.export()
     for ob in w.pieces:
         bpy.data.objects.remove(ob,do_unlink=True)
+    for mesh in list(bpy.data.meshes):
+        if not mesh.users:
+            bpy.data.meshes.remove(mesh)

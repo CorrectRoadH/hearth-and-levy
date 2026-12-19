@@ -28,4 +28,4 @@ ctest --test-dir build-engine -C Release --output-on-failure
 .\build-engine\bin\Release\test_iso_paths.exe --validate
 ```
 
-The source derives from [iso-native](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf). See the [MIT licence](LICENSE).
+The source derives from [iso-native](https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf). See the [project licence](../LICENSE).
