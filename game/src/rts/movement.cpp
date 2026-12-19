@@ -128,7 +128,8 @@ void World::unit(Object& u,Community* host){
       if(managed&&b.complete()&&b.owner==u.owner){
         if(residence(b.kind))places=householdSize(b.kind);
         if(b.kind==Weaver||b.kind==Tannery||b.kind==Tailor)places=2;
-        if(b.kind==Forge||b.kind==Barracks||b.kind==Range||b.kind==Market)places=2;
+        if(b.kind==Forge||b.kind==Barracks||b.kind==Range)places=2;
+        if(b.kind==Market)places=4;
       }
       if(int(b.sheltered.size())>=places){next(u);break;}
       if(managed&&residence(b.kind)?walkToDoor(u,b):approach(u,b,1.25f)){

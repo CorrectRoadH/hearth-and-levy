@@ -15,7 +15,12 @@ Kind Community::nextProject(int player,const TownView& t)const{
   auto has=[&](Kind kind){return w.count(player,kind,false)>0;};
   if(w.count(player,House,false)+w.count(player,Hall,false)+w.count(player,Manor,false)<int(t.families.size()))return House;
   if(!has(Market))return Market;
-  if(!has(Farm))return Farm;
+  int mouths=int(t.adults.size());
+  for(auto& f:t.families)mouths+=int(f.children.size());
+  // A planted field takes a full growing season before its first yield.
+  // Plan the next one ahead of population growth rather than waiting for famine.
+  if(w.count(player,Farm,false)<std::max(1,(mouths+13)/14))return Farm;
+  if(w.count(player,Market,false)<std::max(1,(mouths+25)/26))return Market;
   bool bows=wants(t,Job::Archer);
   bool defense=alarm(t)||wants(t,Job::Watch)||bows||w.config.slots[player].bot();
   if(!has(Depot)&&(defense||wants(t,Job::Ore)||wants(t,Job::Smith)||
@@ -128,7 +133,7 @@ void Community::schedule(int player,TownView& t){
       continue;
     }
     int hourNow=hour(w.tick+int(hash(r.id)%7)*tickRate);
-    bool night=(hourNow>=21||hourNow<6)&&family.house&&r.choice==Job::Auto&&!free;
+    bool night=(hourNow>=21||hourNow<6)&&family.house&&!free;
     auto& a=r.agreement;
     if(a.active()){
       if(a.stage==Delivery::Returning){

@@ -8,7 +8,7 @@ target_link_libraries(tactics PUBLIC motion)
 
 add_library(strategy STATIC
   src/town/community.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
-  src/town/market.cpp src/town/trade.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
+  src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
   src/town/orders.cpp src/town/schedule.cpp
   src/rts/rules.cpp src/rts/navigation.cpp src/rts/world.cpp src/rts/orders.cpp
   src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/director.cpp src/rts/digest.cpp)
@@ -75,6 +75,10 @@ if(BUILD_TESTING)
   add_executable(test_households tests/test_households.cpp)
   target_link_libraries(test_households PRIVATE multiplayer)
   add_test(NAME households COMMAND test_households)
+
+  add_executable(test_provisions tests/test_provisions.cpp)
+  target_link_libraries(test_provisions PRIVATE multiplayer)
+  add_test(NAME provisions COMMAND test_provisions)
 
   add_executable(test_market tests/test_market.cpp)
   target_link_libraries(test_market PRIVATE multiplayer)

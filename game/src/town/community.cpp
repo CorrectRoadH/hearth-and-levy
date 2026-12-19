@@ -81,6 +81,13 @@ void Community::removeDead(int,TownView& t){
   // already gathered remains with the carrier and the buyer's heirs keep
   // the refunded purse. Household indices are never stored in a contract.
   for(auto& r:t.adults){
+    // A seller can outlive the last member of the buying family.
+    // Refund its funds before the estate is passed on and indices move.
+    if(int id=r.visit.buyer){
+      auto* buyer=t.household(id);
+      if(buyer&&buyer->children.empty()&&index[buyer-t.families.data()]<0)
+        finishVisit(r,w.objects[r.id],false);
+    }
     auto& a=r.agreement;
     if(!a.client)continue;
     auto it=std::ranges::lower_bound(t.families,a.client,{},&Family::id);
@@ -198,7 +205,9 @@ void Community::needs(int player, TownView &t) {
         f.children.erase(f.children.begin());
       }
     }
-    if (w.tick % day == 0 && adults >= 2 && mouths < householdSize(w.objects[f.house].kind) && !f.hunger && f.pantry >= 2 && f.coins >= 4 &&
+    auto* pantry=t.chest(f.house);
+    int meals=f.pantry+(pantry?pantry->stock[Resource::Food]:0);
+    if (w.tick % day == 0 && adults >= 2 && mouths < householdSize(w.objects[f.house].kind) && !f.hunger && meals >= 2 && f.coins >= 4 &&
         headcount < w.config.limit) {
       const Resident* parents[2]{};
       for(auto& adult:t.adults)if(adult.family==i){
@@ -217,7 +226,9 @@ void Community::needs(int player, TownView &t) {
       ++f.births;
       ++t.births;
       ++headcount;
-      f.pantry -= 2;
+      int fromKitchen=std::min(2,f.pantry);
+      f.pantry-=fromKitchen;
+      if(fromKitchen<2)pantry->stock[Resource::Food]-=2-fromKitchen;
       w.notify(player, "A child was born.", w.objects[f.house].p);
     }
   }
@@ -254,9 +265,9 @@ void Community::step() {
       }
     }
     prices(player,t,nextProject(player,t));
-    if(w.tick%(tickRate*5)==0)marketDay(player,t);
     if(w.tick%(day/4)==0)feed(player,t);
     needs(player,t);
+    marketDay(player,t);
     clothingNeeds(player,t);
     prices(player,t,nextProject(player,t));
     schedule(player,t);

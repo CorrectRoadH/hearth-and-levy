@@ -86,7 +86,7 @@ void Community::clothingNeeds(int,TownView& t){
     auto& f=t.families[r.family];
     Request best=r.preferenceOrder;
     int priority=best.active()?10000:0;
-    int budget=std::max(0,f.coins-std::max(4,int(f.children.size()+2)*t.foodPrice));
+    int budget=std::max(0,f.coins-std::max(f.policy.savings,int(f.children.size()+2)*t.foodPrice));
     r.budget=budget;
     for(int i=0;i<people::garmentCount;++i){
       auto& item=r.clothes[i];

@@ -73,7 +73,8 @@ void writeLedger(Writer& s,const TownView& t){
   for(auto& f:t.families){
     s.integer(f.id);s.small(f.house);
     for(int n:{f.coins,f.pantry,f.births,f.firewood,f.held,f.clothingHeld})s.integer(n);
-    s.byte(f.memory);s.byte(f.hunger);
+    s.byte(f.memory);s.byte(f.hunger);s.byte(f.cold);
+    s.byte(f.policy.meals);s.byte(f.policy.fuel);s.byte(f.policy.savings);s.byte(int(f.policy.trade));
     s.byte(int(f.children.size()));
     for(auto& child:f.children)life(child);
     bag(f.inheritance);
@@ -94,6 +95,7 @@ void writeLedger(Writer& s,const TownView& t){
     s.byte(int(v.action));
     if(v.active()){
       s.small(v.house);s.small(v.destination);s.integer(v.due);s.integer(v.insideSince+1);
+      s.integer(v.buyer);s.byte(v.automatic);s.byte(v.returning);
       if(v.changing()){s.byte(int(v.slot));item(v.garment);}
       else{s.byte(int(v.good));s.byte(v.quantity);s.small(v.payment);}
     }
@@ -206,7 +208,9 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   for(auto& f:t.families){
     f.id=bounded(r,t.nextFamily-1);f.house=id(r);
     f.coins=count();f.pantry=count();f.births=count();f.firewood=count();f.held=count();f.clothingHeld=count();
-    f.memory=r.byte();f.hunger=r.byte();
+    f.memory=r.byte();f.hunger=r.byte();f.cold=r.byte();
+    f.policy={r.byte(),r.byte(),r.byte(),Shopping(r.byte())};
+    if(!f.policy.valid()||f.cold>3)throw Error{};
     int n=r.byte();
     if(f.id<=previous||n>6||f.memory>100||f.hunger>8)throw Error{};
     previous=f.id;children+=n;
@@ -247,15 +251,23 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     if(v.action>Allocation::Count)throw Error{};
     if(v.active()){
       v.house=id(r);v.destination=id(r);v.due=bounded(r,tick+Community::day);v.insideSince=bounded(r,tick+1)-1;
+      v.buyer=bounded(r,t.nextFamily-1);v.automatic=flag();v.returning=flag();
       if(!v.destination||!v.due||(v.reservesRoom()&&!v.house))throw Error{};
+      using enum Allocation;
+      if((v.action==Neighbour)!=(v.buyer!=0)||
+        (v.buyer&&(!t.household(v.buyer)||t.families[person.family].id==v.buyer))||
+        (v.returning&&v.action!=ProvisionHome&&v.action!=Restock&&v.action!=Neighbour)||
+        ((v.action==Restock||v.action==Neighbour)&&!v.automatic)||
+        (v.automatic&&v.action!=Restock&&v.action!=Neighbour&&v.action!=Buy&&v.action!=Sell&&v.action!=Deposit))throw Error{};
       if(v.changing()){
         v.slot=people::Slot(r.byte());item(v.garment);
         if(!v.garment.serial||v.slot>=people::Slot::Count)throw Error{};
       }else{
         v.good=Resource(r.byte());v.quantity=r.byte();v.payment=r.small();
-        bool sale=v.action==Allocation::Buy||v.action==Allocation::Sell;
+        bool sale=v.action==Buy||v.action==Sell||v.action==Neighbour;
+        if((v.action==Restock||v.action==Neighbour)&&v.good!=Resource::Food&&v.good!=Resource::Wood)throw Error{};
         if(!merchandise(v.good)||v.quantity<1||v.quantity>108||v.payment>25*v.quantity||
-           (v.payment>0)!=sale)throw Error{};
+           (v.action!=Restock&&(v.payment>0)!=sale))throw Error{};
       }
     }
     bag(person.possessions);

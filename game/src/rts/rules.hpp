@@ -27,7 +27,7 @@ enum class Task : uint8_t { Idle, Move, AttackMove, Patrol, Guard, Gather, Depos
 enum class Verb : uint8_t { Go, AttackMove, Patrol, Hold, Stop, Target, Build, Train, Research, Cancel, Rally,
   Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation, Project, Pledge, Assign, Release,
   Reserve, Charter, TimeOff, TradePolicy, Plan, CancelPlan, Offer, Withdraw, TakeOffer, Commission, ClearCommission,
-  CropPlan, Allocate, SwapGarment };
+  CropPlan, Allocate, SwapGarment, Household };
 enum class Formation : uint8_t { Line, Column, Square, Loose };
 struct Slot {
   Seat seat=Seat::Open;

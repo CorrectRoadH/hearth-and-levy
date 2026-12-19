@@ -37,7 +37,7 @@ int TownView::balance(const Realm& side,Resource g)const{
 }
 std::string_view name(Allocation mode){
   return std::array{"Collect town goods"sv,"Bring supplies home"sv,"Store at home"sv,"Collect from chest"sv,
-    "Sell at market"sv,"Buy at market"sv,"Stock household"sv,"Change at home"sv,"Try on new clothes"sv,"No visit"sv}[int(mode)];
+    "Sell at market"sv,"Buy at market"sv,"Stock household"sv,"Change at home"sv,"Try on new clothes"sv,"Shop for home"sv,"Supply a neighbour"sv,"No visit"sv}[int(mode)];
 }
 int TownView::reservedSpace(int house)const{
   int n=0;

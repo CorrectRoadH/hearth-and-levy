@@ -69,17 +69,43 @@ void recallAndLoss(){
 }
 void localMarket(){
   Trading g;
+  for(auto& f:g.t.families){
+    Command order{Verb::Household,int(HouseRule::Meals),1,{},{f.house}};
+    order.serial=f.id;g.send(order);
+  }
   g.personal(Job::Timber);
   g.until([&]{return g.r().possessions[Resource::Wood]==7;});
   int price=g.t.market.price[Resource::Wood];
   int money=g.side.stock[3],wood=g.side.stock[1];
   g.stop();
+  g.until([&]{return g.r().visit.action==Allocation::Neighbour;});
+  // Hold unrelated workers for the rest of the delivery. Otherwise the
+  // treasury can fund a second work contract before the seller arrives.
+  Command others{Verb::Hold};
+  for(auto& worker:g.t.adults)if(worker.id!=g.id)others.ids.push_back(worker.id);
+  g.send(others);
+  auto* neighbour=g.t.household(g.r().visit.buyer);
+  check(neighbour&&g.r().visit.quantity==1&&g.u.load==1&&g.u.cargo==Resource::Wood,
+        "seller left without a physical load");
+  check(g.t.chest(g.family().house)->stock[Resource::Wood]==1&&neighbour->firewood==0&&
+        g.side.stock[3]==money&&g.family().coins==18&&neighbour->coins==18-price,
+        "goods or payment arrived before the seller");
+  g.until([&]{return g.r().visit.returning;});
+  check(g.r().visit.destination==neighbour->house&&!neighbour->firewood&&g.family().coins==18,
+        "private sale skipped the walk from market");
+  g.until([&]{return g.u.inside==neighbour->house;});
+  check(!neighbour->firewood&&g.family().coins==18,"remote payment before unloading");
+  g.until([&]{return g.logged(Entry::Barter);});
+  check(neighbour->firewood==1&&g.family().coins==18+price,"private settlement");
+  g.until([&]{return g.r().visit.action==Allocation::Sell;});
+  check(g.r().visit.payment==price*4&&g.u.load==4&&g.side.stock[1]==wood&&
+        g.side.stock[3]==money-g.r().visit.payment,"public order was not reserved");
   g.until([&]{return g.logged(Entry::Purchased);});
   check(g.logged(Entry::Barter),"no trades between households");
   check(g.r().possessions[Resource::Wood]==1,"took personal reserve");
   int count=g.side.stock[1]-wood;
   check(count>0&&count<7&&g.side.stock[3]==money-price*count,"public buyer debited wrong purse");
-  check(g.family().coins>18,"seller did not receive payment");
+  check(g.family().coins==18+price*(count+1),"seller did not receive payment");
 }
 void plansAndScarcity(){
   Game g;

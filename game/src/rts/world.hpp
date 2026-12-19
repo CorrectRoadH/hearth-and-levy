@@ -16,7 +16,7 @@ struct Command {
   bool append=false;
   int rate=0; // Optional per-unit price for a town's public offer.
   people::Style style{};
-  int serial=0; // Spare garment selected by the client.
+  int serial=0; // Stable garment or household ID shown to the client.
 };
 struct Issued {int slot; Command cmd;};
 struct Order {

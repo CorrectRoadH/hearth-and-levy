@@ -29,6 +29,10 @@ void stores(){
   g.send({Verb::Reserve,int(Resource::Stone),30});
   g.step(tickRate);
   int home=g.family().house;
+  // Isolate the manual orders from automatic shopping by the other resident.
+  Command local{Verb::Household,int(HouseRule::Trade),int(Shopping::Closed),{},{home}};
+  local.serial=g.family().id;
+  g.send(local);
   check(g.t.homes.size()==2&&g.t.chest(home)->family==g.family().id,"house assignment");
   auto move=[&](Resource item,int n,Allocation mode){
     g.send(transfer(g.id,home,item,n,mode));

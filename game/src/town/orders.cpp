@@ -91,6 +91,7 @@ std::string Community::request(int player, const Command &c) {
       return error;
     }
     case Verb::Formation:return w.apply(player,c);
+    case Verb::Household:return houseRule(player,c);
     case Verb::Allocate:case Verb::SwapGarment:return allocate(player,c);
     case Verb::CropPlan:{
       if(!c.ids.empty()||!w.valid(c.target)||c.value>int(Resource::Count)||
@@ -175,7 +176,10 @@ std::string Community::request(int player, const Command &c) {
   for(auto* person:group){
     auto& r=*person;
     auto& u=w.objects[r.id];
-    if(c.verb==Verb::Stop&&r.visit.active())finishVisit(r,u,false);
+    if(c.verb==Verb::Stop){
+      r.freeUntil=0;r.preference=Job::Auto;
+      if(r.visit.active())finishVisit(r,u,false);
+    }
     if(assign){
       r.choice=c.verb==Verb::Assign?Job(c.value):Job::Auto;
       r.preference=c.verb==Verb::TimeOff?Job(c.value):Job::Auto;

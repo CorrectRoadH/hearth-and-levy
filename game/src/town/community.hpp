@@ -70,6 +70,8 @@ private:
   void breed(int,Point,int age);
   void prices(int,TownView&,Kind);
   void marketDay(int,TownView&);
+  std::string houseRule(int,const Command&);
+  void beginVisit(Resident&,Object&,Visit);
   void feed(int,TownView&);
   bool commission(Resident&,Object&);
   void listings();

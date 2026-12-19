@@ -51,7 +51,7 @@ struct Inventory {
   bool operator==(const Inventory&)const=default;
 };
 enum class Allocation : uint8_t {
-  Grant, ProvisionHome, Deposit, Withdraw, Sell, Buy, StockPantry, Change, Fitting, Count
+  Grant, ProvisionHome, Deposit, Withdraw, Sell, Buy, StockPantry, Change, Fitting, Restock, Neighbour, Count
 };
 struct HouseChest {
   int house=0,family=0;
@@ -71,6 +71,9 @@ struct Visit {
   int quantity=0, payment=0;
   people::Slot slot=people::Slot::Count;
   Item garment;
+  int buyer=0; // Stable family paying another household to deliver.
+  bool automatic=false,returning=false;
+  bool carrying()const{return returning||action==Allocation::Sell||action==Allocation::Deposit||action==Allocation::Neighbour;}
   bool active()const{return action!=Allocation::Count;}
   bool changing()const{return action==Allocation::Change||action==Allocation::Fitting;}
   bool atHome()const{return destination==house;}
@@ -101,11 +104,34 @@ struct Tailoring {
   int made=0,shorn=0,births=0,nextItem=1;
   bool operator==(const Tailoring&)const=default;
 };
+enum class HouseRule : uint8_t { Meals, Fuel, Savings, Trade, Count };
+enum class Shopping : uint8_t { Open, BuyOnly, Closed, Count };
+struct HousePolicy {
+  int meals=3, fuel=1, savings=4;
+  Shopping trade=Shopping::Open;
+  bool valid() const {
+    return meals>=1&&meals<=4&&fuel>=0&&fuel<=3&&savings>=0&&savings<=20&&trade<Shopping::Count;
+  }
+  bool operator==(const HousePolicy&)const=default;
+};
+// Stock at home is spendable. Reservations and goods still on the road
+// count towards the next shopping list, never towards today's consumption.
+struct Provision {
+  int stored=0,incoming=0,personal=0,goal=0;
+  int need() const { return std::max(0,goal-stored-incoming); }
+  int shortage() const { return std::max(0,need()-personal); }
+};
+struct HouseholdStock {
+  int people=0, held=0;
+  Provision meals,fuel;
+  Provision& forGood(Resource g){return g==Resource::Food?meals:fuel;}
+};
 struct Family {
   int house=0, coins=18, pantry=5, memory=0, hunger=0, births=0;
   std::vector<Child> children;
   int id=0; // Stable across family compaction and house destruction.
-  int firewood=0, held=0, clothingHeld=0;
+  int firewood=0, held=0, clothingHeld=0, cold=0;
+  HousePolicy policy;
   // Keep a spare of each fit and kind. A shirt cannot occupy another
   // fit's bin or become a different cut by moving between households.
   std::array<Item,people::garmentCount*2> spares{};
@@ -201,6 +227,7 @@ struct TownView {
   static constexpr int planLimit=6;
   std::vector<HouseChest> homes;
   int reservedSpace(int house)const;
+  std::vector<HouseholdStock> provisions(const World&)const;
   const HouseChest* chest(int house)const;
   HouseChest* chest(int house);
   std::vector<Family> families;

@@ -52,7 +52,7 @@ void Community::housing(int player,TownView& t){
     int best=-1;
     for(auto& f:t.families){
       if(!f.house||capacity(f.house)>=capacity(vacancy.house)||std::ranges::any_of(t.adults,[&](const Resident& r){
-        return t.families[r.family].id==f.id&&(r.visit.active()||r.fitting);
+        return r.visit.buyer==f.id||(t.families[r.family].id==f.id&&(r.visit.active()||r.fitting));
       }))continue;
       const auto* box=t.chest(f.house);
       int fullness=box?50*box->used()/chestLimit(w.objects[f.house].kind):0;
@@ -83,12 +83,6 @@ std::string Community::allocate(int player,const Command& c){
     return "This home is no longer available.";
 
   if(r.visit.active()||r.fitting)return "This resident is already waiting for an item.";
-  auto begin=[&](Visit v){
-    v.house=f.house;
-    v.due=w.tick+Community::day;
-    r.visit=v;r.manualUntil=0;
-    if(!r.agreement.active())visit(r,w.objects[r.id]);
-  };
   if(c.verb==Verb::SwapGarment){
     if(!box||c.target||c.value>=people::garmentCount||!c.serial||r.fitting)
       return "Choose a garment in your home after the fitting.";
@@ -101,7 +95,7 @@ std::string Community::allocate(int player,const Command& c){
     change.slot=slot;
     change.garment=item;
     item={};
-    begin(change);
+    beginVisit(r,w.objects[r.id],change);
     return {};
   }
   if(c.value>int(Peas)||!merchandise(Resource(c.value))||c.target>=int(Allocation::Change)||
@@ -146,7 +140,7 @@ std::string Community::allocate(int player,const Command& c){
       publicStock-=n;f.coins-=total;v.payment=total;break;
     default:return "Unknown allocation.";
   }
-  begin(v);
+  beginVisit(r,w.objects[r.id],v);
   prices(player,t,nextProject(player,t));
   return {};
 }

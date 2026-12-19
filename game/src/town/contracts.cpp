@@ -92,7 +92,10 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
        t.families[r.family].id==customer||(job!=Job::Food&&job!=Job::Timber))return false;
     a.price=t.market.price[a.good];
     if(!a.price)return false;
-    a.quota=std::min({a.quota,it->coins/a.price,job==Job::Food?4:2});
+    auto supply=t.provisions(w);
+    int remaining=supply[it-t.families.begin()].forGood(a.good).shortage();
+    int budget=it->coins-(job==Job::Food?0:it->policy.savings);
+    a.quota=std::min({a.quota,std::max(0,budget)/a.price,job==Job::Food?4:2,remaining});
     if(!a.quota)return false;
     a.pact=Pact::Household;
     a.client=customer;

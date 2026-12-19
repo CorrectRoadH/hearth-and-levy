@@ -3,227 +3,334 @@
 namespace battle::rts {
 namespace {
 using enum Resource;
-int keep(const Family& f,Resource good){
-  if(good==Food)return f.hunger?6:3;
-  if(good==Wood)return 1;
-  if(good==Kit)return 1;
+int keep(const Family &f, Resource good) {
+  if (good == Food)
+    return f.hunger ? 6 : 3;
+  if (good == Wood)
+    return 1;
+  if (good == Kit)
+    return 1;
   return 0;
 }
-int surplus(const TownView& t,const Resident& r,Resource good,int tick){
-  if(tick<r.tradeAfter)return 0;
-  if(r.visit.active()&&r.visit.good==good)return 0;
-  return std::max(0,r.possessions[good]-keep(t.families[r.family],good));
+int surplus(const TownView &t, const Resident &r, Resource good, int tick) {
+  if (tick < r.tradeAfter || t.families[r.family].policy.trade != Shopping::Open)
+    return 0;
+  if (r.visit.active() && r.visit.good == good)
+    return 0;
+  return std::max(0, r.possessions[good] - keep(t.families[r.family], good));
 }
-}
-void Community::prices(int player,TownView& t,Kind next){
-  const auto& side=w.sides[player];
-  auto& m=t.market;
-  m.open=w.count(player,Kind::Market)>0;
-  Inventory target=m.goal,privateOffer,arriving;
-  int mouths=int(t.adults.size()),alarm=0,empty=0;
-  m.household={};
-  for(int i=0;i<int(t.families.size());i++){
-    auto& f=t.families[i];
-    int meals=-f.pantry+int(f.children.size()),fuel=f.house?fuelCost(w.objects[f.house].kind)-f.firewood:0;
-    if(auto* box=t.chest(f.house)){meals-=box->stock[Food];fuel-=box->stock[Wood];}
-    for(auto& r:t.adults){
-      if(r.family==i){meals+=1-r.possessions[Food];fuel-=r.possessions[Wood];}
-      if(r.agreement.client==f.id){
-        if(r.agreement.good==Food)meals-=r.agreement.quota;
-        if(r.agreement.good==Wood)fuel-=r.agreement.quota;
-      }
-    }
-    m.household[Food]+=std::max(0,meals);
-    m.household[Wood]+=std::max(0,fuel);
+} // namespace
+void Community::prices(int player, TownView &t, Kind next) {
+  const auto &side = w.sides[player];
+  auto &m = t.market;
+  m.open = w.count(player, Kind::Market) > 0;
+  Inventory target = m.goal, privateOffer, arriving;
+  int mouths = int(t.adults.size()), alarm = 0, empty = 0;
+  m.household = {};
+  auto households = t.provisions(w);
+  for (size_t i = 0; i < t.families.size(); ++i) {
+    if (t.families[i].policy.trade == Shopping::Closed)
+      continue;
+    m.household[Food] += households[i].meals.shortage();
+    m.household[Wood] += households[i].fuel.shortage();
   }
-  for(auto& f:t.families){
-    mouths+=int(f.children.size());
-    if(f.memory>25)++alarm;
-    if(!f.pantry)++empty;
+  for (auto &f : t.families) {
+    mouths += int(f.children.size());
+    if (f.memory > 25)
+      ++alarm;
+    if (!f.pantry)
+      ++empty;
   }
-  for(auto& r:t.adults){
-    auto& a=r.agreement;
-    if(a.publicWork()){
-      if(harvest(r.job)||a.stage==Delivery::Import)arriving[a.good]+=a.stage==Delivery::Returning?a.progress:a.quota;
-      if(r.job==Job::Trade&&a.stage==Delivery::Returning){
-        auto& u=w.objects[r.id];
-        if(u.cargo!=Gold)arriving[u.cargo]+=u.load;
+  for (auto &r : t.adults) {
+    auto &a = r.agreement;
+    if (a.publicWork()) {
+      if (harvest(r.job) || a.stage == Delivery::Import)
+        arriving[a.good] += a.stage == Delivery::Returning ? a.progress : a.quota;
+      if (r.job == Job::Trade && a.stage == Delivery::Returning) {
+        auto &u = w.objects[r.id];
+        if (u.cargo != Gold)
+          arriving[u.cargo] += u.load;
       }
-      if(r.job==Job::Smith)++arriving[Kit];
-      if(r.job==Job::Cook)for(auto g:crops)if(a.craft.inputs[g])arriving[Food]+=cropInfo(g).meals;
-      if(textileJob(r.job)&&r.job!=Job::Tailor)
-        arriving[a.good]+=a.good==Wool?4:a.good==Cloth?2:3;
+      if (r.job == Job::Smith)
+        ++arriving[Kit];
+      if (r.job == Job::Cook)
+        for (auto g : crops)
+          if (a.craft.inputs[g])
+            arriving[Food] += cropInfo(g).meals;
+      if (textileJob(r.job) && r.job != Job::Tailor)
+        arriving[a.good] += a.good == Wool ? 4 : a.good == Cloth ? 2 : 3;
     }
-    if(r.visit.action==Allocation::Sell)arriving[r.visit.good]+=r.visit.quantity;
-    if(m.open)for(auto g:goods)privateOffer[g]+=surplus(t,r,g,w.tick);
+    if (r.visit.action == Allocation::Sell)
+      arriving[r.visit.good] += r.visit.quantity;
+    if (m.open)
+      for (auto g : goods)
+        privateOffer[g] += surplus(t, r, g, w.tick);
   }
   // A building already on the map has already paid for its timber and
   // stone. Only the next unfunded project contributes a shortage.
-  if(next!=Kind::Count){
-    auto& cost=spec(next).cost;
-    target[Wood]=std::max(target[Wood],cost[1]+18);
-    target[Stone]=std::max(target[Stone],cost[2]);
+  if (next != Kind::Count) {
+    auto &cost = spec(next).cost;
+    target[Wood] = std::max(target[Wood], cost[1] + 18);
+    target[Stone] = std::max(target[Stone], cost[2]);
   }
-  target[Food]=std::max(target[Food],mouths*3+empty*3);
-  for(auto g:crops)target[g]=std::max(target[g],4+std::max(0,target[Food]-side.stock[0])/6);
-  target[Kit]=std::max(target[Kit],std::min(24,alarm+t.bonus[int(Job::Watch)]+t.bonus[int(Job::Archer)]));
-  int kits=std::max(0,target[Kit]-t.armour-arriving[Kit]);
-  target[Ore]=std::max(target[Ore],kits*4);
-  target[Wood]+=kits*2;
-  for(auto g:goods)target[g]=std::max(target[g],t.textiles.materials[g]);
-  if(!t.market.request.buy&&t.market.request.quantity){
-    auto offer=t.market.request;
-    target[offer.good]=std::max(target[offer.good],offer.quantity);
+  target[Food] = std::max(target[Food], mouths * 3 + empty * 3);
+  for (auto g : crops)
+    target[g] = std::max(target[g], 4 + std::max(0, target[Food] - side.stock[0]) / 6);
+  target[Kit] =
+      std::max(target[Kit], std::min(24, alarm + t.bonus[int(Job::Watch)] + t.bonus[int(Job::Archer)]));
+  int kits = std::max(0, target[Kit] - t.armour - arriving[Kit]);
+  target[Ore] = std::max(target[Ore], kits * 4);
+  target[Wood] += kits * 2;
+  for (auto g : goods)
+    target[g] = std::max(target[g], t.textiles.materials[g]);
+  if (!t.market.request.buy && t.market.request.quantity) {
+    auto offer = t.market.request;
+    target[offer.good] = std::max(target[offer.good], offer.quantity);
   }
-  constexpr Inventory base{{1,1,2,0,3,10,1,2,2,3,1,1,1,1}};
-  for(auto g:goods){
-    int stock=t.balance(side,g);
-    int available=stock+arriving[g];
-    m.wanted[g]=std::max(0,target[g]-available);
-    m.offered[g]=privateOffer[g]+std::max(0,stock-target[g]);
-    int supply=available+privateOffer[g];
-    int price=base[g], buyers=target[g]+m.household[g];
-    if(supply*2<buyers)price+=2;
-    else if(supply<buyers)++price;
-    else if(supply>2*buyers)price=std::max(1,price-1);
-    m.price[g]=price;
-    m.postBuy[g]=post.quote(g,true);
-    m.postSell[g]=post.quote(g,false);
+  constexpr Inventory base{{1, 1, 2, 0, 3, 10, 1, 2, 2, 3, 1, 1, 1, 1}};
+  for (auto g : goods) {
+    int stock = t.balance(side, g);
+    int available = stock + arriving[g];
+    m.wanted[g] = std::max(0, target[g] - available);
+    m.offered[g] = privateOffer[g] + std::max(0, stock - target[g]);
+    int supply = available + privateOffer[g];
+    int price = base[g], buyers = target[g] + m.household[g];
+    if (supply * 2 < buyers)
+      price += 2;
+    else if (supply < buyers)
+      ++price;
+    else if (supply > 2 * buyers)
+      price = std::max(1, price - 1);
+    m.price[g] = price;
+    m.postBuy[g] = post.quote(g, true);
+    m.postSell[g] = post.quote(g, false);
   }
-  t.foodPrice=m.price[Food];
+  t.foodPrice = m.price[Food];
 }
-void Community::marketDay(int player,TownView& t){
-  // Match people before a town purchase. A private purchase changes two
-  // household purses and never credits the treasury or the public stores.
-  auto& side=w.sides[player];
-  auto& m=t.market;
-  if(!m.open||t.adults.empty())return;
-  int start=(w.tick/(tickRate*5))%int(t.adults.size());
-  for(int i=0;i<int(t.adults.size());i++){
-    auto& buyer=t.adults[(i+start)%t.adults.size()];
-    auto& f=t.families[buyer.family];
-    for(auto g:{Food,Wood,Kit}){
-      if(g==Kit&&(f.memory<=25||buyer.personalKit||military(w.objects[buyer.id].kind)))continue;
-      if(g!=Kit&&f.held)continue;
-      auto* chest=t.chest(f.house);
-      int stored=chest?chest->stock[g]:0;
-      int need=g==Food?std::max(0,3-f.pantry-buyer.possessions[Food]-stored):
-               g==Wood?(f.house&&f.coins>6?std::max(0,fuelCost(w.objects[f.house].kind)-f.firewood-buyer.possessions[Wood]-stored):0):
-               std::max(0,1-buyer.possessions[Kit]-stored);
-      if(!need)continue;
-      int price=m.price[g];
-      int budget=std::max(0,f.coins-(g==Food?0:4));
-      int count=std::min(need,budget/price);
-      if(!count)continue;
-      for(auto& seller:t.adults){
-        if(buyer.family==seller.family)continue;
-        int units=std::min(count,surplus(t,seller,g,w.tick));
-        if(!units)continue;
-        auto& sf=t.families[seller.family];
-        int total=price*units;
-        seller.possessions[g]-=units;buyer.possessions[g]+=units;
-        f.coins-=total;sf.coins+=total;
-        t.log(w.tick,seller,Entry::Barter,g,units,total,f.id);
-        count-=units;
-        if(!count)break;
+void Community::marketDay(int player, TownView &t) {
+  auto &side = w.sides[player];
+  const auto &m = t.market;
+  if (t.adults.empty() || !w.valid(side.base) || !w.objects[side.base].complete())
+    return;
+  auto hourNow = hour(w.tick);
+  if (hourNow < 6 || hourNow >= 20)
+    return;
+  auto lookup = t.provisions(w);
+  const int n = int(t.adults.size());
+  int start = (w.tick / tickRate) % n;
+  auto next = [&](int i) -> Resident & { return t.adults[(i + start) % n]; };
+  auto available = [&](const Resident &r) {
+    const auto &u = w.objects[r.id];
+    return u.kind == Kind::Worker && !u.enemy && !u.load && r.choice == Job::Auto &&
+           r.manualUntil <= w.tick && r.freeUntil <= w.tick && !r.fitting && !r.visit.active() &&
+           !r.agreement.active();
+  };
+  auto market = [&](const Resident &r) { return w.nearest(player, w.objects[r.id].p, Kind::Market); };
+  // A family sends at most one shopper at a time. Work, an explicit field
+  // order and a visit already underway always take precedence.
+  std::vector<int> runner(t.families.size(), -1);
+  for (int i = 0; i < n; ++i) {
+    auto &r = next(i);
+    int &choice = runner[r.family];
+    if (r.visit.automatic)
+      choice = -2;
+    else if (choice == -1 && available(r))
+      choice = i;
+  }
+  auto offer = [&](Resident &seller, Resource g) {
+    if (!available(seller) || t.families[seller.family].policy.trade != Shopping::Open)
+      return 0;
+    int tradable = surplus(t, seller, g, w.tick);
+    if (g == Food || g == Wood) {
+      auto &supply = lookup[seller.family].forGood(g);
+      tradable = std::min(tradable, std::max(0, supply.personal - supply.need()));
+    }
+    return tradable;
+  };
+  auto take = [&](Resident &seller, Resource g, int quantity) {
+    seller.possessions[g] -= quantity;
+    if (g == Food || g == Wood)
+      lookup[seller.family].forGood(g).personal -= quantity;
+    runner[seller.family] = -2;
+  };
+  // Rotate the first family and check meals before firewood.
+  const int families = int(t.families.size());
+  for (auto g : {Food, Wood})
+    for (int k = 0; k < families; ++k) {
+      int i = (k + w.tick / tickRate) % families;
+      auto &f = t.families[i];
+      auto &home = lookup[i];
+      auto &stock = home.forGood(g);
+      int need = stock.need();
+      if (!need || stock.incoming)
+        continue;
+      if (g == Food && need < home.people && stock.stored >= home.people * 2 && hourNow < 16)
+        continue;
+      int pack = std::min(need, 8);
+      if (f.house && stock.personal && runner[i] != -2) {
+        auto *chest = t.chest(f.house);
+        int space = chestLimit(w.objects[f.house].kind) - chest->used() - t.reservedSpace(f.house);
+        for (int j = 0; j < n && space > 0; ++j) {
+          auto &owner = next(j);
+          if (owner.family != i || !available(owner) || w.tick < owner.tradeAfter || !owner.possessions[g])
+            continue;
+          Visit v{Allocation::Deposit, f.house, f.house};
+          v.automatic = true;
+          v.good = g;
+          v.quantity = std::min({pack, space, owner.possessions[g]});
+          take(owner, g, v.quantity);
+          beginVisit(owner, w.objects[owner.id], v);
+          stock.incoming += v.quantity;
+          break;
+        }
+        if (stock.incoming)
+          continue;
       }
-      // Leave a working reserve for the watch and the forge. Families
-      // with raid memories can purchase surplus kits for their own use.
-      if(g==Food||!count)continue;
-      int protect=g==Kit?std::max(1,t.bonus[int(Job::Watch)]+t.bonus[int(Job::Archer)]):m.goal[Wood];
-      int units=std::min(count,t.balance(side,g)-protect);
-      if(units<=0)continue;
-      int total=units*price;
-      t.balance(side,g)-=units;buyer.possessions[g]+=units;
-      side.stock[3]+=total;f.coins-=total;
-      t.log(w.tick,buyer,Entry::Sold,g,units,total);
+      if (f.policy.trade == Shopping::Closed || f.held)
+        continue;
+      bool food = g == Food;
+      bool urgent = food && stock.stored < home.people;
+      // Keep one meal per person before buying nonessential goods. Emergency
+      // purchases can use the savings floor for food only.
+      int reserve = urgent ? 0 : f.policy.savings;
+      if (!food)
+        reserve = std::max(reserve, home.people * t.foodPrice);
+      int budget = std::max(0, f.coins - reserve);
+      int price = m.price[g];
+      int paid = std::min(pack, budget / price);
+      if (m.open && f.house && paid) {
+        for (int j = 0; j < n; ++j) {
+          auto &seller = next(j);
+          if (seller.family == i)
+            continue;
+          int units = std::min(paid, offer(seller, g));
+          if (!units)
+            continue;
+          int stall = market(seller);
+          if (!stall)
+            continue;
+          Visit v{Allocation::Neighbour, 0, stall};
+          v.automatic = true;
+          v.buyer = f.id;
+          v.good = g;
+          v.quantity = units;
+          v.payment = units * price;
+          f.coins -= v.payment;
+          take(seller, g, units);
+          beginVisit(seller, w.objects[seller.id], v);
+          stock.incoming += units;
+          break;
+        }
+      }
+      if (stock.incoming || runner[i] < 0)
+        continue;
+      if (!food && !m.open)
+        continue;
+      if (!m.open && !urgent && stock.stored >= 2 * home.people)
+        continue;
+      auto &shopper = next(runner[i]);
+      int shop = m.open ? market(shopper) : side.base;
+      if (!shop)
+        continue;
+      bool relief =
+          food && (!m.open || (t.charter != Charter::Wages && paid < std::min(pack, home.people) &&
+                               (urgent || t.charter == Charter::Commons || stock.stored < 2 * home.people ||
+                                hourNow >= 16)));
+      if (relief) {
+        price = 0;
+        paid = std::min(pack, std::max(0, 3 * home.people - stock.stored));
+      }
+      // Keep fuel for cooking and building. Relief is taken from the same
+      // finite town food as a purchase, and must be carried back as well.
+      int availableStock = t.balance(side, g) - (food ? 0 : std::min(18, m.goal[Wood]));
+      int units = std::min(paid, availableStock);
+      if (units <= 0)
+        continue;
+      Visit v{Allocation::Restock, 0, shop};
+      v.automatic = true;
+      v.good = g;
+      v.quantity = units;
+      v.payment = units * price;
+      f.coins -= v.payment;
+      t.balance(side, g) -= units;
+      runner[i] = -2;
+      beginVisit(shopper, w.objects[shopper.id], v);
+      stock.incoming += units;
     }
-  }
-  // The town can bid for personal surplus only up to its shortfall and
-  // remaining appropriation. No public project can spend a resident's bag.
-  Inventory outstanding=m.wanted;
-  for(int i=0;i<int(t.adults.size());i++){
-    auto& seller=t.adults[(i+start)%t.adults.size()];
-    for(auto g:goods){
-      int price=m.price[g];
-      int money=std::max(0,side.stock[3]-m.goal[Gold]);
-      int units=std::min({surplus(t,seller,g,w.tick),outstanding[g],money/price,6});
-      if(units<=0)continue;
-      int total=price*units;
-      outstanding[g]-=units;
-      seller.possessions[g]-=units;t.balance(side,g)+=units;
-      side.stock[3]-=total;t.families[seller.family].coins+=total;
-      t.log(w.tick,seller,Entry::Purchased,g,units,total);
+  if (!m.open)
+    return;
+  Inventory outstanding = m.wanted;
+  for (int i = 0; i < n; ++i) {
+    auto &r = next(i);
+    if (!available(r) || runner[r.family] == -2)
+      continue;
+    auto &f = t.families[r.family];
+    if (f.policy.trade == Shopping::Closed)
+      continue;
+    if (f.memory > 25 && !r.personalKit && !r.possessions[Kit] &&
+        t.armour > std::max(1, t.bonus[int(Job::Watch)] + t.bonus[int(Job::Archer)]) &&
+        f.coins - m.price[Kit] >= f.policy.savings) {
+      auto *box = t.chest(f.house);
+      if (!box || !box->stock[Kit]) {
+        Visit v{Allocation::Buy, 0, market(r)};
+        if (!v.destination)
+          continue;
+        v.good = Kit;
+        v.quantity = 1;
+        v.payment = m.price[Kit];
+        v.automatic = true;
+        f.coins -= v.payment;
+        --t.armour;
+        runner[r.family] = -2;
+        beginVisit(r, w.objects[r.id], v);
+        continue;
+      }
+    }
+    for (auto g : goods) {
+      int money = std::max(0, side.stock[3] - m.goal[Gold]);
+      int price = m.price[g];
+      int units = std::min({outstanding[g], offer(r, g), money / price, 6});
+      if (units <= 0)
+        continue;
+      Visit v{Allocation::Sell, 0, market(r)};
+      if (!v.destination)
+        continue;
+      v.good = g;
+      v.quantity = units;
+      v.payment = units * price;
+      v.automatic = true;
+      outstanding[g] -= units;
+      side.stock[3] -= v.payment;
+      take(r, g, units);
+      beginVisit(r, w.objects[r.id], v);
+      break;
     }
   }
 }
-bool Community::commission(Resident& r,Object& u){
-  auto& t=towns[u.owner];
-  if(!t.market.open||t.families.size()<2||t.families[r.family].hunger)return false;
-  for(auto g:{Food,Wood}){
-    if(!t.market.household[g])continue;
-    for(int i=0;i<int(t.families.size());++i){
-      auto& client=t.families[i];
-      if(r.family==i||!client.house||client.held||client.coins<t.market.price[g]+(g==Wood?4:0))continue;
-      int need=g==Food?int(client.children.size())-client.pantry:fuelCost(w.objects[client.house].kind)-client.firewood;
-      if(auto* box=t.chest(client.house))need-=box->stock[g];
-      for(auto& other:t.adults)if(other.family==i)
-        need+=(g==Food?1:0)-other.possessions[g];
-      if(need<=0)continue;
-      auto job=gathering(g);
-      int from=wildSource(u.owner,u.p,job,client.memory>25?14:28);
-      if(from&&accept(r,u,job,from,true,client.id))return true;
+bool Community::commission(Resident &r, Object &u) {
+  auto &t = towns[u.owner];
+  if (!t.market.open || t.families.size() < 2 || t.families[r.family].hunger ||
+      t.families[r.family].policy.trade != Shopping::Open)
+    return false;
+  auto supply = t.provisions(w);
+  for (auto g : {Food, Wood}) {
+    if (!t.market.household[g])
+      continue;
+    for (int i = 0; i < int(t.families.size()); ++i) {
+      auto &client = t.families[i];
+      if (r.family == i || !client.house || client.held || client.policy.trade == Shopping::Closed ||
+          client.coins < t.market.price[g] + (g == Wood ? client.policy.savings : 0))
+        continue;
+      if (!supply[i].forGood(g).shortage() || supply[i].forGood(g).incoming)
+        continue;
+      if (g == Food && supply[i].meals.stored >= supply[i].people * 2)
+        continue;
+      auto job = gathering(g);
+      int from = wildSource(u.owner, u.p, job, client.memory > 25 ? 14 : 28);
+      if (from && accept(r, u, job, from, true, client.id))
+        return true;
     }
   }
   return false;
-}
-void Community::feed(int player,TownView& t){
-  auto& side=w.sides[player];
-  std::vector<int> mouths(t.families.size());
-  std::vector<int> first(t.families.size(),-1);
-  for(int i=0;i<int(t.adults.size());i++){
-    auto& r=t.adults[i];
-    ++mouths[r.family];
-    if(first[r.family]<0)first[r.family]=i;
-  }
-  for(int i=0;i<int(t.families.size());++i){
-    auto& f=t.families[i];
-    int count=mouths[i]+int(f.children.size());
-    if(!count)continue;
-    // A meal or firewood comes from the family's private stores first.
-    int heat=f.house&&w.tick%day==0?fuelCost(w.objects[f.house].kind):0;
-    int fuel=std::min(f.firewood,heat);
-    heat-=fuel;f.firewood-=fuel;
-    if(auto* box=t.chest(f.house)){
-      int amount=std::min(box->stock[Food],std::max(0,2*count-f.pantry));
-      box->stock[Food]-=amount;f.pantry+=amount;
-      fuel=std::min(heat,box->stock[Wood]);
-      box->stock[Wood]-=fuel;heat-=fuel;
-    }
-    for(auto& person:t.adults)if(person.family==i){
-      int amount=std::min(person.possessions[Food],std::max(0,2*count-f.pantry));
-      person.possessions[Food]-=amount;f.pantry+=amount;
-      fuel=std::min(heat,person.possessions[Wood]);
-      person.possessions[Wood]-=fuel;heat-=fuel;
-    }
-    if(f.house&&w.tick%day==0){
-      int consumed=fuelCost(w.objects[f.house].kind)-heat;
-      if(first[i]>=0&&consumed)t.log(w.tick,t.adults[first[i]],Entry::Consumed,Wood,consumed);
-    }
-    int wanted=std::max(0,2*count-f.pantry);
-    int price=t.market.open?t.foodPrice:0;
-    int bought=std::min({wanted,side.stock[0],price?f.coins/price:wanted});
-    f.pantry+=bought;side.stock[0]-=bought;
-    f.coins-=bought*price;side.stock[3]+=bought*price;
-    if(bought&&first[i]>=0)t.log(w.tick,t.adults[first[i]],price?Entry::Sold:Entry::Rations,Food,bought,bought*price);
-    if(t.charter==Charter::Commons&&f.pantry<count){
-      int aid=std::min(side.stock[0],count-f.pantry);
-      side.stock[0]-=aid;f.pantry+=aid;
-      if(aid&&first[i]>=0)t.log(w.tick,t.adults[first[i]],Entry::Rations,Food,aid);
-    }
-    f.hunger=std::clamp(f.hunger+(f.pantry<count?1:-1),0,8);
-    if(first[i]>=0)t.log(w.tick,t.adults[first[i]],Entry::Consumed,Food,std::min(f.pantry,count));
-    f.pantry=std::max(0,f.pantry-count);
-  }
 }
 } // namespace battle::rts
