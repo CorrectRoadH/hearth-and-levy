@@ -261,14 +261,16 @@ void Community::deliver(Resident& r,Object& u){
   }
   auto& b=w.objects[recipient];
   if(residence(b.kind)){
-    if(!u.inside){
+    if(u.controlled()){
+      if(distance(u.p,homeDoor(b,w.config.slots[u.owner].faction))>2.15f)return;
+    }else if(!u.inside){
       if(!w.walkToDoor(u,b))return;
       u.inside=b.id;b.sheltered.push_back(u.id);
       r.deliverySince=w.tick;
       w.issue(u,{});
       return;
     }
-    if(w.tick-r.deliverySince<tickRate)return;
+    if(!u.controlled()&&w.tick-r.deliverySince<tickRate)return;
   }else if(!w.approach(u,b,1.18f))return;
   const bool trip=r.job==Job::Trade;
   if(a.pact==Pact::Household){
@@ -281,6 +283,8 @@ void Community::deliver(Resident& r,Object& u){
     t.balance(side,u.cargo)+=u.load;
     if(trip&&a.progress){
       ++side.trips;
+      if(u.cargo==Resource::Gold)t.market.office.receipts+=u.load;
+      else t.market.office.spent+=a.price*a.quota;
       if(u.cargo==Resource::Gold)side.earned+=u.load;
       t.log(w.tick,r,u.cargo==Resource::Gold?Entry::Exported:Entry::Imported,a.good,a.quota,a.price*a.quota);
       w.effect(Effect::Profit,u,u.cargo==Resource::Gold?u.load:0);
@@ -292,6 +296,13 @@ void Community::deliver(Resident& r,Object& u){
   u.load=0;
   settle(r,u,!trip||a.progress>0);
 }
+// Staff and a player collecting a bill of trade share the same escrow,
+// cart, route and store. Collection alone never earns a trading wage.
+bool Community::launchCart(Resident& r,Object& u,int market){
+  if(!dispatch(r,u,market)){settle(r,u,false);return false;}
+  role(u,Trader);
+  return true;
+}
 void Community::finishStation(Resident& r,Object& u){
   auto& t=towns[u.owner];
   auto& a=r.agreement;
@@ -299,8 +310,7 @@ void Community::finishStation(Resident& r,Object& u){
   if(r.job==Job::Trade){
     int home=u.inside;
     leave(u);
-    if(!dispatch(r,u,home)){settle(r,u,false);return;}
-    role(u,Trader);
+    launchCart(r,u,home);
     return;
   }
   if(++a.progress<a.quota)return;

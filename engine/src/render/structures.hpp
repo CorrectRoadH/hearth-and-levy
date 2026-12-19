@@ -32,6 +32,8 @@ class Structure {
 // Geometry for repeated articulated parts. Triangles are shared, instance poses change each frame.
 Structure buildPart(Device& device, Commands& commands, const Buffer& positions, uint32_t points,
                     const Buffer& index, uint32_t start, uint32_t count);
+void rebuildPart(Device& device, Commands& commands, Structure& part, Buffer& scratch,
+                 const Buffer& vertices, uint32_t points, uint32_t stride, const Buffer& indices, uint32_t count);
 void rebuildTop(Device& device, Commands& commands, Structure& top, Buffer& scratch,
                 const Buffer& list, uint32_t count);
 

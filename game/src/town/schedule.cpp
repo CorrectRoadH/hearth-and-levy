@@ -32,7 +32,7 @@ Kind Community::nextProject(int player,const TownView& t)const{
   if(w.count(player,Market,false)<std::max(1,(mouths+25)/26))return Market;
   bool bows=t.watch.archers||alarm(t)||wants(t,Job::Archer);
   bool defense=t.watch.guards||alarm(t)||wants(t,Job::Watch)||bows||w.config.slots[player].bot();
-  if(!has(Depot)&&(defense||wants(t,Job::Ore)||wants(t,Job::Smith)||
+  if(!has(Depot)&&(defense||t.market.office.atHome(TradePolicy::Defence)||wants(t,Job::Ore)||wants(t,Job::Smith)||
       t.market.goal[Resource::Ore]>16||t.market.goal[Resource::Kit]>2))return Depot;
   if(has(Depot)&&!has(Forge))return Forge;
   if(has(Forge)&&bows&&!has(Range))return Range;
@@ -147,7 +147,7 @@ void Community::schedule(int player,TownView& t){
   for(auto& r:t.adults){
     Object& u=w.objects[r.id];
     auto& family=t.families[r.family];
-    if(r.post.duty==Duty::Shelter||r.manualUntil>w.tick||(!r.agreement.active()&&r.visit.active()))continue;
+    if(u.controlled()||r.post.duty==Duty::Shelter||r.manualUntil>w.tick||(!r.agreement.active()&&r.visit.active()))continue;
     if(r.manualUntil&&r.post.duty==Duty::Field&&
        (u.inside||u.order.task!=Task::Idle||u.enemy))continue;
     if(r.manualUntil){
@@ -215,6 +215,14 @@ void Community::schedule(int player,TownView& t){
     }
     if(u.inside)leave(u);
     if(u.enemy)continue;
+    // An appointed trader has first call on funded trips. Between orders
+    // they still work, eat, rest and shop under the ordinary household rules.
+    const bool officer=m.office.resident==r.id;
+    if(officer&&market&&!free&&!assigned[int(Job::Trade)]&&shipment(player,t).quantity&&
+       accept(r,u,Job::Trade,market)){
+      ++assigned[int(Job::Trade)];
+      continue;
+    }
     // Stagger leisure. Families that have recently lived through a raid
     // favour a short forage near home and a turn on the watch.
     int shift=((w.tick%day)*8/day+hash(r.id)%4)%4;
@@ -263,7 +271,7 @@ void Community::schedule(int player,TownView& t){
       gatherBid(Job::Ore,seam,Resource::Ore,45,2);
       if(side.ore>=4&&side.stock[1]>=2&&(m.wanted[Resource::Kit]||r.choice==Job::Smith))
         bid(Job::Smith,forge,76,1);
-      if(t.armour||r.possessions[Resource::Kit]){
+      if(!officer&&(t.armour||r.possessions[Resource::Kit])){
         if(guards<recruits||r.choice==Job::Watch)bid(Job::Watch,barracks,(guards<t.watch.guards?118:86)+family.memory/4,1);
         if(side.stock[1]>=6&&(archers<bowmen||r.choice==Job::Archer))
           bid(Job::Archer,range,(archers<t.watch.archers?116:84)+family.memory/4,1);
@@ -283,7 +291,7 @@ void Community::schedule(int player,TownView& t){
         bid(Job::Weave,loom,66,1);
       if(m.wanted[Resource::Wool]||r.choice==Job::Shepherd||t.bonus[int(Job::Shepherd)])
         bid(Job::Shepherd,pasture,64,2);
-      if(market&&shipment(player,t).quantity)bid(Job::Trade,market,m.request.quantity?98:afraid&&!t.armour?107:53,1);
+      if(market&&!m.office.resident&&shipment(player,t).quantity)bid(Job::Trade,market,m.request.quantity?98:afraid&&!t.armour?107:53,1);
     }
     if(target&&accept(r,u,job,target)){++assigned[int(job)];if(job==Job::Sow)field=emptyPlot();continue;}
     if(r.choice==Job::Auto&&settled&&w.tick-r.lastOuting>tickRate*5&&

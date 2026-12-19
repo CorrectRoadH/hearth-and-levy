@@ -1,5 +1,6 @@
 #include "rts/app.hpp"
 #include "architecture.hpp"
+#include "daylight.hpp"
 #include "council.hpp"
 #include "rts/woodland.hpp"
 #include "rts/session.hpp"
@@ -17,10 +18,13 @@ struct Options {
   Screen screen;
   SkillRules skills;
   bool smoke=false,hud=true,start=false,paused=false,host=false;
-  std::string join,shot,panel="town",name="Player";
+  std::string join,shot,review,panel="town",name="Player";
   int port=gamePort,samples=-1,from=0,frames=0;
   Faction faction=Faction::Medieval;
-  bool aim=false;
+  bool aim=false,first=false,look=false,depth=false;
+  int sequence=-1;
+  Kind role=Kind::Count;
+  Point angles{};
   Point at{};
   Options(int argc,char** argv){
     screen.cam.heading=1;screen.cam.view_height=23.f;
@@ -36,10 +40,28 @@ struct Options {
       else if(arg=="--time")from=std::stoi(next());
       else if(arg=="--bench")frames=std::stoi(next());
       else if(arg=="--shot")shot=next();
+      else if(arg=="--review")review=next();
+      else if(arg=="--sequence")sequence=std::stoi(next());
+      else if(arg=="--depth")depth=true;
       else if(arg=="--panel")panel=next();
       else if(arg=="--heading")screen.cam.heading=std::stoi(next())&7;
       else if(arg=="--zoom")screen.cam.view_height=std::stof(next());
       else if(arg=="--at"){at={std::stof(next()),std::stof(next())};aim=true;}
+      else if(arg=="--first-person")first=true;
+      else if(arg=="--as"){
+        auto value=next();
+        first=true;
+        if(value=="guard")role=Kind::Guard;
+        else if(value=="archer")role=Kind::Bowman;
+        else if(value=="worker")role=Kind::Worker;
+        else if(value=="trader")role=Kind::Trader;
+        else throw std::runtime_error("Choose worker, guard, archer or trader");
+      }
+      else if(arg=="--look"){
+        angles={std::stof(next())*pi/180.f,std::stof(next())*pi/180.f};
+        if(!std::isfinite(angles.x)||!std::isfinite(angles.z))throw std::runtime_error("Invalid viewing angles");
+        look=true;
+      }
       else if(arg=="--host")host=true;
       else if(arg=="--port")port=std::stoi(next());
       else if(arg=="--join")join=next();
@@ -51,6 +73,12 @@ struct Options {
         auto v=next();faction=v=="rome"?Faction::Rome:v=="greek"?Faction::Greek:Faction::Medieval;
       }else throw std::runtime_error("Unknown town option "+std::string(arg));
     }
+    if(sequence< -1||sequence>108||(sequence>=0&&review.empty()))
+      throw std::runtime_error("--sequence needs --review and a start frame from 0 to 108");
+    if(depth&&!first)
+      throw std::runtime_error("--depth requires the first-person camera");
+    if(!review.empty()&&(!first||!smoke||!start||host||!join.empty()||paused))
+      throw std::runtime_error("--review needs --screen town --first-person --smoke in a running local town");
     if(!skills.valid()||screen.w<640||screen.h<360||screen.w>7680||screen.h>4320||!std::isfinite(screen.cam.view_height)||
        screen.cam.view_height<2||screen.cam.view_height>110||!std::isfinite(at.x)||!std::isfinite(at.z)||
        std::abs(at.x)>edge||std::abs(at.z)>edge||frames<0||samples< -1||samples>64||
@@ -69,6 +97,19 @@ void capture(iso_engine* engine,const Screen& s,const std::string& file){
   std::ofstream out(file,std::ios::binary);
   out.write(reinterpret_cast<char*>(image.data()),std::streamsize(image.size()));
   if(!out)throw std::runtime_error("Failed to save town frame");
+}
+// Offline inspection exercises the same public orders and training costs as
+// an interactive town. Never create a soldier just to satisfy a camera request.
+int chooseResident(Session& game,Kind role){
+  const auto& w=*game.world;
+  int fallback=0;
+  for(const auto& r:game.ledger()->adults){
+    const auto& u=w.objects[r.id];
+    if(!w.valid(r.id)||r.fitting||r.visit.carrying()||(role!=Kind::Count&&role!=u.kind))continue;
+    if(!u.inside&&!u.load&&!r.agreement.kit)return r.id;
+    if(!fallback)fallback=r.id;
+  }
+  return fallback;
 }
 void backdrop(World& w){
   using enum Kind;
@@ -92,6 +133,7 @@ int playTown(int argc,char** argv){
   if(window)SetWindowTextW(window,L"iso-battle | Preparing the town");
   auto begin=Clock::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
+  if(interactive||o.first)d.flags=ISO_ENGINE_PERSPECTIVE_PLANTS;
   d.width=s.w;d.height=s.h;d.window=window;
   d.log=[](void*,iso_log_level level,const char* text){
     if(level!=ISO_LOG_INFO||std::string_view(text).find("threads")!=std::string_view::npos)std::fprintf(stderr,"%s\n",text);
@@ -101,7 +143,10 @@ int playTown(int argc,char** argv){
   const std::unique_ptr<iso_engine,decltype(&iso_engine_destroy)> owner(engine,iso_engine_destroy);
   iso_engine_info info=ISO_INIT(iso_engine_info);
   check(iso_engine_get_info(engine,&info));
+  if(o.first&&!info.hardware_rays)
+    throw std::runtime_error("First-person mode requires hardware ray tracing");
   Actors scene(assets(),info.hardware_rays,true);
+  Daylight daylight;
   scene.samples=o.samples<0?(info.hardware_rays?2:0):o.samples;
   iso_frame frame=ISO_INIT(iso_frame);
   frame.camera=s.cam;frame.sun_elevation=.66f;frame.sun_azimuth=-2.19f;
@@ -120,13 +165,26 @@ int playTown(int argc,char** argv){
   }else if(!o.join.empty())session.join(o.join,o.name,o.faction);
   else if(o.start){
     if(!session.start())throw std::runtime_error(session.status);
+    if(o.role==Kind::Guard||o.role==Kind::Bowman){
+      const bool bow=o.role==Kind::Bowman;
+      session.command({Verb::WatchPlan,int(bow?WatchRule::Archers:WatchRule::Guards),2});
+      session.command({Verb::Pledge,int(bow?Job::Archer:Job::Watch),2});
+      session.command({Verb::Reserve,int(Resource::Kit),3});
+      session.command({Verb::Reserve,int(Resource::Wood),155});
+    }
     for(int i=0;i<o.from*tickRate&&!session.world->finished();++i)session.update(1./tickRate);
-    if(o.paused)session.pause(true);
+    if(o.role!=Kind::Count){
+      while(!chooseResident(session,o.role)&&session.world->tick<1200*tickRate&&!session.world->finished())
+        session.update(1./tickRate);
+    }
+    if(o.paused&&!o.first)session.pause(true);
   }
   if(window)SetWindowTextW(window,L"iso-battle | Town");
   std::printf("Town ready in %.2f s\n",std::chrono::duration<double>(Clock::now()-begin).count());
   std::fflush(stdout);
   Council council(session,s,o.hud,o.panel,assets()/"inventory.rgba");
+  council.viewControl.configure(o.smoke?nullptr:window,info.hardware_rays!=0);
+  unsigned overheadSamples=scene.samples;
   auto last=Clock::now();
   auto initial=s.cam;
   World* previous=nullptr;
@@ -138,6 +196,7 @@ int playTown(int argc,char** argv){
   for(int frameId=-warm;open&&(interactive||frameId<std::max(1,o.frames));++frameId){
     auto now=Clock::now();
     double dt=interactive?std::clamp(std::chrono::duration<double>(now-last).count(),0.,.24):o.frames?1./60:0.;
+    if(o.smoke&&o.first)dt=1./60;
     last=now;
     if(interactive){
       if(o.smoke&&frameId>=0)council.smoke(window,frameId);
@@ -151,7 +210,7 @@ int playTown(int argc,char** argv){
       for(auto& e:events)council.input(e);
       events.clear();
     }
-    session.update(o.smoke?tickSeconds:dt);
+    session.update(o.smoke&&!o.first?tickSeconds:dt);
     if(window&&IsIconic(window)){
       std::this_thread::sleep_for(std::chrono::milliseconds(12));
       continue;
@@ -171,36 +230,61 @@ int playTown(int argc,char** argv){
       s.cam.target[0]=focus.x;s.cam.target[2]=focus.z;
       s.cam.heading=playing?initial.heading:1;
       s.cam.view_height=playing?initial.view_height:7.6f;
+      if(playing&&o.first){
+        const int id=chooseResident(session,o.role);
+        if(!id)throw std::runtime_error("No available resident of that role");
+        council.viewControl.request(id);
+        if(o.look)council.viewControl.look(o.angles.x,o.angles.z);
+        if(session.mode==Mode::Local){
+          session.update(1./tickRate);
+          if(info.hardware_rays&&!session.ledger()->control.resident)
+            throw std::runtime_error("Takeover failed. "+session.status);
+          if(o.paused)session.pause(true);
+        }
+      }
     }
     council.move(float(dt));
     if(!playing)lobby.tick=int(std::chrono::duration<double>(now-begin).count()*tickRate);
     float alpha=playing?session.alpha:1.f;
     wood.update(world,alpha,local);
     s.cam.target[1]=heightAt(float(s.cam.target[0]),float(s.cam.target[2]))+(playing?1.4f:1.83f);
-    float phase=float(world.tick%Community::day)/Community::day*2*pi;
-    frame.sun_elevation=playing?.47f+.36f*std::sin(phase):.666f;
-    frame.sun_azimuth=playing?-2.19f+.68f*std::cos(phase):-2.189f;
     frame.camera=s.cam;
     frame.time=(world.tick+alpha)*tickSeconds;
+    scene.samples=s.subject?(o.samples>0?unsigned(o.samples):3u):overheadSamples;
     scene.draw(world,local,alpha,s,council.selected);
     Architecture::draw(scene,world,local,s,alpha);
     crowd=scene.finish();
     frame.crowd=&crowd;
+    scene.perspective(s,frame);
+    daylight.apply(frame,Architecture::assets(scene),playing?world.tick:-1);
     iso_overlay overlay=council.draw();
-    frame.overlay=&overlay;
+    frame.debug_view=o.depth&&s.subject?6u:0u;
+    frame.overlay=frame.debug_view?nullptr:&overlay;
     check(iso_render(engine,&frame,nullptr));
     check(iso_get_stats(engine,&stats));
-    if(frameId>=0&&(o.frames||gpu.empty())){
+    if(!o.review.empty()&&frameId>=0){
+      constexpr int marks[]{0,14,40,58,76,93,104,109,116,122,128,139,164,175,181,186,204,216};
+      const bool selected=o.sequence<0?std::ranges::find(marks,frameId)!=std::end(marks):
+          frameId>=o.sequence&&frameId<o.sequence+60;
+      if(selected)
+        capture(engine,s,o.review+"-"+std::to_string(frameId)+".rgba");
+    }
+    if(frameId>=0&&(o.frames||gpu.empty()||(o.smoke&&o.first&&frameId<168))){
       wall+=std::chrono::duration<double>(Clock::now()-now).count();
       gpu.push_back(stats.gpu_milliseconds);
     }
     if(o.smoke&&council.smokeComplete)break;
   }
   if(!o.shot.empty())capture(engine,s,o.shot);
+  if(s.subject)std::printf("Hardware perspective, resident %d, eye %.2f %.2f %.2f, yaw %.1f pitch %.1f\n",
+    s.subject,s.lens.eye[0],s.lens.eye[1],s.lens.eye[2],s.lens.yaw*180/pi,s.lens.pitch*180/pi);
   if(!gpu.empty()){
     std::ranges::sort(gpu);
-    std::printf("%dx%d zoom %.2f heading %d, %u visible figures, %u pieces, %u spp, tick %d, %zu frames, %.2f ms mean, GPU %.2f median %.2f p95 ms\n",
-      s.w,s.h,s.cam.view_height,s.cam.heading,crowd.count,crowd.piece_count,scene.samples,
+    int residents=0;
+    if(session.world)for(const auto& obj:session.world->objects)
+      if(obj.id&&obj.alive()&&mobile(obj.kind)&&obj.kind!=Kind::Ram)++residents;
+    std::printf("%dx%d zoom %.2f heading %d, %d residents, %u rigs, %u pieces, %u spp, tick %d, %zu frames, %.2f ms mean, GPU %.2f median %.2f p95 ms\n",
+      s.w,s.h,s.cam.view_height,s.cam.heading,residents,crowd.count,crowd.piece_count,scene.samples,
       session.world?session.world->tick:0,gpu.size(),wall*1000/gpu.size(),gpu[gpu.size()/2],gpu[gpu.size()*95/100]);
   }
   return 0;

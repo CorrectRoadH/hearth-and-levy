@@ -11,12 +11,14 @@ namespace iso {
 
 // What else there is to say about a frame besides the camera.
 struct Scene {
+  const iso_perspective* perspective = nullptr;
   const iso_crowd* crowd = nullptr;
   const iso_overlay* overlay = nullptr;
   double time = 0;
   Sky sky;
   iso_lantern lantern{};
   std::span<const iso_fire> fires;
+  std::span<const iso_lantern> lamps;
   Vec3 cut_position;  // the middle of whoever stands behind the see-through circle
   double cut_feet = 0, cut_radius = 1, cut_strength = 0;
   bool cut_moved = false;
@@ -52,6 +54,8 @@ class Renderer {
   void cull(Commands& commands);
   void rasterise(Commands& commands);
   void trace(Commands& commands);
+  void perspective(Commands& commands, const Scene& scene, gpu::View view);
+  void display(Commands& commands, const Scene& scene);
   void present(Commands& commands, const Scene& scene);
   // Draws one triangle over a whole image.
   void fill(Commands& commands, const Image& image, const Program& program, std::span<const Bound> bounds);

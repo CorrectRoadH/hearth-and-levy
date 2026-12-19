@@ -307,15 +307,30 @@ void shield(){
   tube({0,-.06f,0},{0,.06f,0},.016f,belt);
   joint=20;
   const auto axis=shift({0,0,.045f})*pitch(pi/2);
-  turn({{-.027f,.002f,.002f},{-.029f,.286f,.286f}},wood,axis);
+  turn({{-.027f,fine()?.073f:.002f,fine()?.073f:.002f},{-.029f,.286f,.286f}},wood,axis);
   turn({{0,.285f,.285f},{.014f,.169f,.169f},{.026f,.042f,.042f}},paint,axis);
   turn({{-.038f,.286f,.286f},{-.012f,.298f,.298f},{.012f,.29f,.29f},{.014f,.267f,.267f}},iron,axis);
-  turn({{.01f,.119f,.119f},{.028f,.11f,.11f},{.033f,.088f,.088f},{.096f,.068f,.068f},{.122f,.008f,.008f}},steel,axis);
+  turn({{.01f,.119f,.119f},{.028f,.11f,.11f},{.033f,.088f,.088f},{.096f,.068f,.068f},{.122f,.008f,.008f},{.1225f,0,0}},steel,axis);
   if(middle())for(int k=0;k<16;k++){
     float a=k*pi/8;
     for(float r:{.104f,.279f})pin({r*std::sin(a),r*std::cos(a),r>.2f?.059f:.075f},.006f,edge);
   }
-  tube({0,-.15f,0},{0,.15f,0},.017f,belt);
+  // Recess the grip into the boss. An actual opening leaves space for
+  // the fingers. Bind the back boards and turn the iron rim onto them.
+  if(fine()){
+    for(float sign:{-1.f,1.f}){
+      for(int i=0;i<2;i++){
+        float y=sign*(i?.188f:.108f),half=i?.198f:.255f;
+        box({0,y,.012f},{half*2,.032f,.009f},boots);
+        for(float x:{half-.02f,-half+.02f})pin({x,y,.004f},.007f,brass);
+      }
+      box({0,.112f*sign,.002f},{.038f,.057f,.026f},iron);
+      pin({0,.122f*sign,-.014f},.006f,brass);
+    }
+    turn({{-.038f,.271f,.271f},{-.039f,.281f,.281f},{-.038f,.286f,.286f}},iron,axis);
+    turn({{-.031f,.073f,.073f},{-.037f,.101f,.101f},{-.03f,.111f,.111f}},blueSteel,axis);
+  }
+  turn({{-.14f,.003f,.003f},{-.136f,.017f,.017f},{.136f,.017f,.017f},{.14f,.003f,.003f}},belt,{},fine()?20:8);
 }
 void weapons(){
   joint=14;
@@ -333,10 +348,26 @@ void weapons(){
   turn({{-.118f,.017f,.016f},{-.036f,.021f,.017f},{.079f,.016f,.017f}},belt);
   for(int k=0;k<2;k++){
     float sign=k?1.f:-1.f;
-    tube({0,.076f,0},{sign*.116f,.061f,0},.012f,edge);
-    tube({sign*.113f,.061f,0},{sign*.14f,.073f,0},.013f,iron);
+    tube({0,.076f,0},{sign*.116f,.061f,0},.012f,edge,fine()?16:6);
+    // A solid, flared quillon. Its rolled lip and end are visible from
+    // the wrist, even when looking straight up the blade.
+    V a={sign*.111f,.061f,0},y=V{sign*.025f,.012f,0}.unit(),x={0,0,1};
+    turn({{-.003f,.009f,.009f},{.002f,.013f,.013f},{.022f,.014f,.014f},
+          {.027f,.016f,.016f},{.03f,.015f,.015f},{.032f,.009f,.009f},
+          {.033f,0,0}},iron,{x,y,x.cross(y),a},fine()?16:7);
+    if(fine())turn({{.023f,.0146f,.0146f},{.026f,.016f,.016f}},brass,{x,y,x.cross(y),a},16);
   }
-  turn({{-.172f,.006f,.006f},{-.155f,.035f,.029f},{-.126f,.034f,.028f},{-.11f,.018f,.02f}},steel,{},10);
+  turn({{-.174f,0,0},{-.172f,.015f,.013f},{-.155f,.035f,.029f},{-.15f,.036f,.03f},
+        {-.13f,.035f,.029f},{-.126f,.034f,.028f},{-.11f,.018f,.02f}},steel,{},fine()?22:10);
+  if(fine()){
+    band(-.157f,.0356f,.0296f,.004f,brass);
+    band(-.112f,.022f,.021f,.009f,brass);
+    for(int i=0;i<12;++i){
+      const float h=-.102f+i*.0128f;
+      float r=.0216f-.052f*std::abs(h+.036f);
+      turn({{h,r,.0176f},{h+.0018f,r+.0007f,.0182f},{h+.0033f,r,.0176f}},boots,{},16);
+    }
+  }
   band(.054f,.025f,.024f,.012f,brass);
   // Plain leather scabbard with a metal chape, hanging behind the hip.
   joint=22;
@@ -346,7 +377,8 @@ void weapons(){
   band(-.138f,.037f,.021f,.022f,iron);
   // Short axe on a dark ash haft for a proportion of the front line.
   joint=23;
-  turn({{-.206f,.017f,.018f},{0,.016f,.017f},{.594f,.019f,.021f},{.745f,.017f,.024f}},wood,{},10);
+  turn({{-.208f,0,0},{-.206f,.017f,.018f},{0,.016f,.017f},{.594f,.019f,.021f},
+        {.745f,.017f,.024f},{.748f,0,0}},wood,{},fine()?24:10);
   turn({{.562f,.023f,.025f},{.595f,.032f,.04f},{.69f,.031f,.04f},{.725f,.023f,.026f}},iron,{},9);
   for(float d:{1.f,-1.f})for(float x:{0.f,.8f}){
     sheet(4,10,[&](float i,float j){

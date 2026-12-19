@@ -15,12 +15,12 @@ struct Equipment {
 };
 class Armoury {
  public:
-  void handcart(const Attachments&,Basis,float gait)const;
+  void handcart(const Attachments&,Basis,float gait,Cargo load)const;
   explicit Armoury(const Assets&);
-  void equip(const Attachments&, Equipment equipment, Basis root, float phase, bool alive)const;
+  void equip(const Attachments&, Equipment equipment, Basis root, const Motion& motion)const;
  private:
   uint32_t spear,hammer,pick,bow,arrow,quiver,string,scutum,aspis;
-  uint32_t loads[7]{},stave[6],cart,wheel,shears[2]{},sickle=0;
+  uint32_t loads[7]{},stave[6],cart,wheel,strongbox,shears[2]{},sickle=0;
 
 };
 } // namespace battle::people

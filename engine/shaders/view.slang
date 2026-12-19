@@ -2,6 +2,20 @@
 #pragma once
 #include "shared.slang"
 
+// The overhead land pass has already resolved its history. Add bounded
+// pools of light here so changing a lamp never discards that history.
+float3 lampFill(float3 point, float3 normal) {
+  var light = float3(0.0);
+  for (uint i = 0; i < view.lampCount; ++i) {
+    let delta = view.lampPosition[i].xyz - point;
+    let d2 = dot(delta, delta);
+    if (d2 >= 36.) continue;
+    let facing = saturate(dot(normal, delta) * rsqrt(max(.0001, d2)));
+    light += view.lampColour[i].rgb * (facing * .31831 * (1. - smoothstep(16., 36., d2)) / (.12 + d2));
+  }
+  return light;
+}
+
 // Local light is added after temporal filtering so the flame can flicker
 // without restarting the path tracer. Use the same phase on skin and ground.
 float3 fireLight(float3 point, float3 normal) {

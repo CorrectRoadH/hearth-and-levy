@@ -7,16 +7,21 @@ using enum Kind;
 
 // The navigation obstacle encloses even recessed entrances. Route to a
 // clear landing first, then traverse the short private path to the door.
-bool World::walkToDoor(Object& u,const Object& house){
+Point World::streetLanding(const Object& house)const{
   const auto door=homeDoor(house,config.slots[house.owner].faction);
   Point front{std::sin(house.angle),std::cos(house.angle)};
+  Point across{front.z,-front.x};
+  auto arrival=door+front*(house.radius()+.817f-dot(door-house.p,front));
+  for(int step=0;step<15;++step){
+    auto p=arrival+across*(((step+1)/2)*(step%2?-.261f:.261f));
+    if(nav.clear(p))return p;
+  }
+  return arrival;
+}
+bool World::walkToDoor(Object& u,const Object& house){
+  const auto door=homeDoor(house,config.slots[house.owner].faction);
   if(u.doorway!=house.id){
-    auto arrival=door+front*(house.radius()+.817f-dot(door-house.p,front));
-    Point across{front.z,-front.x};
-    for(int step=0;step<15;++step){
-      Point p=arrival+across*(((step+1)/2)*(step%2?-.261f:.261f));
-      if(nav.clear(p)){arrival=p;break;}
-    }
+    auto arrival=streetLanding(house);
     if(distance(u.p,arrival)>.69f){
       walk(u,arrival,.164f);
       return false;
@@ -94,6 +99,8 @@ void World::unit(Object& u,Community* host){
   u.prev=u.p;u.lastAngle=u.angle;
   u.velocity={};
   if(u.delay>0)--u.delay;
+  if(u.endurance<drive::full&&tick>=u.recover)
+    u.endurance=std::min(drive::full,u.endurance+9);
   if(u.doorway<0){
     Point d=u.landing-u.p;
     if(valid(-u.doorway)&&d.sq()>sq(.071f)){
@@ -102,6 +109,10 @@ void World::unit(Object& u,Community* host){
       return;
     }
     u.doorway=0;
+  }
+  if(host&&u.controlled()){
+    host->driveResident(u);
+    return;
   }
   if(military(u.kind) || u.order.task==Task::Attack){
     if(attack(u))return;
@@ -189,7 +200,7 @@ void World::motion(){
       if(++u.stuck%19==0)u.route.clear();
     }else u.stuck=0;
     float turn=std::clamp(wrap(u.angle-u.lastAngle),-.41f,.41f);
-    u.angle=wrap(u.lastAngle+turn);
+    if(!u.controlled())u.angle=wrap(u.lastAngle+turn);
     u.gait=std::fmod(u.gait+distance(u.p,u.prev)*4.31f,2*pi);
   }
 }

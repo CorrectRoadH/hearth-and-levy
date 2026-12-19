@@ -44,6 +44,9 @@ void process(bool host, int port) {
         s.command({Verb::Charter,int(host?Charter::Commons:Charter::Wages)});
         s.command({Verb::Reserve,int(Resource::Wood),host?120:170});
         s.command({Verb::TradePolicy,0});
+        s.command({Verb::TradeOffice,int(TradeOrder::Appoint),s.ledger()->adults[3].id});
+        s.command({Verb::TradeOffice,int(TradeOrder::Domestic),int(host?TradePolicy::Tax:TradePolicy::Economy)});
+        s.command({Verb::TradeOffice,int(TradeOrder::Foreign),int(host?TradePolicy::Defence:TradePolicy::Tax)});
         auto& customer=s.ledger()->adults.back();
         style={battle::people::Quality::Fine,battle::people::Pattern::Embroidery,
           host?battle::people::Dye::Madder:battle::people::Dye::Sage,2,
@@ -69,6 +72,9 @@ void process(bool host, int port) {
         auto& r=s.ledger()->adults.front();
         check(r.outings>=1&&r.possessions[host?Resource::Wood:Resource::Stone]>0,"private foraging");
         check(!r.earned&&!s.ledger()->market.automatic&&!s.ledger()->history.empty(),"unpaid free time and private journal");
+        auto& office=s.ledger()->market.office;
+        check(office.resident==s.ledger()->adults[3].id&&office.domestic==(host?TradePolicy::Tax:TradePolicy::Economy)&&
+              office.foreign==(host?TradePolicy::Defence:TradePolicy::Tax),"trade policy isolation");
         check(s.ledger()->charter==(host?Charter::Commons:Charter::Wages),"private charter");
         check(s.ledger()->market.goal[Resource::Wood]==(host?120:170),"private demand");
         int wages=0,meals=0;

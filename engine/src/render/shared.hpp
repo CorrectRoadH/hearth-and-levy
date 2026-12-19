@@ -24,6 +24,7 @@ struct float4x4 { float4 rows[4]; };
 
 static_assert(CHUNK == ISO_CHUNK_METRES && WINDOW_CHUNKS == ISO_WINDOW_CHUNKS && CHUNK_TEXELS == ISO_CHUNK_TEXELS);
 static_assert(MAX_SPECIES == ISO_MAX_SPECIES && MAX_PLANTS == ISO_MAX_PLANTS && GROUND_LAYERS == ISO_SOILS);
+static_assert(MAX_LAMPS == ISO_MAX_LAMPS && LAMP_GLASS == ISO_LAMP_GLASS && SKIN_FINISH == ISO_SKIN);
 static_assert(MAX_FIRES == ISO_MAX_FIRES && WINDOW == CHUNK * WINDOW_CHUNKS && CELL * CHUNK_CELLS == CHUNK);
 static_assert(sizeof(Instance) == 32 && sizeof(Species) == 48 && sizeof(BrickPart) == 32 && sizeof(RayThing) == 16 && sizeof(CacheCell) == 64);
 static_assert(sizeof(ActorTile) == 128 && sizeof(Look) == 96 && sizeof(Mark) == 32 && sizeof(CardFrame) == 64);

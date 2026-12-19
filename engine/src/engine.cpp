@@ -72,6 +72,7 @@ Engine::Engine(const iso_engine_desc& desc)
       width_(desc.width),
       height_(desc.height) {
   expect(width_ >= 2 && height_ >= 2 && width_ <= 16384 && height_ <= 16384, "A picture of {} x {} makes no sense", width_, height_);
+  perspective_plants_ = (desc.flags & ISO_ENGINE_PERSPECTIVE_PLANTS) != 0;
   if (desc.window) screen_ = std::make_unique<Screen>(device_, !(desc.flags & ISO_ENGINE_NO_VSYNC));
   log_(ISO_LOG_INFO, "{}, {} threads", device_.name, jobs_.threads() + 1);
 }
@@ -130,6 +131,7 @@ uint32_t Engine::addSpecies(const iso_species_desc& desc) {
   for (const iso_part& part : std::span(desc.parts, desc.part_count)) source.parts.push_back(copyOf(part));
   source.follows_ground = desc.flags & ISO_SPECIES_FOLLOWS_GROUND;
   source.light = desc.flags & ISO_SPECIES_LIGHT;
+  source.perspective_only = source.light && perspective_plants_ && device_.has_rays;
   source.close_density = desc.close_density;
   // Other threads may be here while this engine draws, so its tables hear of the newcomer later.
   const std::scoped_lock lock(newcomers_.mutex);
@@ -172,10 +174,41 @@ double Engine::samples() const {
 bool Engine::render(const iso_frame& frame) {
   const auto start = std::chrono::steady_clock::now();
   land();
-  expect(frame.camera.view_height > 0, "The camera has to see more than nothing");
+  auto overhead = frame.camera;
+  if (frame.perspective && overhead.view_height == 0) overhead.view_height = 10;
+  expect(overhead.view_height > 0, "The camera has to see more than nothing");
+  if (const auto* lens = frame.perspective) {
+    if (!device_.has_rays) fail(ISO_ERROR_DEVICE, "Perspective rendering requires hardware ray queries");
+    expect(frame.crowd && frame.crowd->size >= sizeof(iso_crowd) &&
+               (frame.crowd->count || frame.crowd->piece_count) && frame.crowd->path_samples > 0,
+           "Perspective rendering requires a nonempty path-traced crowd");
+    expect(lens->vertical_fov >= .3f && lens->vertical_fov <= 2.6f && std::abs(lens->pitch) <= pi * .5 + 1e-6 &&
+               std::isfinite(lens->yaw) && std::ranges::all_of(lens->eye, [](double v) { return std::abs(v) < 1e8; }),
+           "Invalid perspective camera");
+    if (const auto* mesh = lens->foreground) {
+      expect(mesh->vertices && mesh->vertex_count && mesh->vertex_count <= (1u << 20) &&
+             mesh->indices && mesh->index_count && !(mesh->index_count % 3) && mesh->index_count <= (6u << 20),
+             "Invalid deformed geometry");
+      for (auto& v : std::span(mesh->vertices, mesh->vertex_count)) {
+        expect(v.source < frame.crowd->vertex_count &&
+               std::isfinite(v.position[0] + v.position[1] + v.position[2]) &&
+               std::isfinite(v.normal[0] + v.normal[1] + v.normal[2]), "Invalid deformed vertex");
+      }
+      for (auto i : std::span(mesh->indices, mesh->index_count))
+        expect(i < mesh->vertex_count, "Invalid deformed triangle");
+    }
+  }
   expect(!frame.fire_count || frame.fires, "The fires are missing");
+  expect(frame.lamp_count <= ISO_MAX_LAMPS && (!frame.lamp_count || frame.lamps), "Invalid local lights");
+  const std::span lamps{frame.lamps, frame.lamp_count};
+  for (const auto& [centre, radius, colour] : lamps) {
+    expect(radius > 0 && std::isfinite(radius) &&
+           std::ranges::all_of(centre, [](float v) { return std::isfinite(v); }) &&
+           std::ranges::all_of(colour, [](float v) { return v >= 0 && std::isfinite(v); }),
+           "Invalid local light position, radius or colour");
+  }
   adoptSpecies();
-  const Projection camera = project(frame.camera, height_);
+  const Projection camera = project(overhead, height_);
   const iso_lantern lantern = frame.lantern ? *frame.lantern : dark;
   const bool has_cut = frame.cut_strength > 0;
 
@@ -193,15 +226,18 @@ bool Engine::render(const iso_frame& frame) {
   seen_.since_cut = track(seen_.cut, std::move(cut), seen_.since_cut);
   seen_.since_light = track(seen_.lighting, std::move(lighting), seen_.since_light);
   seen_.since_picture = track(seen_.picture, std::move(picture), seen_.since_picture);
-  if (is_moving) seen_.since_picture = 0;
+  // A perspective frame never contributes to the isometric accumulation.
+  if (is_moving || frame.perspective) seen_.since_picture = 0;
   if (shadows_moved) seen_.since_light = 0;
 
   Scene scene;
   scene.time = frame.time;
   scene.crowd = frame.crowd;
+  scene.perspective = frame.perspective;
   scene.overlay = frame.overlay;
   scene.sky = skyFor(frame.sun_elevation, frame.sun_azimuth);
   scene.lantern = lantern;
+  scene.lamps = lamps;
   scene.fires = {frame.fires, frame.fire_count};
   scene.cut_position = {frame.cut_position[0], frame.cut_position[1] + chest, frame.cut_position[2]};
   scene.cut_feet = frame.cut_position[1];

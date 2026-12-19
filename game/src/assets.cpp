@@ -50,24 +50,42 @@ void Assets::load(const std::filesystem::path& file){
   ensure(mats && mats<=1024 && num && num+parts.size()<=ISO_MESH_PARTS-ISO_CROWD_JOINTS);
   std::vector<Material> palette(mats);
   read(palette.data(),mats);
-  for(auto& m:palette)ensure(m.finish<=ISO_TILES && std::isfinite(m.roughness)&&std::isfinite(m.metal)&&std::isfinite(m.albedo[0]+m.albedo[1]+m.albedo[2]));
+  for(auto& m:palette)ensure(m.finish<=ISO_SKIN && std::isfinite(m.roughness)&&std::isfinite(m.metal)&&std::isfinite(m.albedo[0]+m.albedo[1]+m.albedo[2]));
   std::vector<PackedVertex> input;
   for(uint32_t j=0;j<num;j++){
     Part part{};read(&part);
-    ensure(part.key[0] && part.key[23]==0 && part.vertices && part.indices && part.indices%3==0 &&
-      mesh.vertices.size()+part.vertices<=2500000 && mesh.indices.size()+part.indices<=0xffffff);
+    ensure(part.key[0] && part.key[23]==0 && part.vertices && part.indices && part.indices%3==0);
+    if(mesh.vertices.size()+part.vertices>2500000 || mesh.indices.size()+part.indices>0xffffff)
+      throw std::runtime_error("Asset budget exceeded by "+std::string(part.key)+" ("+
+        std::to_string(mesh.vertices.size()+part.vertices)+" vertices, "+
+        std::to_string(mesh.indices.size()+part.indices)+" indices)");
     uint32_t index=ISO_CROWD_JOINTS+uint32_t(parts.size());
     ensure(parts.emplace(part.key,index).second);
     input.resize(part.vertices);read(input.data(),input.size());
     uint32_t base=uint32_t(mesh.vertices.size());
+    // One glass shell per lantern. Group its co-located vertices once,
+    // when loading the pack, so runtime placement needs only a transform.
+    struct Shell {V sum;int count=0;};
+    std::vector<Shell> glass;
     for(auto& v:input){
       ensure(v.material<mats);
       auto& mat=palette[v.material];
       for(float coord:v.pos)ensure(std::isfinite(coord)&&std::abs(coord)<128);
+      if(mat.finish==ISO_LAMP_GLASS){
+        V vertex{v.pos[0],v.pos[1],v.pos[2]};
+        auto found=std::ranges::find_if(glass,[&](const Shell& shell){
+          V d=vertex-shell.sum*(1.f/shell.count);
+          return d.dot(d)<.32f*.32f;
+        });
+        auto& shell=found==glass.end()?glass.emplace_back():*found;
+        shell.sum=shell.sum+vertex;
+        ++shell.count;
+      }
       mesh.vertices.push_back({{v.pos[0],v.pos[1],v.pos[2]},
           {v.n[0]/32767.f,v.n[1]/32767.f,v.n[2]/32767.f},
           {mat.albedo[0],mat.albedo[1],mat.albedo[2]},mat.metal,index,mat.roughness,mat.finish});
     }
+    for(auto& shell:glass)lamps[index].push_back(shell.sum*(1.f/shell.count));
     size_t offset=mesh.indices.size();
     mesh.indices.resize(offset+part.indices);
     read(mesh.indices.data()+offset,part.indices);

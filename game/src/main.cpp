@@ -25,6 +25,23 @@ bool open = true;
 LRESULT CALLBACK onEvent(HWND window, UINT message, WPARAM w, LPARAM l) {
   Point m{float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l))};
   switch (message) {
+    case WM_SETCURSOR:
+      if (LOWORD(l)==HTCLIENT && GetPropW(window,L"iso.relative")){
+        SetCursor(nullptr);
+        return TRUE;
+      }
+      break;
+    case WM_INPUT: {
+      RAWINPUT data{};
+      UINT size=sizeof(data);
+      if(GetPropW(window,L"iso.relative")&&
+         GetRawInputData(reinterpret_cast<HRAWINPUT>(l),RID_INPUT,&data,&size,sizeof(RAWINPUTHEADER))==size&&
+         data.header.dwType==RIM_TYPEMOUSE&&!(data.data.mouse.usFlags&MOUSE_MOVE_ABSOLUTE)){
+        const auto& raw=data.data.mouse;
+        if(raw.lLastX||raw.lLastY)events.push_back({message,w,{float(raw.lLastX),float(raw.lLastY)}});
+      }
+      break;
+    }
     case WM_KEYDOWN:
       if (!(l & (1 << 30))) events.push_back({message, w, {}});
       return 0;
@@ -49,6 +66,7 @@ LRESULT CALLBACK onEvent(HWND window, UINT message, WPARAM w, LPARAM l) {
       events.push_back({message, w, m});
       return 0;
     case WM_KILLFOCUS:
+      if(GetPropW(window,L"iso.relative"))ClipCursor(nullptr);
       events.push_back({message, 0, {}});
       break;
     case WM_CLOSE:
@@ -68,14 +86,22 @@ HWND windowFor(Screen& s, bool smoke) {
   kind.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
   kind.lpszClassName = L"isoBattle";
   RegisterClassW(&kind);
-  s.w = std::min(s.w, GetSystemMetrics(SM_CXSCREEN) - 60);
-  s.h = std::min(s.h, GetSystemMetrics(SM_CYSCREEN) - 125);
+  // Hidden render checks must retain the requested pixel dimensions
+  // even when the desktop is smaller than the test target.
+  if (!smoke) {
+    s.w = std::min(s.w, GetSystemMetrics(SM_CXSCREEN) - 60);
+    s.h = std::min(s.h, GetSystemMetrics(SM_CYSCREEN) - 125);
+  }
   RECT r{0, 0, s.w, s.h};
-  AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+  const DWORD style = smoke ? WS_POPUP : WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+  AdjustWindowRect(&r, style, FALSE);
+  const int position = smoke ? 0 : CW_USEDEFAULT;
   HWND hwnd = CreateWindowW(kind.lpszClassName, L"Isometric RPG  |  Preparing the battlefield",
-                            WS_OVERLAPPEDWINDOW | (smoke ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
-                            r.right - r.left, r.bottom - r.top, nullptr, nullptr, kind.hInstance, nullptr);
+                            style, position, position, r.right - r.left, r.bottom - r.top,
+                            nullptr, nullptr, kind.hInstance, nullptr);
   if (!hwnd) throw std::runtime_error("Window creation failed");
+  if (smoke && (!GetClientRect(hwnd, &r) || r.right != s.w || r.bottom != s.h))
+    throw std::runtime_error("Hidden test window did not match the requested render size");
   return hwnd;
 }
 void pump() {

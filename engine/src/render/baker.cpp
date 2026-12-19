@@ -125,7 +125,7 @@ void Baker::prepare(const std::shared_ptr<Job>& job) {
     if (part.orm.texels.empty()) part.orm = plain;
   }
   job->bounds = cardBounds(parts);
-  if (!job->source.light) {
+  if (!job->source.light || job->source.perspective_only) {
     if (device_.has_rays) job->outline = outlineOf(parts);
     else job->brick = voxelize(parts);
   }
@@ -159,6 +159,7 @@ void Baker::run() {
     result.number = job->number;
     result.name = job->source.name;
     result.follows_ground = job->source.follows_ground;
+    result.perspective_only = job->source.perspective_only;
     try {
       job->ready.get();
       if (!workshop) workshop = std::make_unique<Workshop>(device_);

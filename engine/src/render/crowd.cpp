@@ -39,7 +39,8 @@ Crowd::Crowd(Device& device, Frames& frames, VkFormat shown, VkFormat output)
       shown_(shown) {}
 
 void Crowd::prepare(std::span<const Bound> rays, const Buffer& view, const Image& depth, const Image& light,
-                    const iso_crowd* crowd, const iso_overlay* overlay, uint32_t width, uint32_t height) {
+                    const iso_crowd* crowd, const iso_overlay* overlay, uint32_t width, uint32_t height,
+                    const iso_perspective* lens, const Image* terrain_detail) {
   static_assert(sizeof(iso_crowd_instance) == sizeof(gpu::CrowdPose));
   static_assert(sizeof(iso_sprite) == sizeof(gpu::Sprite));
   Commands& cmd = frames_.commands();
@@ -93,6 +94,8 @@ void Crowd::prepare(std::span<const Bound> rays, const Buffer& view, const Image
     for(uint32_t i : input) indices[next[crowd->vertices[i].joint]++]=i;
     batch.revision=crowd->geometry_id;
   }
+  // Perspective shadows come from ray intersections. Never read the overhead depth here.
+  if (lens) count_ = 0;
   // The contact pass needs one float4 per figure, not a second copy of every joint.
   if (count_) {
     const size_t bytes = sizeof(Float4)*count_;
@@ -108,7 +111,8 @@ void Crowd::prepare(std::span<const Bound> rays, const Buffer& view, const Image
   if (traced_) {
     expect(device_.has_rays, "Crowd path tracing requires hardware ray queries");
     if (!paths_) paths_ = std::make_unique<Paths>(device_, frames_, shown_);
-    paths_->draw(rays, depth, *crowd, batch.vertices, width, height);
+    paths_->draw(rays, terrain_detail ? *terrain_detail : depth, *crowd, batch.vertices, width, height,
+                 lens);
     return;
   }
 

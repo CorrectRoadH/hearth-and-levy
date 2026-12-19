@@ -167,6 +167,8 @@ void Council::key(int v){
   if(v=='I')setPage(page==Page::Inventory?Page::None:Page::Inventory);
   if(v=='L')setPage(Page::Skills);
   if(v=='U')openFamily(0);
+  if(v=='T')setPage(Page::Trader);
+  if(v=='V'&&person())viewControl.request(person()->id);
   if(v=='G'){roster=false;setPage(Page::Watch);}
   if(v=='P'&&!selected.empty()){setPage(Page::None);manoeuvre=Verb::Patrol;follow=false;}
   if(v==VK_HOME){follow=false;centre(side().capital);}
@@ -177,6 +179,10 @@ void Council::key(int v){
   if(v=='R'&&!selected.empty())command({Verb::Release,0,0,{},selected});
 }
 void Council::input(const Input& e){
+  if(viewControl.input(e)){
+    drag=mapDrag=pan=false;keys.fill(false);
+    return;
+  }
   if(e.event==WM_KILLFOCUS){drag=mapDrag=pan=false;keys.fill(false);return;}
   if(e.event==WM_CHAR&&focus!=Field::None&&!playing()){
     auto& str=focus==Field::Address?address:nickname;
@@ -256,6 +262,19 @@ void Council::input(const Input& e){
 void Council::move(float dt){
   if(!playing())return;
   std::erase_if(selected,[this](int id){return !world().valid(id)||!town().find(id);});
+  int before=screen.subject;
+  if(viewControl.update(dt)){
+    if(!before){
+      selected={screen.subject};
+      keys.fill(false);drag=mapDrag=pan=follow=false;
+      manoeuvre=Verb::Go;plan=Kind::Count;bag.menu={};
+    }
+    return;
+  }
+  if(before){
+    if(world().valid(before))centre(world().objects[before].p);
+    keys.fill(false);
+  }
   auto& c=screen.cam;
   float a=c.heading*pi/4.f;
   float dx=float(keys['D']||keys[VK_RIGHT])-float(keys['A']||keys[VK_LEFT]);

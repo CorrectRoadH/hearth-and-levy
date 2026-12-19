@@ -154,7 +154,8 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
         }
       }else a.mount(f.sleeve,upper);
     }
-    if(clothes.gloves!=Gloves::Gauntlets){
+    if(a.grasped[i])a.hide(fore);
+    else if(clothes.gloves!=Gloves::Gauntlets){
       a.hide(fore);
       if(clothes.gloves==Gloves::Leather)a.mount(glove[i][a.relaxed[i]],fore);
     }

@@ -194,6 +194,9 @@ static const uint WOOD = 4; // shares the ordinary lighting model
 // --- The picture --------------------------------------------------------------------------------
 
 static const uint MAX_FIRES = 8;
+static const uint MAX_LAMPS = 16;
+static const uint LAMP_GLASS = 11;
+static const uint SKIN_FINISH = 12;
 
 static const uint WATER_NONE = 0; // no water on screen
 static const uint WATER_NEW = 1; // water came into view, so nothing is known about it yet
@@ -224,4 +227,7 @@ struct View {
   float4 wake; // the grid of wake.slang: its corner and width in metres, and whether anything is on it
   float4 changed; // bounds of moving world objects in pixels
   float4 fires[MAX_FIRES]; // centre and strength
+  uint lampCount; float lampPad0, lampPad1, lampPad2;
+  float4 lampPosition[MAX_LAMPS]; // centre, radius in metres
+  float4 lampColour[MAX_LAMPS];
 };

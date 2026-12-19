@@ -11,7 +11,8 @@ class Crowd {
  public:
   Crowd(Device& device, Frames& frames, VkFormat shown, VkFormat output);
   void prepare(std::span<const Bound> rays, const Buffer& view, const Image& depth, const Image& light,
-               const iso_crowd* crowd, const iso_overlay* overlay, uint32_t width, uint32_t height);
+               const iso_crowd* crowd, const iso_overlay* overlay, uint32_t width, uint32_t height,
+               const iso_perspective* lens = nullptr, const Image* terrain_detail = nullptr);
   void composite(const Buffer& view, const Image& depth);
   void overlay(const iso_overlay& overlay, uint32_t width, uint32_t height);
 

@@ -38,7 +38,7 @@ class Land {
  public:
   struct Kind {
     std::string name, error;
-    bool is_ready = false, follows_ground = false;
+    bool is_ready = false, follows_ground = false, perspective_only = false;
     Card card, close;
     Planted planted;
     RayBody body;
@@ -70,7 +70,7 @@ class Land {
   void tilt(int i, int j, uint32_t plant, double angle, double heading);
 
   // Call it once per frame, after everything has found its place.
-  void placeBodies();
+  void placeBodies(bool perspective = false);
 
   // --- Questions
   double groundHeight(double x, double z) const { return read(x, z, &Float2::x); }  // as it is drawn
@@ -109,6 +109,7 @@ class Land {
   std::vector<Float2> all_heights_;
   std::vector<gpu::Cell> all_cells_;
   bool is_close_ = false;
+  bool placed_perspective_ = false;
   bool is_crooked_ = false;  // something moved, and the structures for rays do not know it yet
   uint32_t placed_props_ = 0;
 };

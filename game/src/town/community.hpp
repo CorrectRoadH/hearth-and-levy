@@ -21,6 +21,15 @@ private:
   World& w;
   std::array<TownView,players> towns;
   Exchange post;
+  std::array<Controller,players> controllers{};
+  std::string control(int player,const Command&);
+  void relinquish(int player);
+  void driveResident(Object&);
+  void operate(Resident&,Object&,bool personal);
+  void fight(Object&,Controller&);
+  int defend(Object& victim,Object& striker,int damage,bool projectile,Point release);
+  void feedback(Object&,Result);
+  void shoot(Object&,int draw);
   int nextSheep=1;
 
   // Per-tick economic actions enter through World::unit. Work can only be
@@ -85,7 +94,10 @@ private:
   void withdraw(int player);
   void unlock(const Agreement&);
   std::string marketOrder(int,const Command&);
+  std::string tradeOffice(int,const Command&);
+  TradeRequest guidedTrade(int player,const TownView&,int purse)const;
   bool dispatch(Resident&,Object&,int market);
+  bool launchCart(Resident&,Object&,int market);
   TradeRequest shipment(int,const TownView&)const;
 };
 } // namespace battle::rts

@@ -39,7 +39,10 @@ std::string Community::request(int player, const Command &c) {
     return "Outside the map.";
   auto& t=towns[player];
   auto& m=t.market;
+  if(t.control.resident&&std::ranges::find(c.ids,t.control.resident)!=c.ids.end())
+    return "Return to the town view before reassigning this resident.";
   switch(c.verb){
+    case Verb::Possess:case Verb::Direct:case Verb::Relinquish:return control(player,c);
     case Verb::WallLine:return fortify(player,c);
     case Verb::Project:
     case Verb::Plan:{
@@ -77,6 +80,7 @@ std::string Community::request(int player, const Command &c) {
       if(!c.ids.empty()||c.value>=int(Charter::Count))return "Unknown charter.";
       t.charter=Charter(c.value);
       return {};
+    case Verb::TradeOffice:return tradeOffice(player,c);
     case Verb::TradePolicy:
       if(!c.ids.empty()||c.value>1)return "Unknown trade policy.";
       m.automatic=c.value!=0;
@@ -85,6 +89,7 @@ std::string Community::request(int player, const Command &c) {
     case Verb::Offer:case Verb::Withdraw:case Verb::TakeOffer:
       return marketOrder(player,c);
     case Verb::Surrender:{
+      relinquish(player);
       withdraw(player);
       auto error=w.apply(player,c);
       if(error.empty()){removeDead(player,t);listings();}
@@ -183,6 +188,8 @@ std::string Community::request(int player, const Command &c) {
       if(r.visit.active())finishVisit(r,u,false);
     }
     if(assign){
+      if(m.office.resident==r.id&&(c.verb==Verb::Release||(c.verb==Verb::Assign&&Job(c.value)!=Job::Trade)))
+        m.office.resident=0;
       r.choice=c.verb==Verb::Assign?Job(c.value):Job::Auto;
       r.preference=c.verb==Verb::TimeOff?Job(c.value):Job::Auto;
       r.freeUntil=c.verb==Verb::TimeOff?w.tick+day/4:0;

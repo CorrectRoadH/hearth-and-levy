@@ -267,7 +267,7 @@ void Community::watch(int player, TownView &t) {
     const bool soldier = military(u.kind);
     if (soldier)
       payWatch(t, r, u);
-    if (r.manualUntil > w.tick || r.post.duty == Duty::Field)
+    if (u.controlled() || r.manualUntil > w.tick || r.post.duty == Duty::Field)
       continue;
     if (soldier && (u.inside || r.visit.active() || r.agreement.active()))
       continue;

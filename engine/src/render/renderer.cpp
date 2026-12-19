@@ -135,6 +135,11 @@ void Renderer::render(const Projection& camera, const Scene& scene,
   const Projection past = previous_.value_or(camera);
   const bool starts_over = !previous_ || past.heading != camera.heading;
   const bool was_wet = water_in_view_;
+  if (scene.perspective) {
+    land_.placeBodies(true);
+    perspective(commands, scene, viewOf(camera, past, scene, true));
+    return;
+  }
   land_.useCardsFor(camera.pixels_per_metre);
   land_.placeBodies();
   lookAround(camera);
@@ -211,6 +216,10 @@ View Renderer::viewOf(const Projection& camera, const Projection& past, const Sc
   view.exposure = float(scene.sky.exposure);
   view.lantern = {position[0], position[1], position[2], radius};
   view.lanternColour = {colour[0], colour[1], colour[2]};
+  for (const auto& [centre, size, light] : scene.lamps) {
+    view.lampPosition[view.lampCount] = {centre[0], centre[1], centre[2], size};
+    view.lampColour[view.lampCount++] = {light[0], light[1], light[2], 0};
+  }
   view.historyLimit = float(history);
   view.cacheRefreshes = float(scene.cache_refreshes);
   view.cacheCorner = {cornerOf(camera.target.x), cornerOf(camera.target.z)};
@@ -227,7 +236,7 @@ View Renderer::viewOf(const Projection& camera, const Projection& past, const Sc
   const double margin = fire_reach * camera.pixels_per_metre;
   for (const auto& [place, strength] : scene.fires) {
     const auto [x, y] = toScreen(camera, {place[0], place[1], place[2]});
-    if (x < -margin || y < -margin || x > width_ + margin || y > height_ + margin) continue;
+    if (!scene.perspective && (x < -margin || y < -margin || x > width_ + margin || y > height_ + margin)) continue;
     if (view.fireCount < MAX_FIRES) view.fires[view.fireCount++] = {place[0], place[1], place[2], strength};
   }
   return view;
@@ -365,6 +374,37 @@ void Renderer::trace(Commands& commands) {
   frames_.mark("filter");
 }
 
+// Pinhole frames do not rasterise a ground buffer, sample the overhead cache
+// or retain its history. The scene and posed meshes share every ray.
+void Renderer::perspective(Commands& commands, const Scene& scene, View view) {
+  const auto& lens = *scene.perspective;
+  const auto& t = targets_;
+  const float x = std::sin(lens.yaw), z = std::cos(lens.yaw);
+  const float rise = std::sin(lens.pitch), run = std::cos(lens.pitch);
+  view.right = {-z, 0, x};
+  view.up = {-rise * x, run, -rise * z};
+  view.toEye = {-run * x, -rise, -run * z};
+  view.focus = {float(lens.eye[0]), float(lens.eye[1]), float(lens.eye[2])};
+  view.pixelsPerMetre = .5f * t.picture.desc.height / std::tan(.5f * lens.vertical_fov);
+  view.shift = {};
+  view.jitter = {};
+  view_[frames_.turn()].map<View>()[0] = view;
+  previous_.reset();
+  time_.reset();
+  water_in_view_ = false;
+  land_.changes.clear();
+  frames_.mark("uploads");
+  if (!crowd_) crowd_ = std::make_unique<Crowd>(device_, frames_, shown_format, byte_format);
+  crowd_->prepare(rays(), this->view(), t.depth, t.carried[0], scene.crowd, scene.overlay,
+                  t.shown.desc.width, t.shown.desc.height, scene.perspective, &land_.ground_normal);
+  frames_.mark("perspective rays");
+  commands.beginDrawing({{t.shown.view}}, nullptr, t.shown.desc.width, t.shown.desc.height);
+  crowd_->composite(this->view(), t.depth);
+  frames_.mark("path resolve");
+  display(commands, scene);
+  frames_.mark("present");
+}
+
 void Renderer::present(Commands& commands, const Scene& scene) {
   const double softness = scene.softness;
   const Targets& t = targets_;
@@ -381,6 +421,11 @@ void Renderer::present(Commands& commands, const Scene& scene) {
   fill(commands, t.shown, present_, bounds);
   if (scene.crowd && (scene.crowd->count || scene.crowd->piece_count)) crowd_->composite(view(), t.depth);
   if (!drops_.isEmpty()) drops_.draw(commands, view(), t.depth);
+  display(commands, scene);
+}
+
+void Renderer::display(Commands& commands, const Scene& scene) {
+  const Targets& t = targets_;
   commands.endDrawing();
   commands.sync();
   fill(commands, t.picture, final_, Bounds{view(), t.shown, device_.samplers.clamp});

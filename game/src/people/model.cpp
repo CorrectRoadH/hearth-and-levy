@@ -10,7 +10,7 @@ Person Person::generate(uint32_t seed) {
     p.beard=length<.34f?Beard::None:length<.86f?Beard::Short:Beard::Full;
   }
   p.build=random(seed);
-  p.stature=p.body==Body::Male?1.f:.947f;
+  p.stature=statureFor(p.body);
   return p;
 }
 void Person::fit(Motion& pose)const{
@@ -39,9 +39,9 @@ void Models::draw(const Attachments& a,const Person& person,Coverage covered)con
   if(!covered.neck)a.mount(f.neck,Torso);
   for(int i:{0,1}){
     Joint upper=i?RightArm:LeftArm,fore=i?RightForearm:LeftForearm;
-    if(!covered.upperArms)a.mount(f.arm,upper);
-    if(!covered.forearms)a.mount(f.forearm,fore);
-    if(!covered.hands)a.mount(hand[i][a.relaxed[i]],fore);
+    if(!covered.upperArms&&!a.skinned[i])a.mount(f.arm,upper);
+    if(!covered.forearms&&!a.grasped[i])a.mount(f.forearm,fore);
+    if(!covered.hands&&!a.grasped[i])a.mount(hand[i][a.relaxed[i]],fore);
   }
 }
 } // namespace battle::people

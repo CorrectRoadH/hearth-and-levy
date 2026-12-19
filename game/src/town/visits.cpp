@@ -4,6 +4,8 @@
 namespace battle::rts {
 void Community::beginVisit(Resident &r, Object &u, Visit v) {
   auto &t = towns[u.owner];
+  if(v.action==Allocation::Sell||v.action==Allocation::Neighbour)
+    v.levy=t.market.office.tax(v.good,v.payment);
   v.house = t.families[r.family].house;
   v.due = w.tick + day;
   r.visit = v;
@@ -111,7 +113,7 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
         throw std::logic_error("Missing household for a private sale");
       if (success) {
         (g == Resource::Food ? it->pantry : it->firewood) += n;
-        f.coins += v.payment;
+        f.coins += v.payment-v.levy;
       } else {
         owned += n;
         it->coins += v.payment;
@@ -155,7 +157,7 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
     case Sell:
       if (success) {
         stock += n;
-        f.coins += v.payment;
+        f.coins += v.payment-v.levy;
       } else {
         owned += n;
         side.stock[3] += v.payment;
@@ -163,6 +165,11 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
       break;
     default:
       break;
+    }
+    if(success&&v.levy){
+      side.stock[3]+=v.levy;
+      t.market.office.collected+=v.levy;
+      t.log(w.tick,r,Entry::MarketTax,g,0,v.levy);
     }
     Entry reason = v.action == Restock     ? (v.payment ? Entry::Sold : Entry::Rations)
                    : v.action == Neighbour ? Entry::Barter

@@ -1,0 +1,367 @@
+#include "people/character.hpp"
+#include "people/skin.hpp"
+#include <span>
+#include "people/combat_pose.hpp"
+#include "rts/direct.hpp"
+#include "play/architecture.hpp"
+#include "play/daylight.hpp"
+#include "town/community.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <ranges>
+#include <fstream>
+
+using namespace battle;
+using namespace battle::people;
+
+namespace {
+int frames, frame;
+std::ofstream report;
+Grip current;
+void check(bool ok, const char *what) {
+  if (ok)
+    return;
+  std::fprintf(stderr, "First person test failed on grip %d at frame %d: %s\n", int(current), frame, what);
+  std::exit(1);
+}
+float length(V v) {
+  return std::sqrt(v.dot(v));
+}
+bool near(V a, V b, float tolerance = .00003f) {
+  return length(a - b) < tolerance;
+}
+Basis joint(const iso_crowd_instance &raw, Joint j) {
+  return readPose(raw.joints[unsigned(j)]);
+}
+struct Rig {
+  rts::Actors scene;
+  const Assets &assets;
+  Characters people;
+  WristSkin skin;
+  std::vector<iso_crowd_piece> pieces;
+  std::vector<V> fittedSkin, steel;
+  Rig(const char *path)
+      : scene(path, true, true), assets(rts::Architecture::assets(scene)), people(assets), skin(assets) {
+    const auto sleeve = assets.id("grip-forearm"), guard = assets.id("vambrace");
+    for (auto &vertex : assets.mesh.vertices)
+      if (vertex.joint == sleeve || vertex.joint == guard) {
+        auto &v = vertex.position;
+        (vertex.joint == sleeve ? fittedSkin : steel).push_back({v[0], v[1], v[2]});
+      }
+    check(!fittedSkin.empty() && !steel.empty(), "forearm geometry missing");
+  }
+  int count(const char *name) const {
+    return int(std::ranges::count(pieces, assets.id(name), &iso_crowd_piece::joint));
+  }
+  Basis first(const char *name) const {
+    auto it = std::ranges::find(pieces, assets.id(name), &iso_crowd_piece::joint);
+    check(it != pieces.end(), name);
+    return readPose(it->transform);
+  }
+  void cycle(Person person, Loadout kit, Strike cut = Strike::right) {
+    current = kit.grip();
+    Motion m;
+    person.fit(m);
+    m.strike = cut;
+    m.emptyLeft = kit.gear.shield == Shield::None && kit.gear.weapon != Weapon::Bow;
+    m.emptyRight = kit.gear.weapon == Weapon::None;
+    m.burden = kit.burden();
+    Basis body = shift({-29.5f, 1.2f, -31.3f}) * yaw(.89f);
+    ViewArms v;
+    v.skin = &skin;
+    V last[2]{}, lastElbow[2]{}, lastAxis[2]{};
+    for (frame = 0; frame < 60; frame++) {
+      ++frames;
+      m.phase = frame / 59.f;
+      float time = frame / 60.f;
+      m.gait = 2 * pi * time;
+      m.running = .45f;
+      v.eye = body * shift({0, 1.64f * m.scale(), 0}) * pitch(.81f * std::sin(2 * pi * time));
+      v.sway = {.006f * std::sin(4 * pi * time), .004f * std::cos(4 * pi * time)};
+      iso_crowd_instance raw{}, out{};
+      const auto palms = animateArms(m, raw, v, time, current, body);
+      pieces.clear();
+      skin.begin();
+      people.compose(person, kit, m, body, .5f, time, 1, {1, 1, 1}, out, pieces, &v);
+      for (auto j : {Joint::Hips, Joint::Head, Joint::Torso, Joint::LeftFoot, Joint::RightFoot})
+        check(length(joint(out, j).x) == 0, "body visible inside camera");
+      for (auto &piece : pieces) {
+        const auto p = readPose(piece.transform);
+        check(std::isfinite(p.p.dot(p.p)) && length(p.p - v.eye.p) < 4, "detached mesh");
+        check(std::abs(p.x.dot(p.y.cross(p.z))) > .000001f, "collapsed active attachment");
+      }
+      const bool paired = current == Grip::Chop || current == Grip::Mine;
+      const bool cart = current == Grip::Cart;
+      const int hands = int(palms.closed[0]) + int(palms.closed[1]);
+      const int drawing = current == Grip::Bow;
+      const auto glove = kit.clothes.gloves;
+      const auto *flex = skin.mesh();
+      const int bare = glove == Gloves::None ? hands - drawing : 0;
+      check((flex != nullptr) == (bare > 0), "incorrect flexible surface");
+      if (flex) {
+        check(flex->vertex_count % bare == 0 && flex->index_count % (3 * bare) == 0, "incomplete surface");
+        if (!frame)
+          for (uint32_t k = 0; k < flex->index_count; ++k)
+            check(flex->indices[k] / (flex->vertex_count / bare) == k / (flex->index_count / bare),
+                  "triangle crosses between hands");
+      }
+      for (int i = 0; i < 2; i++) {
+        const Basis item = joint(raw, i ? Joint::MainHand : Joint::OffHand);
+        const Basis palm = palms.hand[i];
+        const Basis upper = joint(raw, i ? Joint::RightArm : Joint::LeftArm);
+        const Basis lower = joint(raw, i ? Joint::RightForearm : Joint::LeftForearm);
+        check(near(upper.at({0, -.34f, 0}), lower.p), "elbow gap");
+        if (current == Grip::Bow && i) {
+          check(length(lower.p - v.eye.p) > .28f * m.scale(), "elbow crossed the camera");
+          if (frame)
+            check(length(lower.p - lastElbow[i]) < .125f, "elbow flipped");
+          lastElbow[i] = lower.p;
+        }
+        check(near(palm.p, item.p), "grip centre drift");
+        if (palms.closed[i]) {
+          check(near(lower.at({0, -forearmLength, 0}), palm.at(gripWrist(i))), "wrist gap");
+          const auto forward = (palm.p - lower.at({0, -forearmLength, 0})).unit();
+          const auto arm = lower.y.unit() * -1.f;
+          const auto axis = palm.z.unit();
+          const float rollCos = frame ? axis.dot(lastAxis[i]) : 1.f;
+          check(std::abs(length(lower.y) / m.scale() - 1) < .0001f &&
+                    std::abs(length(upper.y) / m.scale() - 1) < .0001f,
+                "arm stretched");
+          check(arm.dot(forward) > .56f && arm.dot(axis) > .36f, "wrist folded across the palm");
+          check(rollCos > .79f, "palm flipped on the handle");
+          // Measure the real baked sleeve vertices in the grip frame.
+          // The handle is 36 mm across. Include the sword's wider pommel.
+          bool armoured = kit.clothes.gloves == Gloves::Gauntlets;
+          Basis sleeve = lower;
+          if (!armoured && i)
+            sleeve.x = sleeve.x * -1.f;
+          const auto shaft = palm.y.unit();
+          float gap = .3f;
+          float farthest = -1.f;
+          auto sleevePoint = [&](V point) {
+            const auto offset = (point - palm.p) * (1 / m.scale());
+            farthest = std::max(farthest, offset.dot(axis));
+            float along = std::clamp(offset.dot(shaft), -.206f, .126f);
+            gap = std::min(gap, length(offset - shaft * along) - .018f);
+            if (current == Grip::Sword && i) {
+              auto pommel = std::clamp(along, -.151f, -.126f);
+              gap = std::min(gap, length(offset - shaft * pommel) - .036f);
+            }
+          };
+          if (flex && !(drawing && i)) {
+            const auto one = flex->vertex_count / bare;
+            const auto *start = flex->vertices + (i && palms.closed[0] ? one : 0);
+            for (const auto &vertex : std::span(start, one)) {
+              check(vertex.source < assets.mesh.vertices.size(), "invalid grip source");
+              const auto &rawPos = assets.mesh.vertices[vertex.source].position;
+              const V rest{rawPos[0], rawPos[1], rawPos[2]};
+              const float height = (gripWrist(0) - rest).dot({0, .31930879f, .94765073f});
+              const V world{vertex.position[0], vertex.position[1], vertex.position[2]};
+              const V normal{vertex.normal[0], vertex.normal[1], vertex.normal[2]};
+              check(std::abs(length(normal) - 1.f) < .0001f && std::isfinite(world.dot(world)),
+                    "invalid skin position or normal");
+              if (height >= .03f && height < forearmLength)
+                sleevePoint(world);
+              if (height <= -.03f)
+                check(near(world, palm.at({i ? -rest.x : rest.x, rest.y, rest.z})), "fingers left grip");
+              if (height >= .044f && height <= .162f)
+                check(std::abs((palm.at(gripWrist(i)) - world).dot(arm) - height * m.scale()) < .00003f,
+                      "skin left forearm");
+              if (height > .366f)
+                check(std::abs((world - lower.p).dot(upper.y.unit()) -
+                               (height - forearmLength) * m.scale()) < .00004f,
+                      "skin left upper arm");
+            }
+          } else {
+            for (V vertex : armoured ? steel : fittedSkin)
+              sleevePoint(sleeve.at(vertex));
+          }
+          check(farthest < -.029f, "sleeve reached the knuckles");
+          check(gap > .005f, "handle clips the forearm");
+          if (report.is_open())
+            report << int(person.body) << ',' << int(current) << ',' << int(cut) << ',' << frame << ',' << i
+                   << ',' << arm.dot(forward) << ',' << arm.dot(axis) << ',' << rollCos << ',' << gap << ','
+                   << length(lower.y) / m.scale() << '\n';
+          lastAxis[i] = axis;
+          if (current != Grip::Bow || i == 0)
+            check(palm.y.unit().dot(item.y.unit()) > .999f, "grip tilted off handle");
+        }
+        if (cart)
+          check(near(palm.p, body.at(V{i ? -.315f : .315f, .88f, .351f} * m.scale())),
+                "cart moved with gaze");
+        if (frame)
+          check(length(palm.p - last[i]) < .195f, "grip jumped");
+        last[i] = palm.p;
+      }
+      if (paired) {
+        const V span = palms.hand[1].p - palms.hand[0].p;
+        check(length(span.cross(palms.hand[1].y.unit())) < .00003f, "support hand left shaft");
+        check(length(span) > .125f * m.scale() && length(span) < .145f * m.scale(), "two-hand spacing");
+      }
+      check(count("draw-fingers") == drawing, "wrong drawing hand");
+      check(count("grasp") == 0, "rigid bare hand");
+      check(count("plated") == int(glove == Gloves::Gauntlets) * (hands - drawing) &&
+                count("gloved") == int(glove == Gloves::Leather) * (hands - drawing),
+            "missing glove");
+      check(count("vambrace") == int(glove == Gloves::Gauntlets) * hands, "missing forearm plate");
+      check(count("grip-forearm") ==
+                int(glove == Gloves::Leather) * hands + (glove == Gloves::None ? drawing : 0),
+            "missing forearm");
+      if (drawing) {
+        check(count("string") == 2 && count("bow") == 1 && count("quiver") == 0, "bow assembly");
+        if (m.phase < contact) {
+          const auto nock = first("string").p;
+          check(near(nock, palms.hand[1].p), "drawing fingers left string");
+          const auto arrow = first("arrow");
+          check(near(arrow.at({0, -.731f, 0}), nock), "arrow left nock");
+        }
+      }
+      if (cart) {
+        check(count("wheel") == 2 && count("handcart") == 1, "cart assembly");
+        if (kit.gear.cargo == Cargo::Stone)
+          check(count("stone-basket") == 4 && count("strongbox") == 0, "load");
+        if (kit.gear.cargo == Cargo::None)
+          check(count("strongbox") == 2 && count("stone-basket") == 0, "manifest disclosure");
+      }
+    }
+  }
+};
+
+void release() {
+  // The same frame sampled immediately either side of an early release
+  // must agree for the wearer and for another player looking at them.
+  for (int held = 1; held <= rts::drive::heavyTicks; held++) {
+    const float phase = .32f * ease(float(held) / rts::drive::heavyTicks);
+    for (bool axe : {false, true}) {
+      auto heldPose = swingPose(Strike::overhead, axe, phase, 0, 0, 0, .5f, 0, false);
+      for (auto side : {Strike::left, Strike::right}) {
+        auto cut = swingPose(side, axe, phase, 0, 0, 0, .5f, 0, false, 1.f);
+        check(near(heldPose.hand, cut.hand) && std::abs(cut.tilt - heldPose.tilt) < .0001f, "attack reset");
+      }
+    }
+  }
+  for (int held = rts::drive::minDraw; held <= rts::drive::drawTicks; held++) {
+    const float phase = (contact - .028f) * held / rts::drive::drawTicks;
+    auto before = drawPose(phase, 0, 0), after = drawPose(contact, 0, 0, phase);
+    check(near(before.nock, after.nock) && near(before.bow, after.bow), "partial draw stretched");
+    Motion m;
+    iso_crowd_instance pose{};
+    m.phase = phase;
+    auto a = animateArms(m, pose, {}, 0, Grip::Bow, {});
+    m.phase = contact;
+    m.drawLimit = phase;
+    auto b = animateArms(m, pose, {}, 0, Grip::Bow, {});
+    for (int i = 0; i < 2; i++)
+      check(near(a.hand[i].p, b.hand[i].p), "first person draw reset");
+  }
+}
+void lightTown(Rig &rig) {
+  using namespace battle::rts;
+  const auto &art = rig.assets;
+  const auto &glass = art.lamps[art.id("house-joinery")];
+  check(glass.size() == 1 && art.lamps[art.id("keep-wall")].size() == 2, "missing baked lanterns");
+  Settings settings;
+  settings.fog = true;
+  settings.slots[1].faction = Faction::Medieval;
+  World w(settings, [](World &town) { town.spawn(Kind::House, 1, {2, 3}); });
+  auto &home = w.objects[w.structures.front()];
+  home.angle = .77f;
+  Screen screen;
+  Daylight daylight;
+  iso_frame picture = ISO_INIT(iso_frame);
+  iso_crowd crowd{};
+  picture.crowd = &crowd;
+  constexpr int midnight = Community::day * 3 / 4;
+  auto update = [&](int tick) {
+    rig.scene.begin();
+    Architecture::draw(rig.scene, w, 0, screen);
+    crowd = rig.scene.finish();
+    daylight.apply(picture, art, tick);
+  };
+  update(midnight);
+  check(picture.lamp_count == 0 && !picture.lamps, "unseen structures emit light");
+  w.sight[0].reveal(home.p, 5);
+  update(midnight);
+  check(picture.sun_elevation < -.2f && picture.lamp_count == 1 && picture.lamps,
+        "failed to light up at midnight");
+  const auto &lamp = picture.lamps[0];
+  auto p = yaw(home.angle).at(glass.front());
+  check(std::abs(lamp.position[0] - home.p.x - p.x) < 1.e-5f &&
+            std::abs(lamp.position[2] - home.p.z - p.z) < 1.e-5f && lamp.colour[0] > lamp.colour[1] &&
+            lamp.colour[1] > lamp.colour[2],
+        "misaligned fixture");
+  screen.subject = 1;
+  picture.perspective = &screen.lens;
+  update(midnight);
+  check(picture.lamp_count == 1, "light disappeared on takeover");
+  update(Community::day / 4);
+  check(!picture.lamp_count && !picture.lamps && picture.sun_elevation > .8f, "lamp still lit at noon");
+  home.built = 0;
+  update(midnight);
+  check(!picture.lamp_count, "bare foundation has a fixture");
+  home.built = spec(Kind::House).seconds * tickRate * 100;
+  picture.perspective = nullptr;
+  screen.subject = 0;
+  for (auto &cell : w.sight[0].tiles)
+    cell = 1;
+  update(midnight);
+  check(!picture.lamp_count, "last-known building leaks light through fog");
+}
+} // namespace
+int main(int argc, char **argv) {
+  check(argc == 2 || argc == 3, "assets directory and optional grip report");
+  if (argc == 3) {
+    report.open(argv[2]);
+    check(report.is_open(), "unable to create grip report");
+    report << "body,grip,cut,frame,side,alignment,advance,continuity,clearance,extension\n";
+  }
+  Rig r(argv[1]);
+  lightTown(r);
+  for (auto person : {Person{}, Person{Body::Female, Hair::Tied, Beard::None, .14f, .947f}}) {
+    Loadout kit;
+    kit.clothes.gloves = Gloves::Leather;
+    for (auto [action, weapon] : {std::pair{Action::Fell, Weapon::Axe},
+                                  {Action::Mine, Weapon::Pick},
+                                  {Action::Build, Weapon::Hammer},
+                                  {Action::Reap, Weapon::Sickle},
+                                  {Action::Shear, Weapon::Shears},
+                                  {Action::Harvest, Weapon::None},
+                                  {Action::Sow, Weapon::None}}) {
+      kit.action = action;
+      kit.gear = {weapon};
+      if (action == Action::Sow)
+        kit.gear.cargo = Cargo::Seeds;
+      r.cycle(person, kit);
+    }
+    kit.clothes.gloves = Gloves::None;
+    for (auto cargo : {Cargo::None, Cargo::Stone, Cargo::Logs, Cargo::Fruit, Cargo::Grain}) {
+      kit.gear = {Weapon::None, Shield::None, cargo};
+      kit.action = Action::Push;
+      r.cycle(person, kit);
+      if (cargo != Cargo::None) {
+        kit.action = Action::Haul;
+        r.cycle(person, kit);
+      }
+    }
+    kit.action = Action::Fight;
+    kit.gear = {Weapon::Axe};
+    for (auto cut : {Strike::right, Strike::left, Strike::overhead})
+      r.cycle(person, kit, cut);
+  }
+  Loadout kit;
+  kit.clothes = Clothing::harness(27);
+  kit.clothes.gloves = Gloves::Gauntlets;
+  kit.action = Action::Fight;
+  for (auto weapon : {Weapon::Bow, Weapon::Spear, Weapon::Sword, Weapon::Axe}) {
+    kit.gear = {weapon, weapon == Weapon::Bow ? Shield::None : Shield::Heater};
+    if (weapon == Weapon::Bow || weapon == Weapon::Spear)
+      r.cycle({}, kit, Strike::thrust);
+    else
+      for (auto cut : {Strike::right, Strike::left, Strike::overhead})
+        r.cycle({}, kit, cut);
+  }
+  release();
+  std::printf(
+      "%d close camera poses, %zu library vertices, %zu triangles. Grips, releases and cargo passed.\n",
+      frames, r.assets.mesh.vertices.size(), r.assets.mesh.indices.size() / 3);
+}

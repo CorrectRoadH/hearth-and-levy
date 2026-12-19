@@ -61,7 +61,8 @@ void Council::market(){
   stepper({249,435,142,30},std::to_string(m.goal[Resource::Gold]),[target]{target(Resource::Gold,-5);},
           [target]{target(Resource::Gold,5);});
   divider(479);
-  g.label(42,505,market?"TRADE ROUTES":"MARKET REQUIRED");
+  button({42,489,208,32},m.office.resident?format("Trader   /   {}",residentName(m.office.resident)):"Appoint trader",
+    [this]{setPage(Page::Trader);},false,"Set home and foreign trade policies   T");
   button({260,489,131,32},m.automatic?"Auto trading":"Manual trade",
     [this]{command({Verb::TradePolicy,!town().market.automatic});},m.automatic,"Allow automatic surplus exports");
   g.text(42,542,"Load",muted);

@@ -38,6 +38,7 @@ Community::Community(World &world) : w(world) {
 }
 void Community::disconnect(int player){
   if(player<0||player>=players)return;
+  relinquish(player);
   for(auto& r:towns[player].adults){
     r.manualUntil=0;
     r.choice=r.preference=Job::Auto;
@@ -58,6 +59,7 @@ void Community::removeDead(int,TownView& t){
     cancel(worker,w.objects[worker.id],!w.valid(worker.id));
   for(auto& r:t.adults)if(!w.valid(r.id)){
     auto& u=w.objects[r.id];
+    if(t.market.office.resident==r.id)t.market.office.resident=0;
     if(r.visit.active())finishVisit(r,u,false);
     cancel(r,u,true);
     auto& estate=t.families[r.family].inheritance;
@@ -235,12 +237,19 @@ void Community::needs(int player, TownView &t) {
 }
 void Community::step() {
   if(w.finished())return;
+  for(int player=0;player<players;++player){
+    const auto& c=towns[player].control;
+    if(c.resident&&(!w.valid(c.resident)||w.tick-controllers[player].received>=drive::releaseAfter))
+      relinquish(player);
+  }
   w.advance(this);
   flock();
   growCrops();
   listings();
   for(int player=0;player<players;player++){
     auto& t=towns[player];
+    if(t.control.resident&&(!w.valid(t.control.resident)||w.finished()||w.sides[player].defeated>=0))
+      relinquish(player);
     removeDead(player,t);
     for(auto& f:t.families)if(f.house&&!w.valid(f.house))salvage(t,f);
     std::erase_if(t.homes,[&](const HouseChest& home){return !w.valid(home.house);});
@@ -248,6 +257,7 @@ void Community::step() {
     watch(player,t);
     for(auto& r:t.adults){
       auto& u=w.objects[r.id];
+      if(u.controlled())continue;
       if(u.inside&&!w.valid(u.inside))leave(u);
       if(r.agreement.active()&&u.inside&&r.post.duty!=Duty::Shelter){
         if(r.deliverySince>=0)deliver(r,u);

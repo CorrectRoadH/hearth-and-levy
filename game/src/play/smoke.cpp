@@ -17,6 +17,82 @@ void Council::smoke(HWND window,int frame){
     SendMessageW(window,WM_RBUTTONUP,0,at);
   };
   auto require=[](bool ok,const char* error){if(!ok)throw std::runtime_error(error);};
+  if(playing()&&((frame==0&&viewControl.active())||smokeBefore==-4)){
+    // One displayed frame per 1/60 s, through the same host tick and the
+    // same UI hit testing as a player. No changes to the simulated people.
+    if(!frame){
+      smokeBefore=-4;
+      smokeActor=screen.subject;
+      if(session.paused)key(VK_SPACE);
+      smokeHouse=int(screen.lens.yaw*10000);
+    }
+    const auto& u=world().objects[smokeActor];
+    const auto& state=town().control;
+    const bool canFight=u.kind!=Kind::Trader&&!u.load;
+    const bool bow=u.kind==Kind::Bowman;
+    auto send=[&](UINT event,WPARAM code=0){SendMessageW(window,event,code,0);};
+    switch(frame){
+      case 0:send(WM_KEYDOWN,'W');send(WM_KEYDOWN,VK_SHIFT);break;
+      case 1:input({WM_INPUT,0,{37,4}});break;
+      case 15:
+        require(int(screen.lens.yaw*10000)!=smokeHouse,"First-person aim");
+        require(!canFight||state.stamina<drive::full,"Sprint stamina");
+        send(WM_KEYUP,'W');send(WM_KEYUP,VK_SHIFT);break;
+      case 21:send(WM_RBUTTONDOWN);break;
+      case 41:
+        require(!canFight||bow||u.stance==Stance::Guard,"Block");
+        send(WM_RBUTTONUP);break;
+      case 48:send(WM_LBUTTONDOWN);break;
+      case 104:
+        require(!canFight||u.stance==Stance::WindUp,"Charge or bow draw");
+        send(WM_LBUTTONUP);break;
+      case 110:
+        require(!canFight||u.stance==(bow?Stance::Loose:Stance::Power),"Release");
+        break;
+      // Step off the line of flight to see the lodged shaft side-on.
+      case 121:if(bow)send(WM_KEYDOWN,'A');break;
+      case 134:if(bow)send(WM_KEYUP,'A');break;
+      case 168:key('V');break;
+      case 174:
+        require(!viewControl.active()&&!state.resident,"Return to strategy camera");
+        key('2');break;
+      case 176:
+        require(page==Page::Residents&&person()&&person()->id==smokeActor,"Lost resident selection");
+        if(hud)click(198,467);else key('V');
+        break;
+      case 182:
+        require(screen.subject==smokeActor,"Resident button");
+        key(VK_SPACE);break;
+      case 184:
+        require(session.paused,"Pause in first person");
+        key(VK_ESCAPE);break;
+      case 188:
+        require(!viewControl.active(),"Exit during pause");
+        key(VK_SPACE);break;
+      case 193:
+        require(!session.paused&&!state.resident,"Resume after pause");
+        key('V');break;
+      case 199:
+        require(screen.subject==smokeActor,"First-person shortcut");
+        send(WM_KILLFOCUS);break;
+      case 205:
+        require(!state.resident&&!viewControl.active(),"Lost focus still controlling");
+        key('V');break;
+      case 218:
+        require(screen.subject==smokeActor&&state.resident==smokeActor,"Restore first-person control");
+        smokeComplete=true;break;
+    }
+    return;
+  }
+  if(playing()&&page==Page::Trader&&(frame==0||smokeBefore<0)){
+    auto& m=town().market;
+    if(frame==0){smokeBefore=-1;smokeActor=person()->id;click(121,235);return;}
+    if(frame==1){require(m.office.resident==smokeActor,"Trader appointment");click(200,349);return;}
+    if(frame==2){require(m.office.domestic==TradePolicy::Tax,"Home levy");click(335,470);return;}
+    if(frame==3){require(m.office.foreign==TradePolicy::Defence,"Military imports");click(105,724);return;}
+    if(frame==4){require(!m.automatic,"Manual shipments");click(105,724);return;}
+    require(m.automatic,"Automatic shipments");smokeComplete=true;return;
+  }
   if(playing()&&page==Page::Projects&&(frame==0||smokeBefore<0)){
     auto event=[&](UINT type,Point p){
       SendMessageW(window,type,type==WM_LBUTTONUP?0:MK_LBUTTON,MAKELPARAM(int(p.x*g.scale),int(p.z*g.scale)));

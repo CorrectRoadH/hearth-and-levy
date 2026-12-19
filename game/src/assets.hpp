@@ -1,5 +1,7 @@
 #pragma once
 #include "people/armour.hpp"
+#include "people/body.hpp"
+#include <array>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -10,6 +12,8 @@ namespace battle {
 struct Assets {
   Assets(const std::filesystem::path& directory, std::initializer_list<const char*> packs);
   Mesh mesh;
+  // Fixture centres in the same local frame as each baked mesh.
+  std::array<std::vector<V>,ISO_MESH_PARTS> lamps;
   bool has(std::string_view key)const{return parts.contains(key);}
   uint32_t id(std::string_view key)const;
   std::string_view name(uint32_t id)const;

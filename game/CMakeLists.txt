@@ -8,10 +8,11 @@ target_link_libraries(tactics PUBLIC motion)
 
 add_library(strategy STATIC
   src/town/community.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
-  src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
+  src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/trader.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
+  src/rts/direct.cpp src/town/control.cpp src/town/duel.cpp
   src/town/orders.cpp src/town/schedule.cpp src/town/watch.cpp src/town/walls.cpp
   src/rts/rules.cpp src/rts/navigation.cpp src/rts/world.cpp src/rts/orders.cpp
-  src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/ballistics.cpp src/rts/director.cpp src/rts/digest.cpp)
+  src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/ballistics.cpp src/rts/archery.cpp src/rts/director.cpp src/rts/digest.cpp)
 target_link_libraries(strategy PUBLIC tactics)
 
 add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp)
@@ -19,16 +20,16 @@ target_link_libraries(multiplayer PUBLIC strategy ws2_32 iphlpapi)
 
 
 add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp src/rts/gardens.cpp
-  src/rts/actors.cpp src/rts/loadouts.cpp src/play/architecture.cpp)
+  src/rts/actors.cpp src/rts/loadouts.cpp src/play/architecture.cpp src/play/daylight.cpp)
 target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
 add_executable(battle src/main.cpp
-  src/play/town_app.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
-  src/play/households.cpp src/play/watch.cpp src/play/families.cpp src/play/commerce.cpp src/play/inventory.cpp
+  src/play/town_app.cpp src/play/first_person.cpp src/play/eye_hud.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
+  src/play/households.cpp src/play/watch.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
   src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
 add_custom_target(battle_assets
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/settlement.pack"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/settlement.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/grips.pack"
     "${CMAKE_CURRENT_SOURCE_DIR}/art/inventory.rgba" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
   VERBATIM)
 add_dependencies(battle battle_assets)
@@ -47,6 +48,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_people PRIVATE battle_art)
   add_dependencies(test_people battle_assets)
   add_test(NAME people COMMAND test_people "$<TARGET_FILE_DIR:test_people>/art")
+
+  add_executable(test_first_person tests/test_first_person.cpp)
+  target_link_libraries(test_first_person PRIVATE battle_art)
+  add_dependencies(test_first_person battle_assets)
+  add_test(NAME first_person COMMAND test_first_person "$<TARGET_FILE_DIR:test_first_person>/art")
 
   add_executable(test_catalogue tests/test_catalogue.cpp src/inspection/lineup.cpp)
   target_link_libraries(test_catalogue PRIVATE battle_art)
@@ -84,6 +90,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_market PRIVATE multiplayer)
   add_test(NAME market COMMAND test_market)
 
+  add_executable(test_control tests/test_control.cpp)
+  target_link_libraries(test_control PRIVATE multiplayer)
+  add_test(NAME control COMMAND test_control)
+  add_executable(test_trader tests/test_trader.cpp)
+  target_link_libraries(test_trader PRIVATE multiplayer)
+  add_test(NAME trader COMMAND test_trader)
+
   add_executable(test_walls tests/test_walls.cpp)
   target_link_libraries(test_walls PRIVATE multiplayer)
   add_test(NAME walls COMMAND test_walls)
@@ -95,7 +108,8 @@ if(BUILD_TESTING)
   add_executable(test_raid tests/test_raid.cpp)
   target_link_libraries(test_raid PRIVATE multiplayer)
   add_test(NAME raid COMMAND test_raid)
-  set_tests_properties(raid PROPERTIES TIMEOUT 90)
+  add_test(NAME direct_raid COMMAND test_raid --direct)
+  set_tests_properties(raid direct_raid PROPERTIES TIMEOUT 90)
 
   add_executable(test_town_network tests/test_town_network.cpp)
   target_link_libraries(test_town_network PRIVATE multiplayer)

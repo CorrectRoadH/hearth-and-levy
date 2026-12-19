@@ -45,7 +45,9 @@ void Community::gather(Resident& r,Object& u){
     if(!mine||distance(w.objects[mine].p,node.p)>9){cancel(r,u);return;}
   }
   const float reach=node.kind==Tree?.394f:node.kind==Berries?.65f:1.18f;
-  if(node.kind==Farm){
+  if(u.controlled()){
+    // Direct work has already passed the host's reach and facing test.
+  }else if(node.kind==Farm){
     int full=cropInfo(a.good).yield;
     int row=std::min(5,6*(full-node.amount)/full);
     float along=(6.f*(full-node.amount)/full-row);

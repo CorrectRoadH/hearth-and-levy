@@ -96,7 +96,93 @@ struct Commander {
     check(s.verified == unsigned(s.world->tick + 1), "guest skipped a snapshot");
   }
 };
+// The attacking client knows its private ledger and only the public
+// objects in sight. Give a trained archer ordinary mouse/button orders.
+// The guest never chooses a victim or sends a damage value.
+struct GuestArcher {
+  int id = 0, building = 0, requested = 0, first = -1, releases = 0, last = -1;
+  int lastRelease = -1;
+  bool sawFlight = false, spent = false, landed = false, returned = false;
+  void update(Session &s, const std::vector<int> &force) {
+    if (!s.world || !s.ledger() || force.empty() || returned || s.world->tick == last)
+      return;
+    const auto &w = *s.world;
+    const auto &control = s.ledger()->control;
+    last = w.tick;
+    if (!id) {
+      for (int i : force) {
+        if (!w.valid(i) || w.objects[i].kind != Bowman)
+          continue;
+        const auto &archer = w.objects[i];
+        for (int k : w.structures) {
+          const auto &b = w.objects[k];
+          if (!w.valid(k) || b.owner != 0 || b.kind == Farm || b.kind == Pasture || !b.complete() ||
+              distance(archer.p, b.p) - b.radius() > w.range(archer) + .12f)
+            continue;
+          id = i;
+          building = k;
+          requested = last;
+          s.command({Verb::Possess, 0, id});
+          return;
+        }
+      }
+      return;
+    }
+    if (!control.resident) {
+      if (landed) {
+        check(w.valid(id) && !w.objects[id].controlled(), "release did not restore the archer");
+        returned = true;
+        s.command({Verb::AttackMove, 0, 0, w.objects[building].p, {id}});
+        return;
+      }
+      check(last - requested < 60, "takeover lost or denied");
+      return;
+    }
+    check(control.resident == id, "takeover selected another resident");
+    if (first < 0)
+      first = last;
+    const auto &u = w.objects[id];
+    for (auto &a : w.missiles)
+      if (a.from == id && a.draw > .99f) {
+        check(!a.target && !a.damage, "host leaked a target or damage");
+        sawFlight = true;
+      }
+    spent |= control.stamina < drive::full;
+    if (control.result == Result::Hit || control.result == Result::Kill) {
+      if (!landed) {
+        std::printf("Guest archer %d scored at tick %d after %d releases, stamina %d.\n", id, last,
+                    releases, control.stamina);
+        landed = true;
+        s.command({Verb::Relinquish, 0, id});
+      }
+      return;
+    }
+    check(last - first < 220, "free-aim arrows failed to connect");
+    check(w.valid(building), "target destroyed before the test shot");
+    auto to = w.objects[building].p - u.p;
+    battle::Point aim{std::atan2(to.x, to.z), .046f};
+    // Break contact with a friendly troop if the first shot hits cover.
+    int keys = 0;
+    if (last - first < 5)
+      keys = drive::Forward | drive::Sprint;
+    else if (u.stance == Stance::WindUp) {
+      if (last - u.stanceSince < drive::drawTicks)
+        keys = drive::Attack;
+      else if (lastRelease != u.stanceSince) {
+        lastRelease = u.stanceSince;
+        ++releases;
+      }
+    } else if (u.stance == Stance::Ready)
+      keys = drive::Attack;
+    else if (releases)
+      keys = drive::Right;
+    s.command({Verb::Direct, keys, id, aim});
+  }
+  void finish() const { check(sawFlight && landed && spent && returned, "incomplete direct raid"); }
+};
 struct Observer {
+  int directArcher = 0, controlledTicks = 0, directFlights = 0;
+  bool handedBack = false;
   int archers = 0, guards = 0, arrows = 0, townShots = 0, raid = -1, firstGuard = -1, alarm = 0,
       imports = 0, pay = 0, forged = 0, rations = 0;
   std::set<int> fled, safe, patrolled, responded, defended;
@@ -108,15 +194,28 @@ struct Observer {
       return;
     prior = w.tick;
     auto &city = w.sides[0];
+    check(!t.control.resident, "guest took host control");
+    if (directArcher && w.valid(directArcher) && !w.objects[directArcher].controlled())
+      handedBack = true;
     for (auto id : w.actors) {
       auto &u = w.objects[id];
       if (u.owner != 1 || !u.alive())
         continue;
+      if (u.controlled()) {
+        check(u.kind == Bowman && (!directArcher || directArcher == id),
+              "wrong resident under guest control");
+        directArcher = id;
+        ++controlledTicks;
+      }
       if (military(u.kind) && w.visible(0, u) && firstSight < 0)
         firstSight = w.tick;
     }
     for (auto &arrow : w.missiles)
       if (arrow.start == w.tick) {
+        if (arrow.owner == 1 && arrow.draw > .99f) {
+          check(arrow.from == directArcher && !arrow.target, "direct shot used an automatic target");
+          ++directFlights;
+        }
         if (arrow.owner == 1 && !arrow.tower)
           ++arrows;
         if (arrow.owner == 0 && arrow.tower)
@@ -204,9 +303,14 @@ void join(Session &guest, int port) {
 }
 } // namespace
 int main(int argc, char **argv) {
+  const bool direct = argc > 1 && std::string_view(argv[1]) == "--direct";
+  if (direct) {
+    --argc;
+    ++argv;
+  }
   check(argc == 1 ||
             (argc == 3 && (std::string_view(argv[1]) == "host" || std::string_view(argv[1]) == "guest")),
-        "usage: test_raid [host 0 | guest PORT]");
+        "usage: test_raid [--direct] [host 0 | guest PORT]");
   bool both = argc == 1;
   bool server = both || std::string_view(argv[1]) == "host";
   bool client = both || !server;
@@ -217,6 +321,7 @@ int main(int argc, char **argv) {
     join(g, both ? h.port() : std::atoi(argv[2]));
   Commander commander;
   Observer observer;
+  GuestArcher pilot;
   auto end = std::chrono::steady_clock::now() + 75s;
   auto done = [](Session &s) { return s.world && (s.world->finished() || s.world->tick >= duration); };
   while (std::chrono::steady_clock::now() < end) {
@@ -234,18 +339,31 @@ int main(int argc, char **argv) {
       g.update(0);
       check(g.online(), g.status.c_str());
       commander.update(g);
+      if (direct)
+        pilot.update(g, commander.force);
     }
     if ((!server || done(h)) && (!client || done(g))) {
       if (server)
         observer.finish(h);
       if (client)
         commander.finish(g);
+      if (direct && server) {
+        std::printf("Host direct control %d ticks, aimed flights %d, returned %d.\n",
+                    observer.controlledTicks, observer.directFlights, int(observer.handedBack));
+        check(observer.directFlights && observer.handedBack && observer.controlledTicks >= drive::drawTicks,
+              "missing host control, shot or return");
+      }
+      if (direct && client)
+        pilot.finish();
       if (!both && server)
         std::this_thread::sleep_for(150ms);
       return 0;
     }
     if ((server && !h.world) || (client && !g.world))
       std::this_thread::sleep_for(1ms);
+    else if (!both && server && direct && observer.firstSight >= 0 && !observer.handedBack &&
+             h.world->tick - observer.firstSight < 460)
+      std::this_thread::sleep_for(3ms);
     else if (!both && server && h.world->tick % 24 == 0)
       std::this_thread::sleep_for(1ms);
     else if (!both)

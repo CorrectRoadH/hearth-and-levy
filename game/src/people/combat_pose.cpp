@@ -2,16 +2,22 @@
 namespace battle::people {
 namespace {
 using Key = WeaponPose;
-Key operator+(Key a, Key b) { return {a.hand + b.hand, a.tilt + b.tilt, a.sweep + b.sweep, a.edge + b.edge}; }
-Key operator*(Key a, float s) { return {a.hand * s, a.tilt * s, a.sweep * s, a.edge * s}; }
-Key blend(Key a, Key b, float t) { return a * (1 - t) + b * t; }
+Key operator+(Key a, Key b) {
+  return {a.hand + b.hand, a.tilt + b.tilt, a.sweep + b.sweep, a.edge + b.edge};
+}
+Key operator*(Key a, float s) {
+  return {a.hand * s, a.tilt * s, a.sweep * s, a.edge * s};
+}
+Key blend(Key a, Key b, float t) {
+  return a * (1 - t) + b * t;
+}
 Key hermite(Key a, Key b, Key va, Key vb, float t) {
   // Continuous angular and linear velocity through the contact key.
   return blend(a, b, ease(t)) + va * (t * (1 - t) * (1 - t)) + vb * (t * t * (t - 1));
 }
 } // namespace
-WeaponPose swingPose(Strike strike, bool axe, float phase, float stride, float run, float breath, float style,
-                     float bounce, bool checked) {
+static WeaponPose strikePath(Strike strike, bool axe, float phase, float stride, float run, float breath,
+                             float style, float bounce, bool checked) {
   const Key ready = {{-.348f, .959f + .076f * style + bounce, .28f + .17f * stride + .008f * breath},
                      (axe ? .676f : .94f) + .12f * style + .095f * stride + .012f * breath,
                      .113f - .23f * run,
@@ -20,7 +26,16 @@ WeaponPose swingPose(Strike strike, bool axe, float phase, float stride, float r
     return ready;
   Key load, hit, follow, stop;
   float wind = .31f, end = .765f;
-  if (axe) {
+  if (axe && strike == Strike::overhead) {
+    // Brace the shorter haft above the brow, drive the beard straight
+    // through the contact point, then pull it free before the recovery.
+    wind = .327f;
+    end = .752f;
+    load = {{-.291f, 1.782f, .226f}, -.683f, .052f, -1.57f};
+    hit = {{-.131f, 1.332f, .686f}, 1.564f, .114f, -1.57f};
+    follow = {{-.104f, .86f, .462f}, 2.418f, .149f, -1.54f};
+    stop = {{-.269f, 1.42f, .41f}, .836f, -.056f, -1.32f};
+  } else if (axe) {
     // The haft is shorter than a sword. Lead with the beard, then pull
     // the head down and clear instead of carrying a point through a thrust.
     bool back = strike == Strike::left;
@@ -71,11 +86,20 @@ WeaponPose swingPose(Strike strike, bool axe, float phase, float stride, float r
   return blend(follow, ready, ease((phase - end) / (1 - end)));
 }
 
-DrawPose drawPose(float phase, float bounce, float stride) {
+WeaponPose swingPose(Strike strike, bool axe, float phase, float stride, float run, float breath,
+                     float style, float bounce, bool checked, float highGuard) {
+  const auto cut = strikePath(strike, axe, phase, stride, run, breath, style, bounce, checked);
+  if (highGuard <= 0 || strike == Strike::overhead)
+    return cut;
+  const auto raised = strikePath(Strike::overhead, axe, phase, stride, run, breath, style, bounce, checked);
+  return blend(cut, raised, highGuard);
+}
+
+DrawPose drawPose(float phase, float bounce, float stride, float limit) {
   // Raise to the sight line, draw with the back, settle at the cheek,
   // then let the draw hand follow the string backwards after release.
-  float open = ease(phase / .305f) - ease((phase - .736f) / .264f);
-  float anchor = ease((phase - .161f) / .298f) - ease((phase - .673f) / .301f);
+  float open = bowOpen(phase, limit);
+  float anchor = ease((std::min(phase, limit) - .161f) / .298f) * (1 - ease((phase - .673f) / .301f));
   float release = wave(phase, contact, .661f, .93f);
   V bow = {.18f - .274f * open - .025f * anchor, 1.023f + bounce + .456f * open,
            .456f + .234f * open + .086f * anchor - .078f * stride};

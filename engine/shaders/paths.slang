@@ -5,7 +5,12 @@
 [[vk::binding(33)]] StructuredBuffer<float> geometryData;
 [[vk::binding(34)]] StructuredBuffer<uint> triangles;
 [[vk::binding(35)]] StructuredBuffer<float4> colours;
+#ifdef ISO_PERSPECTIVE
+[[vk::binding(36)]] Texture2DArray<float4> groundDetail;
+#include "ground.slang"
+#else
 [[vk::binding(36)]] Texture2D<float> landDepth;
+#endif
 [[vk::binding(37)]] RWTexture2D<float4> result;
 [[vk::binding(38)]] RWTexture2D<float4> guide;
 [[vk::binding(39)]] RWTexture2D<float4> bounce;
@@ -19,6 +24,8 @@ struct Surface {
   float3 colour;
   float metal;
   float roughness;
+  bool glass;
+  uint lightingMask;
 };
 
 float3 triple(uint i) {return float3(geometryData[i],geometryData[i+1],geometryData[i+2]);}
@@ -40,19 +47,38 @@ float noise3(float3 p){
 
 // A microscopic finish is evaluated in the part's rest frame. This keeps scratches,
 // grain and links in the same place through a turn, impact or fall.
-bool figure(float3 o,float3 d,float limit,out Surface hit){
+bool figure(float3 o,float3 d,float limit,out Surface hit,uint mask=2u){
   RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
-  q.TraceRayInline(moving,RAY_FLAG_NONE,255,RayDesc(o,.001,d,limit));
+  q.TraceRayInline(moving,RAY_FLAG_NONE,mask,RayDesc(o,.001,d,limit));
   q.Proceed();
   hit=(Surface)0;
   if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT)return false;
-  let i=q.CommittedInstanceID()+q.CommittedPrimitiveIndex()*3u;
-  let a=13u*triangles[i]; let b=13u*triangles[i+1]; let c=13u*triangles[i+2];
+  let tag=q.CommittedInstanceID();
+  hit.lightingMask=mask==1u?((tag&0x800000u)!=0?4u:2u):mask;
   let uv=q.CommittedTriangleBarycentrics();
   let w=float3(1-uv.x-uv.y,uv);
+  uint a,b,c;
+  float3 normal,face;
+#ifdef ISO_PERSPECTIVE
+  if(tag==0xffffffu){
+    let i=q.CommittedPrimitiveIndex()*3u;
+    let u=7u*deformedIndices[i];
+    let v=7u*deformedIndices[i+1];
+    let k=7u*deformedIndices[i+2];
+    a=13u*asuint(deformed[u+6]);
+    b=13u*asuint(deformed[v+6]);
+    c=13u*asuint(deformed[k+6]);
+    normal=posedXYZ(u+3)*w.x+posedXYZ(v+3)*w.y+posedXYZ(k+3)*w.z;
+    face=cross(posedXYZ(v)-posedXYZ(u),posedXYZ(k)-posedXYZ(u));
+  }else
+#endif
+  {
+    let i=((tag&0x7fffffu)+q.CommittedPrimitiveIndex())*3u;
+    a=13u*triangles[i]; b=13u*triangles[i+1]; c=13u*triangles[i+2];
+    normal=triple(a+3)*w.x+triple(b+3)*w.y+triple(c+3)*w.z;
+    face=cross(triple(b)-triple(a),triple(c)-triple(a));
+  }
   let local=triple(a)*w.x+triple(b)*w.y+triple(c)*w.z;
-  let normal=triple(a+3)*w.x+triple(b+3)*w.y+triple(c+3)*w.z;
-  let face=cross(triple(b)-triple(a),triple(c)-triple(a));
   var n=normalize(mul(select(dot(normal,normal)>.00001,normal,face),(float3x3)q.CommittedWorldToObject3x4()));
   if(dot(n,d)>0)n=-n;
   let tint=colours[2*q.CommittedInstanceIndex()];
@@ -60,6 +86,7 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
   let metal=geometryData[a+9];
   let p=local+tint.w*3.71;
   let tex=asuint(geometryData[a+12]);
+  hit.glass=tex==LAMP_GLASS;
   let requested=geometryData[a+11];
   // Estimate the visible footprint of the finish in its own rest frame.
   // When several texels share a pixel, random grain variance shrinks
@@ -67,7 +94,12 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
   // periodic threads separately to avoid moire during movement.
   let localAxes=(float3x3)q.CommittedWorldToObject3x4();
   let area=length(cross(mul(localAxes,view.right),mul(localAxes,view.up)));
-  let density=view.pixelsPerMetre*sqrt(max(.08,abs(dot(n,d)))/max(.001,area));
+#ifdef ISO_PERSPECTIVE
+  let pixelsPerMetre=view.pixelsPerMetre/max(.05,dot(view.focus-o-d*q.CommittedRayT(),view.toEye));
+#else
+  let pixelsPerMetre=view.pixelsPerMetre;
+#endif
+  let density=pixelsPerMetre*sqrt(max(.08,abs(dot(n,d)))/max(.001,area));
   let scale=saturate(density*.009);
   let grain=lerp(.5,grit(p*630.),saturate(density/630.));
   let broad=lerp(.5,noise3(p*15),saturate(density/13.));
@@ -137,6 +169,13 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
     let foot=saturate(1.-local.y*.47);
     albedo*= (.76+.39*blotch+.16*(chip-.5)+.14*(grain-.5))*(1-.38*foot);
     perturb=float2(chip-.5,grain-.5)*.12;
+  }else if(tex==SKIN_FINISH){
+    // Colour variation and pores stay on the surface as it moves.
+    // No world-height staining on skin or at an articulated joint.
+    let pore=lerp(.5,noise3(p*944.),smoothstep(210.,1010.,density));
+    albedo*=float3(1.01,.99,.978)+float3(.045,.059,.072)*(chip-.5)+.042*(grain-.5)+.035*(pore-.5);
+    perturb=float2(pore-.5,.6*(grain-.5))*.054*scale;
+    rough+=.069*(grain-.5);
   }else if(tex==9){
     albedo*=.68+.68*noise3(p*2.3)+.21*(grain-.5);
   }
@@ -153,19 +192,14 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
   return true;
 }
 
-bool blocked(float3 o,float3 d,float t){
+bool blocked(float3 o,float3 d,float t,uint mask=2u){
   RayQuery<RAY_FLAG_FORCE_OPAQUE|RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
-  q.TraceRayInline(moving,RAY_FLAG_NONE,255,RayDesc(o,.002,d,t));
+  q.TraceRayInline(moving,RAY_FLAG_NONE,mask,RayDesc(o,.002,d,t));
   q.Proceed();
   return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT;
 }
 
-float3 sunResponse(Surface h,float3 eye,float3 l,out float visible){
-  let cosine=saturate(dot(h.n,l));
-  let origin=h.p+h.n*.003;
-  visible=0;
-  if(cosine<=0)return float3(0);
-  visible=blocked(origin,l,36.0)||visibility(origin,l,40.0)==0 ? 0. : 1.;
+float3 surfaceResponse(Surface h,float3 eye,float3 l,float cosine,float3 colour){
   let halfVector=normalize(eye+l);
   let nh=saturate(dot(h.n,halfVector));
   let nv=max(.025,dot(h.n,eye));
@@ -176,7 +210,45 @@ float3 sunResponse(Surface h,float3 eye,float3 l,out float visible){
   let V=.5/max(.001,cosine*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(cosine*cosine*(1.-a2)+a2));
   let f0=lerp(float3(.037),h.colour,h.metal);
   let F=f0+(1.-f0)*pow(1.-saturate(dot(eye,halfVector)),5.);
-  return (h.colour*(1.-h.metal*.95)/PI+F*(D*V))*view.sunColour*cosine;
+  return (h.colour*(1.-h.metal*.95)/PI+F*(D*V))*colour*cosine;
+}
+
+float3 sunResponse(Surface h,float3 eye,float3 l,out float visible){
+  let cosine=saturate(dot(h.n,l));
+  let origin=h.p+h.n*.003;
+  visible=0;
+  if(cosine<=0||view.sunColour.x<=0.)return float3(0);
+  visible=blocked(origin,l,36.0,h.lightingMask)||visibility(origin,l,40.0)==0 ? 0. : 1.;
+  return surfaceResponse(h,eye,l,cosine,view.sunColour);
+}
+
+// The radius encloses the cage. Stop the shadow ray on the near side so
+// the fixture cannot occlude its own light. Walls, trees and figures can.
+float3 lampResponse(Surface h,float3 eye){
+  var light=float3(0.);
+  for(uint i=0;i<view.lampCount;++i){
+    let lamp=view.lampPosition[i];
+    let delta=lamp.xyz-h.p;
+    let d2=dot(delta,delta);
+    if(d2>=36.)continue;
+    let colour=view.lampColour[i].rgb;
+    if(h.glass&&d2<lamp.w*lamp.w){
+      light+=colour*1.7;
+      continue;
+    }
+    let distance=sqrt(max(.000001,d2));
+    let l=delta/distance;
+    let cosine=saturate(dot(h.n,l));
+    if(cosine<=0.)continue;
+    let origin=h.p+h.n*.003;
+    let limit=distance-lamp.w-.004;
+    if(limit>.004){
+      if(blocked(origin,l,limit,h.lightingMask)||visibility(origin,l,limit)==0.)continue;
+    }
+    let flux=colour*((1.-smoothstep(16.,36.,d2))/(.12+d2));
+    light+=min(float3(8.),surfaceResponse(h,eye,l,cosine,flux));
+  }
+  return light;
 }
 
 // A sampled diffuse or glossy scattering event. Trace the secondary ray against both
@@ -184,19 +256,23 @@ float3 sunResponse(Surface h,float3 eye,float3 l,out float visible){
 float3 incoming(Surface a,float3 dir,float3 light){
   let o=a.p+a.n*.004;
   Surface b;
-  let found=figure(o,dir,8.0,b);
+  let found=figure(o,dir,8.0,b,a.lightingMask);
   let w=traceRay(o,dir,found?distance(o,b.p):16.0,false);
   if(w.distance>0){
     let p=o+w.distance*dir;
     let m=matterAt(w,p);
     let n=select(dot(m.normal,m.normal)<.1,float3(0,1,0),m.normal);
-    let direct=blocked(p+n*.016,light,9.0)?0.0:saturate(dot(n,light));
+#ifdef ISO_PERSPECTIVE
+    let direct=blocked(p+n*.016,light,16.0,a.lightingMask)?0.0:saturate(dot(n,light))*visibility(p+n*.016,light,32.);
+#else
+    let direct=blocked(p+n*.016,light,9.0,a.lightingMask)?0.0:saturate(dot(n,light));
+#endif
     return m.albedo*(.29*view.horizon+direct*view.sunColour/PI);
   }
   if(!found)return sky(dir);
   float visible;
   let reflected=sunResponse(b,-dir,light,visible);
-  return min(float3(1.85),reflected*visible)+b.colour*view.horizon*.22;
+  return min(float3(1.85),reflected*visible+lampResponse(b,-dir))+b.colour*view.horizon*.22;
 }
 
 // Lighting is averaged in linear space. Keep the unoccluded sun response,
@@ -223,6 +299,7 @@ float stratified(uint pixel,uint tile){
   return (float(pixel^(scramble(tile)&3u))+random())*.25;
 }
 
+#ifndef ISO_PERSPECTIVE
 // entry: crowdPaths compute
 [shader("compute")]
 [numthreads(8,8,1)]
@@ -258,7 +335,7 @@ void crowdPaths(uint3 tid:SV_DispatchThreadID){
     let p=ground+(view.right*j.x+view.up*j.y)/view.pixelsPerMetre;
     let l=sunSample(frac(sunTurn+float2(t,count==2?t:float(k)*.41421356)));
     Surface h;
-    if(figure(p+view.toEye*36.0,-view.toEye,36.075,h)){
+    if(figure(p+view.toEye*36.0,-view.toEye,36.075,h,1u)){
       hits+=1;
       let depth=dot(h.p-view.focus,view.toEye);
       if(view.debugView==6u){
@@ -267,8 +344,9 @@ void crowdPaths(uint3 tid:SV_DispatchThreadID){
       }
       float visible;
       let direct=min(float3(12),sunResponse(h,view.toEye,l,visible));
-      sun+=direct;
-      lit+=luminance(direct)*visible;
+      let lamps=lampResponse(h,view.toEye);
+      sun+=direct+lamps;
+      lit+=luminance(direct)*visible+luminance(lamps);
       float3 material;
       let direction=frac(bounceTurn+float2(t,count==2?t:float(k)*.61803399));
       let lobe=frac(offset+(count>2?float(k)*.75487766:t));
@@ -277,7 +355,7 @@ void crowdPaths(uint3 tid:SV_DispatchThreadID){
       height+=depth;
       normal+=h.baseNormal;
       metal+=h.metal;
-    }else if(view.debugView!=6u && blocked(p+float3(0,.008,0),l,36.0)){
+    }else if(view.debugView!=6u && view.sunDirection.y>0 && blocked(p+float3(0,.008,0),l,36.0)){
       shadow+=.57;
     }
   }
@@ -294,3 +372,4 @@ void crowdPaths(uint3 tid:SV_DispatchThreadID){
   guide[i]=float4(cameraNormal*(1.+metal/hits),height/hits);
   bounce[i]=float4(indirect/max(colour,float3(.0001)),lit/max(luminance(sun),.0001));
 }
+#endif

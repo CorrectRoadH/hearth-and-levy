@@ -4,27 +4,8 @@
 #include "combat_pose.hpp"
 #include "body.hpp"
 #include "field.hpp"
+#include "kinematics.hpp"
 namespace battle {
-namespace {
-// Solve elbows and knees in a bend plane. The hand/foot path is continuous at full reach.
-V bend(V from, V end, V pole, float length) {
-  V delta = end - from, dir = delta.unit();
-  return from + delta * .5f +
-         (pole - dir * dir.dot(pole)).unit() *
-             std::sqrt(std::max(.00002f, length * length - delta.dot(delta) * .25f));
-}
-Basis limb(V a, V b, float length) {
-  // Transport local X by the shortest rotation from the relaxed limb.
-  // Switching cross-product references at horizontal used to flip the armour.
-  V y=(a-b).unit();
-  const V neutral={0,.8660254f,-.5f};
-  float denom=1+neutral.dot(y);
-  V x=denom>.00001f?(V{1,0,0}-(neutral+y)*(y.x/denom)).unit():V{1,0,0};
-  V z=x.cross(y).unit();
-  return {y.cross(z), (a-b)*(1/length), z, a};
-}
-
-} // namespace
 void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, int id, Grip grip) {
   Point p = u.previous + (u.p - u.previous) * alpha;
   float heading = u.lastFacing + wrap(u.facing - u.lastFacing) * alpha;
@@ -78,11 +59,11 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   float attention=restWeight*(.25f*(ease((glance-2.f)/.61f)-ease((glance-3.9f)/.89f))
                    -.19f*(ease((glance-9.f)/.72f)-ease((glance-10.f)/.71f)));
   const bool stab=u.strike==Strike::thrust,high=u.strike==Strike::overhead;
-  const float side=u.strike==Strike::left ? 1.f : -1.f;
+  const float side=u.strike==Strike::left ? 1.f-2.f*u.highGuard : -1.f;
   const bool archery=grip==Grip::Bow, polearm=grip==Grip::Spear;
   const bool tool=grip==Grip::Tool||grip==Grip::Pick||grip==Grip::Mallet;
   const bool axe=grip==Grip::BattleAxe;
-  const auto draw=archery?people::drawPose(phase,0,0):people::DrawPose{};
+  const auto draw=archery?people::drawPose(phase,0,0,u.drawLimit):people::DrawPose{};
   const float load=archery?0.f:wave(phase,0,.285f,.54f);
   const float drive=archery?0.f:wave(phase,.29f,.606f,.98f);
   const float rebound=u.checked?wave(phase,contact,.721f,1):0;
@@ -112,7 +93,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   // Hips rotate before the shoulder, then the wrist and blade sweep across.
   float hipTwist=-.148f*(1-run)+side*(.195f*load-.235f*wave(phase,.23f,.526f,.846f))-.158f*stride;
   float twist=-.238f*(1-run)+.198f*stride+.011f*breath-.24f*guard+.235f*brace;
-  twist+=side*(stab||high?.21f:.44f)*load+(side>0?-.193f:.669f)*drive-.26f*rebound;
+  twist+=side*(stab||high?.21f:std::lerp(.44f,.21f,u.highGuard))*load+(side>0?-.193f:.669f)*drive-.26f*rebound;
   twist+=(side>0?-.31f:.40f)*wave(phase,.536f,.721f,.992f)*(u.checked?.13f:1.f);
   if(archery){
     hipTwist=-.18f-.28f*draw.open;
@@ -158,7 +139,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   Basis chest=t>0?fall.trunk(torso,twist,lean,bank,true):shift(torso)*yaw(twist)*pitch(lean)*roll(bank);
   set(1,scaled(chest,width,1,width));
   Basis head=shift(chest.at({0,.661f,.015f}))*yaw((archery?-.035f*draw.open:.182f*twist)+.008f*breath+attention)*
-        pitch(.041f+.014f*std::sin(.81f*seconds+style*12)+.048f*run+.114f*guard-.18f*recoil);
+        pitch(-.58f*u.aimPitch+.041f+.014f*std::sin(.81f*seconds+style*12)+.048f*run+.114f*guard-.18f*recoil);
   set(helm,t>0?fall.head(chest,head):head);
   auto sheath=waist*shift({.192f*width,.084f,-.037f})*pitch(.987f+.063f*stride)*roll(.174f);
   if(t>0){
@@ -211,7 +192,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
           1.164f+.151f*guard+.038f*stride+.058f*recoil+bounce+.085f*build,
           .429f+.155f*guard-.093f*drive-.13f*stride-.136f*brace+.078f*load};
     }else{
-      auto swing=people::swingPose(u.strike,axe,phase,stride,run,breath,style,bounce,u.checked);
+      auto swing=people::swingPose(u.strike,axe,phase,stride,run,breath,style,bounce,u.checked,u.highGuard);
       hand=swing.hand;tilt=swing.tilt;sweep=swing.sweep;edgeAngle=swing.edge;
       hand=hand+V{-.059f*guard,.164f*guard-.047f*recoil,-.077f*recoil+.079f*guard};
       tilt-=.574f*guard;sweep+=.398f*guard;
@@ -221,8 +202,12 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
       hand=hand+V{.102f,-.084f,-.174f}*clear;
     }
     if(archery){
-      auto arms=people::drawPose(phase,bounce,stride);
+      auto arms=people::drawPose(phase,bounce,stride,u.drawLimit);
       hand=k?arms.nock:arms.bow;
+      // Aim both hands around the same shoulder line seen by another
+      // player. Keep the nock, stave and string in one bow plane.
+      const V pivot={0,1.48f+bounce,0};
+      hand=pivot+pitch(-u.aimPitch*arms.open).dir(hand-pivot);
     }else if(tool){
       if(k){
         float angle=grip==Grip::Pick?.232f:grip==Grip::Mallet?1.161f:.611f;

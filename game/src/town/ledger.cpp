@@ -19,7 +19,7 @@ std::string_view name(Entry entry){
     "Lost in transit"sv,"Inherited"sv,"Explored"sv,"Family hired"sv,"Family supplied"sv,"Listed"sv,"Withdrew lot"sv,
     "Dispatched"sv,"Consumed"sv,"Project spent"sv,"Sheared"sv,"Wove cloth"sv,"Made dye"sv,
     "Tanned"sv,"Tailored"sv,"Fitting"sv,"Lamb born"sv,"Hide collected"sv,"Reclaimed"sv,"Sown"sv,"Harvest ready"sv,"Prepared meals"sv,
-    "Allocated"sv,"Stored at home"sv,"Took from home"sv,"Changed garment"sv,"Salvaged"sv}[int(entry)];
+    "Allocated"sv,"Stored at home"sv,"Took from home"sv,"Changed garment"sv,"Salvaged"sv,"Market tax"sv}[int(entry)];
 }
 int& TownView::balance(Realm& side,Resource g){
   if(g==Resource::Ore)return side.ore;

@@ -28,6 +28,12 @@ people::Style readStyle(Reader& r){
   return style;
 }
 void writeLedger(Writer& s,const TownView& t){
+  s.small(t.control.resident);
+  if(t.control.resident){
+    s.small(t.control.stamina);
+    s.integer(t.control.feedback+1);
+    s.byte(int(t.control.result));
+  }
   auto life=[&](auto& person){
     s.integer(person.born+1);
     for(int parent:person.parents)s.small(parent);
@@ -68,6 +74,9 @@ void writeLedger(Writer& s,const TownView& t){
   for(auto& lot:m.listings){
     s.byte(int(lot.good));s.small(lot.serial);s.small(lot.market);s.byte(lot.quantity);s.byte(lot.price);
   }
+  const auto& office=m.office;
+  s.small(office.resident);s.byte(int(office.domestic));s.byte(int(office.foreign));
+  s.integer(office.collected);s.integer(office.spent);s.integer(office.receipts);
   s.byte(int(t.plans.size()));
   for(auto& plan:t.plans){
     s.byte(int(plan.kind));s.point(plan.site);
@@ -104,7 +113,7 @@ void writeLedger(Writer& s,const TownView& t){
       s.small(v.house);s.small(v.destination);s.integer(v.due);s.integer(v.insideSince+1);
       s.integer(v.buyer);s.byte(v.automatic);s.byte(v.returning);
       if(v.changing()){s.byte(int(v.slot));item(v.garment);}
-      else{s.byte(int(v.good));s.byte(v.quantity);s.small(v.payment);}
+      else{s.byte(int(v.good));s.byte(v.quantity);s.small(v.payment);s.small(v.levy);}
     }
     bag(r.possessions);
     for(auto& piece:r.clothes)item(piece);
@@ -141,6 +150,14 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     if(!skill.valid(rules))throw Error{};
     if(person.born>=0&&(!person.parents[0]||!person.parents[1]||person.parents[0]==person.parents[1]))throw Error{};
   };
+  t.control={};
+  t.control.resident=id(r);
+  if(t.control.resident){
+    t.control.stamina=r.small();
+    t.control.feedback=bounded(r,tick+1)-1;
+    t.control.result=Result(r.byte());
+    if(t.control.stamina>drive::full||t.control.result>=Result::Count)throw Error{};
+  }
   auto count=[&](){return bounded(r,1000000000);};
   auto flag=[&](){int bit=r.byte();if(bit>1)throw Error{};return bit==1;};
   auto bag=[&](Inventory& inventory){
@@ -191,6 +208,10 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   }
   if(m.request.partner>=0&&(!m.request.serial||m.listings[m.request.partner].serial!=m.request.serial))
     throw Error{};
+  auto& office=m.office;
+  office.resident=id(r);office.domestic=TradePolicy(r.byte());office.foreign=TradePolicy(r.byte());
+  office.collected=count();office.spent=count();office.receipts=count();
+  if(office.domestic>=TradePolicy::Count||office.foreign>=TradePolicy::Count)throw Error{};
   int plans=r.byte();
   if(plans>t.planLimit)throw Error{};
   t.plans.resize(plans);
@@ -283,7 +304,9 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
         v.slot=people::Slot(r.byte());item(v.garment);
         if(!v.garment.serial||v.slot>=people::Slot::Count)throw Error{};
       }else{
-        v.good=Resource(r.byte());v.quantity=r.byte();v.payment=r.small();
+        v.good=Resource(r.byte());v.quantity=r.byte();v.payment=r.small();v.levy=r.small();
+        if(v.levy&&(v.levy>v.payment||v.good==Resource::Food||crop(v.good)||
+           (v.action!=Sell&&v.action!=Neighbour)))throw Error{};
         bool sale=v.action==Buy||v.action==Sell||v.action==Neighbour;
         if((v.action==Restock||v.action==Neighbour)&&v.good!=Resource::Food&&v.good!=Resource::Wood)throw Error{};
         if(!merchandise(v.good)||v.quantity<1||v.quantity>108||v.payment>25*v.quantity||
@@ -334,6 +357,8 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     auto* customer=t.find(buyer);
     if(!customer||customer->fitting!=person.agreement.ticket)throw Error{};
   }
+  if(office.resident&&!t.find(office.resident))throw Error{};
+  if(t.control.resident&&!t.find(t.control.resident))throw Error{};
   if(heldCoins!=t.heldCoins||heldMeals!=t.heldMeals)throw Error{};
   int entries=r.byte();
   if(entries>t.historyLimit)throw Error{};

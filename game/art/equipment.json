@@ -150,12 +150,12 @@
     ]
   },
   "handcart": {
-    "vertices": 4036,
-    "triangles": 5688,
+    "vertices": 5484,
+    "triangles": 8104,
     "degenerate_filtered": 0,
     "dimensions": [
       1.012,
-      1.2585,
+      1.28,
       0.587
     ]
   },
@@ -169,14 +169,24 @@
       0.7206
     ]
   },
+  "strongbox": {
+    "vertices": 12090,
+    "triangles": 9060,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.6224,
+      0.4,
+      0.364
+    ]
+  },
   "logs": {
     "vertices": 7317,
     "triangles": 13314,
     "degenerate_filtered": 0,
     "dimensions": [
-      1.0238,
+      0.9308,
       0.3225,
-      0.331
+      0.3328
     ]
   },
   "fruit-basket": {
@@ -190,23 +200,23 @@
     ]
   },
   "gold-basket": {
-    "vertices": 11896,
-    "triangles": 23588,
+    "vertices": 13630,
+    "triangles": 23120,
     "degenerate_filtered": 0,
     "dimensions": [
       0.4595,
-      0.3545,
-      0.3777
+      0.3547,
+      0.3695
     ]
   },
   "stone-basket": {
-    "vertices": 11896,
-    "triangles": 23588,
+    "vertices": 13450,
+    "triangles": 22796,
     "degenerate_filtered": 0,
     "dimensions": [
       0.4595,
-      0.3476,
-      0.3688
+      0.3547,
+      0.3695
     ]
   }
 }

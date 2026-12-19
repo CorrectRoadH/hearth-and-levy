@@ -2,9 +2,12 @@
 // Uses the public engine API. No game fixtures, window or asset loading.
 #include <iso/iso.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstddef>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -42,6 +45,7 @@ struct Chart {
   std::vector<iso_crowd_vertex> vertices;
   std::vector<uint32_t> indices;
   std::vector<iso_crowd_piece> pieces;
+  std::vector<iso_crowd_instance> people;
 
   // Face the isometric camera. One metre occupies exactly 100 pixels.
   void panel(float x, float half, float depth, std::array<float, 3> rgb, float metal, iso_finish finish) {
@@ -55,9 +59,13 @@ struct Chart {
     pieces.push_back({{1, 0, 0, x, 0, 1, 0, 2 + rise * depth, 0, 0, 1, run * depth}, {1, 1, 1}, part});
   }
 
-  Pixels render(iso_engine* engine, int spp, int debug = 0, int repeat = 1) const {
+  Pixels render(iso_engine* engine, int spp, int debug = 0, int repeat = 1,
+                const iso_perspective* camera = nullptr, const iso_lantern* lamp = nullptr,
+                float elevation = .61f) const {
     iso_crowd mesh = ISO_INIT(iso_crowd);
-    mesh.geometry_id = 1;
+    mesh.geometry_id = people.empty() ? 1 : 2;
+    mesh.instances = people.data();
+    mesh.count = uint32_t(people.size());
     mesh.vertex_stride = sizeof(iso_crowd_vertex);
     mesh.vertices = vertices.data();
     mesh.indices = indices.data();
@@ -69,10 +77,13 @@ struct Chart {
     iso_frame picture = ISO_INIT(iso_frame);
     picture.camera.target[1] = 2;
     picture.camera.view_height = 1.8f;
-    picture.sun_elevation = .61f;
+    picture.sun_elevation = elevation;
+    picture.lamps = lamp;
+    picture.lamp_count = lamp ? 1 : 0;
     picture.sun_azimuth = -2.42f;
     picture.crowd = &mesh;
     picture.debug_view = debug;
+    picture.perspective = camera;
     for (int n = 0; n < repeat; ++n) ok(iso_render(engine, &picture, nullptr));
     Pixels pixels(width * height * 4);
     ok(iso_read_pixels(engine, pixels.data(), pixels.size()));
@@ -124,6 +135,115 @@ void test(iso_engine* engine) {
   check(meanChange > 18 && residue < 1, "trailing image after disocclusion");
   const auto restored = chart.render(engine, 2);
   check(error(restored, two) < 1, "stationary lighting is unstable");
+
+  // Face the material chart head-on. The lower third also intersects the
+  // terrain. Upwards and downwards rays have no isometric depth available.
+  iso_perspective lens{{0, 2, 2.4}, 3.14159265f, 0, 1.19f};
+  const auto eye = chart.render(engine, 2, 0, 1, &lens);
+  const auto eyeReference = chart.render(engine, 32, 0, 1, &lens);
+  const auto eyeDepth = chart.render(engine, 2, 6, 1, &lens);
+  const auto depthAt = [&](int x, int y) { return eyeDepth[4 * (y * width + x)]; };
+  std::printf("Perspective RMS %.2f, depth sky %d, centre %d, soil %d\n", error(eye, eyeReference),
+              depthAt(160, 9), depthAt(160, 90), depthAt(160, 175));
+  check(depthAt(160, 9) < 3 && depthAt(160, 90) > 110 && depthAt(160, 175) > 60 &&
+            depthAt(160, 90) > depthAt(160, 175), "perspective cannot distinguish sky, mesh and terrain");
+  check(error(eye, eyeReference) < 12, "noisy perspective lighting");
+  // Aim a light across a narrow piece at the left-hand swatch. Only
+  // secondary visibility changes between the two shadow measurements.
+  iso_lantern lamp{{-.25f, 2.716f, 1.012f}, .12f, {5.f, 1.25f, .15f}};
+  auto street = chart;
+  street.pieces.back().transform[3] = -.572f;
+  std::array<uint8_t, 4> panes{3, 3, 3, ISO_PRIMARY};
+  lens.piece_visibility = panes.data();
+  const auto dark = street.render(engine, 8, 0, 1, &lens, nullptr, -.3f);
+  const auto light = street.render(engine, 8, 0, 1, &lens, &lamp, -.3f);
+  panes.back() = ISO_PRIMARY | ISO_INDIRECT;
+  const auto shaded = street.render(engine, 8, 0, 1, &lens, &lamp, -.3f);
+  constexpr int target = 4 * (90 * width + 110);
+  std::printf("Fixture red, night %d, lit %d, in shadow %d\n", dark[target], light[target], shaded[target]);
+  check(light[target] > dark[target] + 30 && light[target] > light[target + 2] + 18,
+        "lamp missing from perspective lighting");
+  check(shaded[target] + 20 < light[target], "a fixture shines through an opaque surface");
+  panes[0] = ISO_PRIMARY | ISO_FOREGROUND;
+  panes.back() = ISO_INDIRECT;
+  const auto hands = street.render(engine, 8, 0, 1, &lens, &lamp, -.3f);
+  panes.back() = ISO_PRIMARY | ISO_FOREGROUND;
+  const auto gloves = street.render(engine, 8, 0, 1, &lens, &lamp, -.3f);
+  panes.back() = ISO_PRIMARY | ISO_INDIRECT;
+  const auto outside = street.render(engine, 8, 0, 1, &lens, &lamp, -.3f);
+  check(hands[target] > shaded[target] + 20, "world silhouette shadowed the eye-level rig");
+  check(gloves[target] + 20 < hands[target], "missing self-shadow on the eye-level rig");
+  check(outside[target] + 20 < hands[target], "scenery did not shade the eye-level rig");
+  lens.piece_visibility = nullptr;
+  // A resident and the view arms use opposite masks. Isolate the centre
+  // panel, first as a rigid item, then as a posed joint with an empty slot
+  // before it. A primary hit must disappear and return on the very next draw.
+  const auto centreDepth = [&](const Chart& objects) {
+    return objects.render(engine, 2, 6, 1, &lens)[4 * (90 * width + 160)];
+  };
+  std::array<uint8_t, 4> parts{3, ISO_INDIRECT, 3, 3};
+  lens.piece_visibility = parts.data();
+  check(centreDepth(chart) < 10, "shadow-only equipment is visible to the eye");
+  // Cover the hidden panel with a deformed patch. Moving only its upper
+  // edge has to change both depth and radiance on the very next draw.
+  std::array<iso_deformed_vertex, 4> posed{};
+  for (uint32_t i = 0; i < posed.size(); ++i) {
+    const auto& source = chart.vertices[4 + i];
+    auto& v = posed[i];
+    v.source = 4 + i;
+    std::copy_n(source.position, 3, v.position);
+    std::copy_n(source.normal, 3, v.normal);
+    v.position[1] += 2;
+  }
+  iso_deformed_mesh patch{posed.data(), 4, chart.indices.data(), 6};
+  lens.foreground = &patch;
+  check(centreDepth(chart) == depthAt(160, 90), "missing posed surface");
+  const auto rest = chart.render(engine, 2, 0, 1, &lens);
+  posed[2].position[2] += 1.1f;
+  posed[3].position[2] += 1.1f;
+  check(centreDepth(chart) > depthAt(160, 90) + 5, "deformed vertices kept old positions");
+  const auto bent = chart.render(engine, 2, 0, 1, &lens);
+  check(error(rest, bent, 120, 200) > 3, "deformation absent from shading");
+  lens.foreground = nullptr;
+  check(centreDepth(chart) < 10, "deformed surface survived release");
+  parts[1] = ISO_PRIMARY;
+  check(centreDepth(chart) == depthAt(160, 90), "primary-only grip is missing");
+  auto articulated = chart;
+  for (auto& v : articulated.vertices) if (v.joint == ISO_CROWD_JOINTS + 1) v.joint = 6;
+  articulated.people.resize(2);
+  std::copy_n(articulated.pieces[1].transform, 12, articulated.people[1].joints[6]);
+  articulated.pieces.erase(articulated.pieces.begin() + 1);
+  std::array<uint8_t, 2> bodies{ISO_PRIMARY, ISO_INDIRECT};
+  lens.piece_visibility = nullptr;
+  lens.instance_visibility = bodies.data();
+  check(centreDepth(articulated) < 10, "shadow-only body seen from inside");
+  bodies[1] = ISO_PRIMARY;
+  check(centreDepth(articulated) == depthAt(160, 90), "missing view arm");
+  lens.instance_visibility = nullptr;
+  lens.yaw = .37f;
+  const auto away = chart.render(engine, 2, 6, 1, &lens);
+  check(away[4 * (90 * width + 160)] < 3, "perspective yaw did not turn away from the chart");
+  lens.pitch = -.48f;
+  const auto below = chart.render(engine, 2, 6, 1, &lens);
+  check(below[4 * (90 * width + 160)] > 65, "downward perspective ray missed the ground");
+  const auto immediate = chart.render(engine, 2, 6);
+  check(error(immediate, depth) < 1, "overhead depth was stale on the first frame back");
+  const auto overhead = chart.render(engine, 2, 0, 32);
+  check(error(overhead, two) < 1, "perspective frame contaminated overhead history");
+
+  iso_frame invalid = ISO_INIT(iso_frame);
+  invalid.camera.view_height = 3;
+  invalid.lamp_count = 1;
+  check(iso_render(engine, &invalid, nullptr) == ISO_ERROR_ARGUMENT, "missing lamp array accepted");
+  invalid.lamps = &lamp;
+  invalid.lamp_count = ISO_MAX_LAMPS + 1;
+  check(iso_render(engine, &invalid, nullptr) == ISO_ERROR_ARGUMENT, "unbounded lamp array accepted");
+  invalid.lamp_count = 1;
+  lamp.radius = std::numeric_limits<float>::quiet_NaN();
+  check(iso_render(engine, &invalid, nullptr) == ISO_ERROR_ARGUMENT, "invalid radius accepted");
+  invalid.perspective = &lens;
+  invalid.size = offsetof(iso_frame, perspective);
+  ok(iso_render(engine, &invalid, nullptr));  // Pre-perspective callers have no suffix.
 }
 }  // namespace
 

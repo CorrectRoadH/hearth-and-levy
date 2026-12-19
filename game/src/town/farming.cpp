@@ -59,7 +59,7 @@ void Community::sow(Resident& r,Object& u){
   // the seed. Never credit time spent walking to a field as work.
   int station=std::min(3,4*a.progress/a.quota);
   Point at=b.p+Point{station==1||station==2?.87f:-.87f,station<2?-.77f:.77f};
-  if(distance(u.p,at)>.48f){w.walk(u,at,.21f);return;}
+  if(!u.controlled()&&distance(u.p,at)>.48f){w.walk(u,at,.21f);return;}
   u.angle=station<2?0:pi;
   if(++a.progress>=a.quota)settle(r,u,true);
 }

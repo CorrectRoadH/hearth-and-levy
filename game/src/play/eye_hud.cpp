@@ -1,0 +1,172 @@
+#include "council.hpp"
+#include "rts/homes.hpp"
+
+namespace battle::rts {
+using namespace ink;
+using std::format;
+
+void Council::eyeHud() {
+  const auto &w = world();
+  const auto &state = town().control;
+  const auto &u = w.objects[screen.subject];
+  const auto &lens = screen.lens;
+  const auto &r = *town().find(u.id);
+  float tick = w.tick - 1 + session.alpha;
+  const float mid = g.width * .5f, y = g.height * .5f, low = g.height - 59;
+  const bool bow = u.kind == Kind::Bowman;
+  const bool soldier = military(u.kind);
+  auto title = [&](float x, float at, std::string_view text, Colour c, Font font = Font::Bold,
+                   float opacity = 1) {
+    g.text(x + 1, at + 2, text, 0x050607, font, Aln::Middle, 0, opacity * .92f);
+    g.text(x, at, text, c, font, Aln::Middle, 0, opacity);
+  };
+  auto bar = [&](float x, float at, float width, float fill, Colour darkTone, Colour shine,
+                 bool left = false) {
+    fill = std::clamp(fill, 0.f, 1.f);
+    g.rect({x - 3, at - 3, width + 6, 13}, 0x0b1013, .81f);
+    g.border({x - 3, at - 3, width + 6, 13}, brass, .81f);
+    float length = width * fill;
+    g.rect({left ? x + width - length : x, at, length, 7}, darkTone);
+    g.fade({left ? x + width - length : x, at, length, 6}, shine, .89f, true, true);
+  };
+
+  const float hurt = wave(tick - u.hurt, -1, 1, 9);
+  if (hurt > 0) {
+    for (bool right : {false, true})
+      g.fade({right ? g.width - 235 : 0, 0, 235, g.height}, 0x961e0c, .42f * hurt, false, right);
+  }
+  g.fade({0, 0, g.width, 131}, 0x070d12, .44f, true, false);
+  // The sight line and route markers turn continuously with the lens.
+  const float compass = 204;
+  g.fade({mid - compass, 46, compass, 1.5f}, gold, .84f, false, true);
+  g.fade({mid, 46, compass, 1.5f}, gold, .84f);
+  const auto bearing = [&](float angle) { return std::remainder(lens.yaw - angle, 2 * pi) * 155.f; };
+  for (int n = 0; n < 32; ++n) {
+    float dx = bearing(n * pi / 16.f);
+    if (std::abs(dx) > compass)
+      continue;
+    const float fade = 1 - ease((std::abs(dx) - 144) / 60);
+    g.rect({mid + dx - 1, 41, 1.5f, n % 4 ? 5.f : 11.f}, cream, .7f * fade);
+    if (n % 4 == 0)
+      title(mid + dx, 28, std::array{"S", "SE", "E", "NE", "N", "NW", "W", "SW"}[n / 4],
+            n % 8 == 0 ? cream : muted, n % 8 == 0 ? Font::Button : Font::Tiny, fade);
+  }
+  g.mark(Mark::Diamond, {mid, 47}, 9, gold);
+  const bool delivery = u.order.task == Task::Deposit || u.order.task == Task::Trade;
+  int destination = delivery ? u.order.target : side().base;
+  if (w.valid(destination) || delivery) {
+    Point goal = delivery ? u.order.p : side().capital;
+    bool home = false;
+    if (w.valid(destination)) {
+      const auto &dest = w.objects[destination];
+      home = residence(dest.kind);
+      goal = home ? homeDoor(dest, w.config.slots[session.local].faction) : dest.p;
+    }
+    const Point to = goal - u.p;
+    float dx = bearing(std::atan2(to.x, to.z));
+    bool edgeMarker = std::abs(dx) > compass;
+    if (!edgeMarker || delivery) {
+      float x = mid + std::clamp(dx, -compass, compass);
+      g.mark(edgeMarker ? (dx < 0 ? Mark::Left : Mark::Right)
+             : home     ? Mark::House
+                        : Mark::Castle,
+             {x, 67}, 20, gold);
+      title(x, 88, format("{} m", int(std::round(std::sqrt(to.sq())))), cream, Font::Tiny);
+    }
+  }
+  const int enemy = aimedEnemy(w, u, lens.yaw, lens.pitch, bow ? w.range(u) : 7.f, .043f);
+  if (enemy) {
+    auto &target = w.objects[enemy];
+    title(mid, 124, objectName(target.kind), cream, Font::Button);
+    bar(mid - 111, 143, 222, float(target.hp) / target.maxHp, 0x853229, 0xe47855);
+  }
+  // The white pip is always at the actual aiming direction. The brackets
+  // close as the player anchors an arrow or commits to a heavy strike.
+  const float strength = u.stance == Stance::WindUp ? exertion(u, tick) : 0;
+  const bool recent = state.feedback >= 0 && tick - state.feedback < 14;
+  const bool hitMarker = recent && (state.result == Result::Hit || state.result == Result::Kill);
+  g.disc({mid, y}, 3.6f, 0, .89f, false);
+  g.disc({mid, y}, 1.9f, enemy ? red : cream, 1, false);
+  float radius = (bow ? 14.f : 8.f) - strength * (bow ? 9.f : 3.f);
+  for (float dx : {-1.f, 1.f})
+    for (float dz : {-1.f, 1.f}) {
+      auto colour = hitMarker ? red : strength == 1 ? gold : cream;
+      Point dir{dx, dz};
+      Point from = Point{mid, y} + dir * radius;
+      Point end = from + dir * (hitMarker ? 7.f : 3.f);
+      g.line(from + Point{0, 1}, end + Point{0, 1}, 0, .86f, 2);
+      g.line(from, end, colour, .95f, 1.5f);
+    }
+  std::string prompt;
+  int target = interaction(w, u, lens.yaw, lens.pitch);
+  if (session.paused)
+    prompt = "Town paused";
+  else if (recent && state.result == Result::Bullseye)
+    prompt = "Bullseye";
+  else if (recent && state.result == Result::Target)
+    prompt = "Target hit";
+  else if (recent && state.result == Result::Exhausted)
+    prompt = "Catch your breath";
+  else if (recent && state.result == Result::Block)
+    prompt = "Blocked";
+  else if (recent && state.result == Result::Dispatched)
+    prompt = "Cart loaded";
+  else if (recent && state.result == Result::NoShipment)
+    prompt = "No shipment for this resident";
+  else if (recent && state.result == Result::Parry)
+    prompt = "Parried";
+  else if (recent && state.result == Result::Deflected)
+    prompt = "Deflected";
+  else if (recent && state.result == Result::Delivered)
+    prompt = "Delivered";
+  else if (recent && state.result == Result::Unavailable)
+    prompt = "No work available here";
+  else if (target) {
+    const auto &o = w.objects[target];
+    if (delivery)
+      prompt =
+          format("E    {} at {}", u.order.task == Task::Trade ? "Trade" : "Deliver", objectName(o.kind));
+    else if (!o.complete() || o.hp < o.maxHp)
+      prompt = format("Hold E    {} {}", o.complete() ? "Repair" : "Build", objectName(o.kind));
+    else if (o.kind == Kind::Market)
+      prompt = town().market.office.resident && town().market.office.resident != u.id
+                   ? "Shipment reserved for " + residentName(town().market.office.resident)
+                   : "E    Collect shipment";
+    else if (o.kind == Kind::Farm)
+      prompt = o.amount ? "Hold E    Harvest" : o.field.empty() ? "Hold E    Sow field" : "Crops growing";
+    else if (u.stance == Stance::Work && r.agreement.active())
+      prompt = format("{}    /    {} of {} {}", r.agreement.personal() ? "Personal" : "Town contract",
+                      u.load, r.agreement.quota, name(r.agreement.good));
+    else
+      prompt = "Hold E    Gather for town      /      F    Gather privately";
+  } else if (u.stance == Stance::WindUp && strength == 1)
+    prompt = bow ? "Release to shoot" : "Power strike";
+  if (!prompt.empty()) {
+    float width = g.length(prompt, Font::Bold) + 48;
+    const float at = y + (strength == 1 ? std::min(142.f, g.height * .19f) : 61.f);
+    g.fade({mid - width * .5f, at - 17, width * .5f, 36}, dark, .85f, false, true);
+    g.fade({mid, at - 17, width * .5f, 36}, dark, .85f);
+    title(mid, at, prompt, cream);
+  }
+
+  g.fade({0, g.height - 142, g.width, 142}, 0x03090e, .69f, true, true);
+  bar(mid - 256, low, 222, float(u.hp) / u.maxHp, 0x842e27, 0xe67751, true);
+  bar(mid + 34, low, 222, float(state.stamina) / drive::full, 0x326952, 0x86cd99);
+  g.disc({mid, low + 3}, 24, 0x0d1317, .87f, false);
+  g.ring({mid, low + 3}, 23, 23, brass);
+  g.mark(bow ? Mark::Aim : soldier ? Mark::Helmet : Mark::Person, {mid, low + 3}, 23, gold);
+  title(mid - 144, low - 17, residentName(u.id), cream, Font::Bold);
+  title(mid + 144, low - 17,
+        u.load ? format("{} {}   /   {}", u.load, name(u.cargo), goodsOwner(r)) : objectName(u.kind), cream,
+        Font::Bold);
+  if (viewControl.elapsed() < 9.f) {
+    std::string_view action = delivery ? "Follow the gold marker    /    E   Deliver"
+                              : bow    ? "Hold to draw    /    Right click to lower"
+                              : soldier
+                                  ? "Click to strike    /    Hold for power    /    Right click to block"
+                                  : "E   Town work    /    F   Personal work";
+    title(mid, g.height - 18, format("Shift   Run       {}       V   Town", action), cream, Font::Tiny,
+          1 - ease((viewControl.elapsed() - 7.f) / 2));
+  }
+}
+} // namespace battle::rts

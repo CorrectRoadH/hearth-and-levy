@@ -71,6 +71,7 @@ ISO_API uint32_t iso_version(void);
 #define ISO_MAX_PLANTS 4096       /* per chunk */
 #define ISO_HEADINGS 8            /* camera and plants turn in steps of 45 degrees */
 #define ISO_MAX_FIRES 8
+#define ISO_MAX_LAMPS 16
 #define ISO_MAX_LAYERS 8          /* clips that are blended into one pose */
 
 /* --- Engine ------------------------------------------------------------------------------------- */
@@ -83,7 +84,8 @@ typedef void (*iso_log_function)(void* user, iso_log_level level, const char* me
 enum {
   ISO_ENGINE_VALIDATE = 1,    /* lets the driver check every call. Slow, for development */
   ISO_ENGINE_SOFTWARE_RAYS = 2, /* walks voxels instead of using ray tracing hardware */
-  ISO_ENGINE_NO_VSYNC = 4
+  ISO_ENGINE_NO_VSYNC = 4,
+  ISO_ENGINE_PERSPECTIVE_PLANTS = 8 /* include light species in hardware perspective rays */
 };
 
 typedef struct iso_engine_desc {
@@ -236,7 +238,7 @@ typedef struct iso_fire {
  * allocating an entire skeleton for each rigid object. */
 #define ISO_MESH_PARTS 256
 typedef enum iso_finish {
-  ISO_SMOOTH, ISO_BRUSHED, ISO_GRAIN, ISO_WOVEN, ISO_LINKS, ISO_PAINTED, ISO_HIDE, ISO_MASONRY, ISO_PLASTER, ISO_LEAF, ISO_TILES
+  ISO_SMOOTH, ISO_BRUSHED, ISO_GRAIN, ISO_WOVEN, ISO_LINKS, ISO_PAINTED, ISO_HIDE, ISO_MASONRY, ISO_PLASTER, ISO_LEAF, ISO_TILES, ISO_LAMP_GLASS, ISO_SKIN
 } iso_finish;
 typedef struct iso_crowd_vertex {
   float position[3], normal[3], albedo[3], metalness;
@@ -291,6 +293,37 @@ typedef struct iso_overlay {
   uint64_t sheet_id; /* nonzero to cache immutable sheet data between frames */
 } iso_overlay;
 
+/* A foreground surface with changing shape. Positions and normals are
+ * already in world space. Each source addresses the immutable crowd vertex
+ * that supplies rest coordinates and material. Indices are local to this
+ * surface. The caller owns these arrays until iso_render returns. */
+typedef struct iso_deformed_vertex {
+  float position[3], normal[3];
+  uint32_t source;
+} iso_deformed_vertex;
+typedef struct iso_deformed_mesh {
+  const iso_deformed_vertex* vertices;
+  uint32_t vertex_count;
+  const uint32_t* indices;
+  uint32_t index_count;
+} iso_deformed_mesh;
+
+/* A pinhole camera for a fully hardware-traced world and articulated mesh pass.
+ * Angles in radians. Yaw zero faces +Z, positive yaw turns towards +X, pitch
+ * is positive upwards. The caller supplies the real world-space eye position. */
+enum { ISO_PRIMARY = 1, ISO_INDIRECT = 2, ISO_FOREGROUND = 4 };
+typedef struct iso_perspective {
+  double eye[3];
+  float yaw, pitch, vertical_fov;
+  /* Optional bit mask per instance / piece. NULL or PRIMARY | INDIRECT
+   * includes normal scenery in all rays. INDIRECT alone casts shadows on
+   * the world. PRIMARY | FOREGROUND receives light from the scenery and
+   * other foreground pieces, excluding the alternate world silhouette. */
+  const uint8_t* instance_visibility;
+  const uint8_t* piece_visibility;
+  const iso_deformed_mesh* foreground; /* optional, PRIMARY | FOREGROUND */
+} iso_perspective;
+
 /* Everything about one picture. The engine keeps no state of its own between frames that a caller
  * could set, so the same structure always gives the same picture. */
 typedef struct iso_frame {
@@ -308,9 +341,14 @@ typedef struct iso_frame {
   float marker_radius;
   float marker_strength;   /* 0 for no ring */
   float softness;          /* blurs all but the actors, as a share of the image height */
-  uint32_t debug_view;     /* 0 finished picture, 6 crowd depth relative to focus (+/-2.5 m) */
+  uint32_t debug_view;     /* 0 finished picture, 6 overhead crowd depth (+/-2.5 m) or perspective inverse depth */
   const iso_crowd* crowd;     /* or NULL */
   const iso_overlay* overlay; /* or NULL */
+  const iso_perspective* perspective; /* NULL for overhead. Requires hardware_rays and a traced crowd. */
+  /* Local lights in linear RGB. Radius bounds the luminous mesh and is
+   * excluded from shadow tests. Applied after overhead history resolves. */
+  const iso_lantern* lamps;
+  uint32_t lamp_count; /* 0 to ISO_MAX_LAMPS */
 } iso_frame;
 
 /* Draws one frame. `still` may be NULL. It is set to 1 once the picture no longer gets any better. */

@@ -770,8 +770,8 @@
     ]
   },
   "bow-yard": {
-    "vertices": 12780,
-    "triangles": 15468,
+    "vertices": 30297,
+    "triangles": 48030,
     "degenerate_filtered": 0,
     "dimensions": [
       4.822,

@@ -23,7 +23,7 @@ struct Card {
 struct SpeciesSource {
   std::string name;
   std::vector<Part> parts;
-  bool follows_ground = false, light = false;
+  bool follows_ground = false, light = false, perspective_only = false;
   double close_density = 0;
 };
 
@@ -35,7 +35,7 @@ struct Prepared {
   std::optional<Brick> brick;  // one of these two, if rays meet it at all
   std::optional<RayBody> body;
   float reach = 0, height = 0;  // metres from its foot
-  bool follows_ground = false;
+  bool follows_ground = false, perspective_only = false;
 };
 
 class Baker {

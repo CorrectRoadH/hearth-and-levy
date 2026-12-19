@@ -158,7 +158,7 @@ bool Community::prepare(Resident&,Object& u,Job j,int site,Agreement& a){
     if(!m.open)return false;
     int score=-1;
     for(auto& buyer:t.adults){
-      if(!buyer.want.active()||buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.personSeed(buyer.id))))continue;
+      if(w.objects[buyer.id].controlled()||!buyer.want.active()||buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.personSeed(buyer.id))))continue;
       auto& f=t.families[buyer.family];
       int price=priceOf(t,buyer.want);
       if(f.coins<price||price>buyer.budget||f.hunger>1)continue;

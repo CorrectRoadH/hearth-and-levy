@@ -9,14 +9,15 @@ Basis ground(Point p,float angle=0){
   return shift({p.x,heightAt(p.x,p.z),p.z})*yaw(angle);
 }
 bool inFrame(const Screen& s,Point p,float margin){
+  if(s.subject)return s.inSight(p,margin);
   Point q=s.project(p);
   float pad=margin*s.h/s.cam.view_height;
   return q.x>=-pad && q.z>=-pad && q.x<=s.w+pad && q.z<=s.h+pad;
 }
 }
 Actors::Actors(const std::filesystem::path& file,bool hardware,bool settlement):
-  samples(hardware?2:0),art(file,settlement?std::initializer_list<const char*>{"company","equipment","atelier","settlement"}:
-                           std::initializer_list<const char*>{"company","equipment","atelier"}),characters(art){}
+  samples(hardware?2:0),art(file,settlement?std::initializer_list<const char*>{"company","equipment","atelier","settlement","grips"}:
+                           std::initializer_list<const char*>{"company","equipment","atelier"}),characters(art),skin(art){}
 void Actors::reset(){rigs.clear();}
 void Actors::add(uint32_t part,Basis b,V colour){
   auto& p=pieces.emplace_back();
@@ -24,7 +25,7 @@ void Actors::add(uint32_t part,Basis b,V colour){
   p.tint[0]=colour.x;p.tint[1]=colour.y;p.tint[2]=colour.z;
   writePose(p.transform,b);
 }
-void Actors::human(const World& w,const Object& o,float a,float time,Basis root){
+void Actors::human(const World& w,const Object& o,float a,float time,Basis root,const Screen& screen,bool own){
   auto& saved=rigs[o.id];
   auto& u=saved.u;
   if(saved.tick<0)saved.person=people::Person::generate(w.personSeed(o.id));
@@ -39,8 +40,9 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
   const bool job=o.order.task==Task::Build || o.order.task==Task::Gather;
   const Kind target=job && w.valid(o.order.target)?w.objects[o.order.target].kind:Kind::Count;
   if(target==Tree)u.targetDistance=std::sqrt((o.p-w.objects[o.order.target].p).sq())/u.scale();
-  const bool working=(job||flock||sow)&&o.velocity.sq()<.01f&&o.alive();
-  auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,o.swing>=0);
+  const bool working=(job||flock||sow)&&o.velocity.sq()<.01f&&o.alive()&&(!o.controlled()||o.stance==Stance::Work);
+  const bool armed=o.controlled()&&!working&&!o.load;
+  auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,armed||o.swing>=0);
   if(w.managed&&(o.kind==Worker||o.kind==Trader)){
     kit.clothes.outfit=o.outfit;
     kit.clothes.head=people::Headwear::None;
@@ -61,31 +63,32 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
       kit.action=working?people::Action::Shear:people::Action::Ready;
     }
   }
-  if(kit.action==people::Action::Haul){
+  const bool cart=kit.action==people::Action::Push;
+  if(kit.action==people::Action::Haul||(cart&&own&&o.load)){
     switch(o.cargo){
       case Resource::Wheat:case Resource::Barley:case Resource::Peas:
-      case Resource::Leather:case Resource::Hide:case Resource::Cloth:case Resource::Dye:
         kit.gear.cargo=people::Cargo::Grain;break;
+      case Resource::Gold:case Resource::Kit:
+      case Resource::Leather:case Resource::Hide:case Resource::Cloth:case Resource::Dye:
+        if(!cart)kit.gear.cargo=o.cargo==Resource::Gold?people::Cargo::Gold:
+          o.cargo==Resource::Kit?people::Cargo::Stone:people::Cargo::Grain;
+        break;
       case Resource::Wool:kit.gear.cargo=people::Cargo::Wool;break;
       case Resource::Wood:kit.gear.cargo=people::Cargo::Logs;break;
-      case Resource::Stone:case Resource::Kit:kit.gear.cargo=people::Cargo::Stone;break;
-      case Resource::Ore:case Resource::Gold:kit.gear.cargo=people::Cargo::Gold;break;
+      case Resource::Stone:kit.gear.cargo=people::Cargo::Stone;break;
+      case Resource::Ore:kit.gear.cargo=people::Cargo::Gold;break;
       default:kit.gear.cargo=people::Cargo::Fruit;break;
     }
   }
   u.burden=kit.burden();
   float animTick=o.alive()?float(w.tick-1)+a:float(o.killed);
-  u.phase=o.swing<0?1.f:std::clamp((animTick-o.swing)/spec(o.kind).cooldown,0.f,1.f);
-  // The host commits contact on an integer strategy tick. Put the
-  // animation's impact key at that exact time even for odd cooldowns.
-  if(o.swing>=0){
-    float span=float(spec(o.kind).cooldown),hit=float(int(span*contact));
-    float elapsed=std::clamp(animTick-o.swing,0.f,span);
-    if(hit>0&&hit<span)u.phase=elapsed<=hit?contact*elapsed/hit:
-      contact+(1-contact)*(elapsed-hit)/(span-hit);
-  }
+  u.phase=actionPhase(o,animTick);
+  u.drawLimit=o.stance==Stance::Loose?(contact-.028f)*o.preparation/drive::drawTicks:1.f;
+  u.aimPitch=o.controlled()?o.lookPitch:0.f;
+  u.highGuard=o.stance==Stance::Quick&&o.kind!=Spear&&o.preparation
+      ? 1.f-ease((animTick-o.swing)/(.82f*contactTick(o))) : 0.f;
   if(sow&&!working)u.phase=0.f;
-  if(working&&o.swing<0)u.phase=cycle(kit.action,time,u.seed);
+  if(working&&o.swing<0)u.phase=o.controlled()?cycle(kit.action,std::max(0.f,animTick-o.stanceSince)*tickSeconds,0):cycle(kit.action,time,u.seed);
   u.hp=o.hp*100/o.maxHp;
   u.selected=selected[o.id]!=0 && o.alive();
   u.severed=o.lost;u.impact=o.impact;
@@ -93,6 +96,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
   u.block=u.checked?std::max(0.f,.224f-(u.phase-contact)*.82f):0;
   u.flinch=std::max(0.f,.29f-(animTick-o.stagger)*tickSeconds);
   u.parry=std::clamp(.253f+(o.parrying-animTick)*tickSeconds,0.f,.419f);
+  if(o.stance==Stance::Guard||o.stance==Stance::Bash)u.parry=.244f;
   u.death=o.alive()?0.f:std::max(0.f,(float(w.tick-1)+a-o.killed)*tickSeconds);
   if(saved.tick!=w.tick){
     // Integrate the stance model at 60 Hz, preserving the two endpoints of
@@ -119,7 +123,28 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
   }
   u.p=o.p;u.previous=o.prev;u.facing=o.angle;u.lastFacing=o.lastAngle;
   V dye=colours[o.owner]*(.794f+.321f*u.seed);
+  bool rider=o.id==screen.subject;
+  if(rider)subject={poses.size(),pieces.size()};
   characters.compose(saved.person,kit,u,root,a,time,o.id,dye,poses.emplace_back(),pieces);
+  if(rider){
+    subject.hands=pieces.size();
+    const auto& eye=screen.lens;
+    people::ViewArms view;
+    view.skin=&skin;
+    view.eye=shift({float(eye.eye[0]),float(eye.eye[1]),float(eye.eye[2])})*yaw(eye.yaw)*pitch(-eye.pitch);
+    view.sway=screen.sway;
+    view.dash=screen.dash;
+    view.brace=screen.brace;
+    view.bash=o.stance==Stance::Bash?wave(u.phase,0,contact,1):0;
+    view.recoil=wave(u.flinch,.01f,.214f,.29f);
+    // Match the mouse on the current display frame. The cart is on the
+    // ground and turns with its driver, independent of camera elevation.
+    root=shift(root.p)*yaw(eye.yaw);
+    Motion arms=u;
+    arms.gait=o.gait-(1-a)*distance(o.p,o.prev)*4.31f;
+    characters.compose(saved.person,kit,arms,root,a,time,o.id,dye,poses.emplace_back(),pieces,&view);
+    subject.last=pieces.size();
+  }
 
 }
 
@@ -149,11 +174,30 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
     float t=std::clamp((now*tickRate-shot.start)/(shot.arrive-shot.start),0.f,1.f);
     Point delta=shot.b-shot.a;
     if(!inFrame(screen,shot.a+delta*t,6))continue;
+    if(shot.draw>0){
+      const float vertical=shot.endHeight-shot.startHeight+shot.bowArc()*(1-2*t);
+      Point p=shot.a+delta*t;
+      auto at=shift({p.x,shot.bowHeight(t),p.z})*yaw(std::atan2(delta.x,delta.z))*
+        pitch(std::atan2(std::sqrt(delta.sq()),vertical));
+      add(art.id("arrow"),at);
+      continue;
+    }
     Basis launch=ground(shot.a,std::atan2(delta.x,delta.z));
     V end={shot.b.x,heightAt(shot.b.x,shot.b.z)+1.f,shot.b.z};
     Motion m;
     people::Person::generate(w.personSeed(shot.from)).fit(m);
     flight(launch,end,(shot.arrive-shot.start)*tickSeconds,t,m.scale(),shot.tower);
+  }
+  for(const auto& a:w.shafts){
+    if(w.tick-a.tick>EmbeddedArrow::life||!inFrame(screen,a.p,1.3f)||
+       (a.surface&&!w.valid(a.surface))||(w.config.fog&&w.sight[local].at(a.p)!=2))continue;
+    const float age=now-a.tick*tickSeconds;
+    if(age<0)continue;
+    // Rotate around the lodged point. The tail flexes briefly on impact.
+    const float flex=.044f*std::exp(-age*13.f)*std::sin(age*71.f);
+    const float penetration=a.surface&&w.objects[a.surface].kind==Wall?.117f:.043f;
+    auto m=shift({a.p.x,a.height,a.p.z})*yaw(a.yaw)*pitch(.5f*pi-a.pitch+flex);
+    add(art.id("arrow"),m*shift({0,penetration,0}));
   }
   for(auto& fx:w.effects){
     if(!inFrame(screen,fx.p,5)||(!w.finished()&&!w.sight[local].at(fx.p)))continue;
@@ -183,6 +227,7 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
 }
 iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen,std::span<const int> selection){
   begin();
+  subject={};
   rigs.resize(w.objects.size());selected.assign(w.objects.size(),0);
   for(int id:selection)if(w.valid(id))selected[id]=1;
   const float time=std::max(0.f,(w.tick-1+alpha)*tickSeconds);
@@ -190,12 +235,27 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
     const auto& o=w.objects[id];
     if(!mobile(o.kind)||o.kind==Ram||!inFrame(screen,o.p,5.f)||!w.visible(local,o))return;
     auto frame=ground(o.prev+(o.p-o.prev)*alpha,o.lastAngle+wrap(o.angle-o.lastAngle)*alpha);
-    human(w,o,alpha,time,frame);
+    human(w,o,alpha,time,frame,screen,o.owner==local);
   };
   for(int id:w.actors)if(w.valid(id))submit(id);
   for(int id:w.remains)submit(id);
   effects(w,local,time,screen);
   return finish();
+}
+void Actors::perspective(Screen& screen,iso_frame& frame){
+  frame.perspective=nullptr;
+  if(!screen.subject)return;
+  if(subject.body>=poses.size()||subject.body+1>=poses.size())throw std::runtime_error("Missing eye-level character");
+  instanceMask.assign(poses.size(),ISO_PRIMARY|ISO_INDIRECT);
+  pieceMask.assign(pieces.size(),ISO_PRIMARY|ISO_INDIRECT);
+  instanceMask[subject.body]=ISO_INDIRECT;
+  instanceMask[subject.body+1]=ISO_PRIMARY|ISO_FOREGROUND;
+  std::fill(pieceMask.begin()+subject.first,pieceMask.begin()+subject.hands,uint8_t(ISO_INDIRECT));
+  std::fill(pieceMask.begin()+subject.hands,pieceMask.begin()+subject.last,uint8_t(ISO_PRIMARY|ISO_FOREGROUND));
+  screen.lens.instance_visibility=instanceMask.data();
+  screen.lens.piece_visibility=pieceMask.data();
+  screen.lens.foreground=skin.mesh();
+  frame.perspective=&screen.lens;
 }
 iso_crowd Actors::finish()const{
   auto& mesh=art.mesh;

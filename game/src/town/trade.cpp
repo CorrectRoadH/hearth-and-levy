@@ -24,6 +24,11 @@ TradeRequest Community::shipment(int player,const TownView& t)const{
   // town's own reserve and the post's real inventory. Do not buy and
   // resell the same shipment or send two carts for one shortfall.
   int purse=std::max(0,side.stock[3]-m.goal[Gold]-18);
+  if(m.office.resident){
+    auto chosen=guidedTrade(player,t,purse);
+    if(chosen.quantity)return chosen;
+    if(m.office.abroad(TradePolicy::Tax))return {};
+  }
   // A trader can bring emergency equipment before the ore chain is
   // operational. The same post stock, cart journey and treasury apply.
   if(t.raidTick>=0&&w.tick-t.raidTick<2*day&&m.wanted[Kit]){
@@ -64,6 +69,7 @@ TradeRequest Community::shipment(int player,const TownView& t)const{
     if(g==Wood)extra=std::min(extra,side.stock[1]-155);
     if(crop(g))extra=std::min(extra,t.granary[g]-8);
     if(g==Kit)continue;
+    if(m.office.abroad(TradePolicy::Defence)&&(g==Stone||g==Wood||g==Ore))continue;
     int quote=post.quote(g,false);
     int count=std::min({extra,18,post.stock[Gold]/quote});
     if(count<8)continue;

@@ -126,24 +126,40 @@ Structure buildPart(Device& device, Commands& commands, const Buffer& positions,
   return part;
 }
 
+// Dynamic geometry can change topology. Keep device memory across frames,
+// using a fast rebuild for both the posed triangles and their instance list.
+static void rebuild(Device& device, Commands& commands, Structure& target, Buffer& scratch,
+                    const VkAccelerationStructureGeometryKHR& geometry, VkAccelerationStructureTypeKHR type,
+                    uint32_t count) {
+  auto info = buildOf(geometry, type, VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR);
+  const auto sizes = sizesOf(device, info, count);
+  if (target.memory.size < sizes.accelerationStructureSize)
+    target = Structure(device, type, sizes.accelerationStructureSize);
+  if (scratch.size < sizes.buildScratchSize + device.scratch_alignment)
+    scratch = device.buffer(sizes.buildScratchSize + device.scratch_alignment);
+  info.dstAccelerationStructure = target.handle;
+  info.scratchData.deviceAddress = alignUp<VkDeviceAddress>(scratch.address, device.scratch_alignment);
+  const VkAccelerationStructureBuildRangeInfoKHR range{count, 0, 0, 0};
+  const auto* ranges = &range;
+  vkCmdBuildAccelerationStructuresKHR(commands.handle, 1, &info, &ranges);
+  commands.sync();
+}
+
+void rebuildPart(Device& device, Commands& commands, Structure& part, Buffer& scratch,
+                 const Buffer& vertices, uint32_t points, uint32_t stride, const Buffer& indices, uint32_t count) {
+  auto geometry = trianglesOf(vertices, points, indices);
+  geometry.geometry.triangles.vertexStride = stride;
+  geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+  rebuild(device, commands, part, scratch, geometry, bottom, count);
+}
+
 void rebuildTop(Device& device, Commands& commands, Structure& top, Buffer& scratch,
                 const Buffer& list, uint32_t count) {
   VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
   geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
   geometry.geometry.instances = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR};
   geometry.geometry.instances.data.deviceAddress = list.address;
-  constexpr auto type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-  auto info = buildOf(geometry, type, VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR);
-  const auto sizes = sizesOf(device, info, count);
-  if (top.memory.size < sizes.accelerationStructureSize) top = Structure(device, type, sizes.accelerationStructureSize);
-  if (scratch.size < sizes.buildScratchSize + device.scratch_alignment)
-    scratch = device.buffer(sizes.buildScratchSize + device.scratch_alignment);
-  info.dstAccelerationStructure = top.handle;
-  info.scratchData.deviceAddress = alignUp<VkDeviceAddress>(scratch.address, device.scratch_alignment);
-  const VkAccelerationStructureBuildRangeInfoKHR range{count, 0, 0, 0};
-  const auto* ranges = &range;
-  vkCmdBuildAccelerationStructuresKHR(commands.handle, 1, &info, &ranges);
-  commands.sync();
+  rebuild(device, commands, top, scratch, geometry, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, count);
 }
 
 // --- Species ----------------------------------------------------------------

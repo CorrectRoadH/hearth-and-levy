@@ -5,7 +5,7 @@ namespace battle::rts {
 using namespace ink;
 using std::format;
 Council::Council(Session& match,Screen& s,bool visible,std::string_view start,const std::filesystem::path& portraits):
-  hud(visible),session(match),screen(s),g(portraits),nickname(match.settings.slots[0].name){
+  viewControl(match,s),hud(visible),session(match),screen(s),g(portraits),nickname(match.settings.slots[0].name){
   g.begin(s);
   if(start=="people"||start=="residents")page=Page::Residents;
   else if(start=="contracts")page=Page::Contracts;
@@ -19,6 +19,7 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
   else if(start=="clothing")page=Page::Clothing;
   else if(start=="skills")page=Page::Skills;
   else if(start=="fields")page=Page::Fields;
+  else if(start=="trader")page=Page::Trader;
   else if(start=="watch"||start=="roster"){page=Page::Watch;roster=start=="roster";}
   else if(start=="households"||start=="family"){page=Page::Households;familyId=start=="family"?-1:0;}
   else if(start=="help")page=Page::Help;
@@ -26,6 +27,7 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
 }
 bool Council::playing()const{return session.world&&session.ledger()&&(session.authority()||session.verified);}
 void Council::enter(bool match){
+  viewControl.reset();
   selected.clear();inspected=site=index=ledgerPage=0;plan=Kind::Count;
   focus=Field::None;
   manoeuvre=Verb::Go;
@@ -183,6 +185,10 @@ iso_overlay Council::draw(){
   g.begin(screen);
   surfaces.clear();hits.clear();map={};
   if(playing()){
+    if(viewControl.active()){
+      if(hud)eyeHud();
+      return g.finish();
+    }
     if(world().config.fog)g.fog(screen,world().sight[session.local].tiles.data(),Vision::side);
     if(hud){
       markers();top();bar();mapView();
@@ -191,6 +197,7 @@ iso_overlay Council::draw(){
         case Page::Residents:residents();break;
         case Page::Contracts:work();break;
         case Page::Market:market();break;
+        case Page::Trader:trader();break;
         case Page::Projects:projects();break;
         case Page::Accounts:accounts();break;
         case Page::Inventory:inventory();break;

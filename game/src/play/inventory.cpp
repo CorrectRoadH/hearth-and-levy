@@ -355,7 +355,8 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
   } else {
     action(0, Deposit, format("Store at household {}", f.id), box && space >= n,
            "Return home and place in the private chest");
-    action(1, Sell, format("Sell for {} coin{}", coins, coins == 1 ? "" : "s"), sell,
+    int levy=town().market.office.tax(item,coins);
+    action(1, Sell, levy?format("Sell for {} after {} tax",coins-levy,levy):format("Sell for {} coin{}", coins, coins == 1 ? "" : "s"), sell,
            "The town buys up to the current shortage");
   }
   if (!townStock)

@@ -46,7 +46,7 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
     if(!o.active()||!w.visible(local,o)||(w.config.fog&&o.owner!=local&&w.sight[local].at(o.p)!=2))return;
     auto q=screen.project(o.p);
     float margin=(o.radius()+2.f)*screen.h/screen.cam.view_height;
-    if(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+3*margin)return;
+    if(screen.subject?!screen.inSight(o.p,o.radius()+3.f):(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+3*margin))return;
     int faction=o.owner<0?0:int(w.config.slots[o.owner].faction);
     auto it=std::ranges::find(models,o.kind,&Sections::kind);
     if(it==std::end(models))return;
@@ -91,7 +91,7 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
     if(w.config.fog&&sheep.owner!=local&&w.sight[local].at(p)!=2)continue;
     Point q=screen.project(p);
     float margin=1.3f*screen.h/screen.cam.view_height;
-    if(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+margin)continue;
+    if(screen.subject?!screen.inSight(p,1.5f):(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+margin))continue;
     float scale=.588f+.412f*std::clamp((w.tick-sheep.born)/float(Community::day),0.f,1.f);
     float gait=sheep.gait-(1-alpha)*distance(sheep.p,sheep.prev)*7.4f;
     float time=(w.tick+alpha)*tickSeconds+sheep.id*12.91f;

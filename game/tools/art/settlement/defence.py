@@ -72,17 +72,27 @@ def range_yard(w):
         for s in (-1,1):
             b.beam((x+s*.469,.839,-.105),(x+s*.107,1.206,1.837),.083,timber)
         b.beam((x,1.863,-.078),(x,1.118,1.516),.079,timber)
-        b.rod((x,1.215,1.171),(x,.931,1.171),.579,grain,26)
+        # Bind a coiled straw boss to the trestle. Only shots resolved
+        # in the running world add shafts to these faces.
+        b.rod((x,1.215,1.171),(x,.931,1.171),.579,grain,64,smooth=True)
+        bands=[choice((honey,hemp,grain)) for j in range(14)]
+        for j in range(9):
+            b.hoop((x,.924,1.171),.434+.016*j,.009,bands[j],rot(pi/2,'X'),59,6)
+        for j in range(11):
+            b.hoop((x,.946+.025*j,1.171),.578,.014,bands[13-j],rot(pi/2,'X'),57,5)
+        lay=[uniform(-.037,.037) for j in range(10)]
         for j in range(14):
-            b.hoop((x,.918,1.171),.266+.022*j,.013,choice((honey,hemp,grain)),rot(pi/2,'X'),27,5)
+            a=(j+.5)*pi/7+lay[j%10]
+            def loop(r,y):
+                return (x+r*cos(a),y,1.171+r*sin(a))
+            b.sweep([loop(r,y) for r,y in ((.453,.953),(.456,.906),(.574,.909),
+                     (.596,.932),(.596,1.207),(.572,1.227),(.478,1.227))],.0071,hemp,7)
         for j,r in enumerate((.431,.355,.272,.189,.106)):
             y=.914-j*.009
-            b.rod((x,y,1.171),(x,y-.014,1.171),r,cloth if j%2 else madder,28)
-        for j in range(5):
-            X=x+uniform(-.291,.291)
-            Z=1.171+uniform(-.211,.251)
-            b.rod((X,.866,Z),(X+.074,.203,Z+.074),.009,board,7)
-            b.box((X+.068,.266,Z+.067),(.008,.122,.046),cloth,rot(-.109,'X'))
+            b.rod((x,y,1.171),(x,y-.014,1.171),r,cloth if j%2 else madder,56)
+        for sx in (-1,1):
+            for sz in (-1,1):
+                b.rod((x+sx*.281,.902,1.171+sz*.281),(x+sx*.281,.889,1.171+sz*.281),.009,brass,10)
     for x in (-2.138,-.714):
         for y in (-1.899,-.963):t.box((x,y,1.087),(.087,.093,2.399),walnut)
     roof=Batch()

@@ -1,4 +1,5 @@
 #include "weapons.hpp"
+#include "combat_pose.hpp"
 
 namespace battle::people {
 Equipment Equipment::infantry(int id){
@@ -34,7 +35,7 @@ Armoury::Armoury(const Assets& a):spear(a.id("spear")),hammer(a.id("hammer")),pi
   bow(a.id("bow")),arrow(a.id("arrow")),quiver(a.id("quiver")),string(a.id("string")),
   scutum(a.id("scutum")),aspis(a.id("aspis")),
   loads{a.id("fruit-basket"),a.id("logs"),a.id("stone-basket"),a.id("gold-basket")},
-  cart(a.id("handcart")),wheel(a.id("wheel")){
+  cart(a.id("handcart")),wheel(a.id("wheel")),strongbox(a.id("strongbox")){
   if(a.has("wool-basket")){
     loads[4]=a.id("wool-basket");
     shears[0]=a.id("shear-l");shears[1]=a.id("shear-r");
@@ -45,13 +46,29 @@ Armoury::Armoury(const Assets& a):spear(a.id("spear")),hammer(a.id("hammer")),pi
   for(int i=0;i<6;i++)stave[i]=a.id("stave-"+std::to_string(i));
 }
 
-void Armoury::handcart(const Attachments& a,Basis root,float gait)const{
+void Armoury::handcart(const Attachments& a,Basis root,float gait,Cargo load)const{
   a.mount(cart,root);
+  // Only the owner knows the contents. Two closed chests are also the
+  // default for valuables and for cloth or finished goods on the road.
+  if(load==Cargo::Logs){
+    for(auto p:{V{-.165f,.563f,1.05f},V{.165f,.564f,1.059f},V{0,.739f,1.08f}})
+      a.mount(loads[1],scaled(root*shift(p)*yaw(pi*.5f),.852f,.99f,.97f));
+  }else if(load!=Cargo::None&&loads[unsigned(load)-1]){
+    for(float x:{-1.f,1.f})for(float z:{-1.f,1.f}){
+      auto bed=root*shift({x*.168f,load==Cargo::Grain?.671f:.653f,1.06f+z*.204f});
+      a.mount(loads[unsigned(load)-1],scaled(bed*yaw(.14f*x*z+(x*z>0?pi:0.f)),.708f,.948f,.981f));
+    }
+  }else{
+    for(float sign:{-1.f,1.f})
+      a.mount(strongbox,root*shift({0,.501f,1.06f+.207f*sign}));
+  }
   for(float s:{-1.f,1.f})
     a.mount(wheel,root*shift({s*.444f,.36f,1.06f})*pitch(gait));
 }
 
-void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,bool alive)const{
+void Armoury::equip(const Attachments& a,Equipment gear,Basis root,const Motion& motion)const{
+  const float phase=motion.phase;
+  const bool alive=motion.alive();
   using enum Joint;
   if(alive && gear.cargo!=Cargo::None){
     root.p=(a.at(OffHand).p+a.at(MainHand).p)*.5f;
@@ -88,16 +105,22 @@ void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,b
     case Weapon::Hammer:a.mount(hammer,a.at(MainHand)*yaw(pi));break;
     case Weapon::Bow:{
       Basis grip=a.at(OffHand);
-      float open=ease(phase/.305f)-ease((phase-.736f)/.264f);
-      Basis limbs=root*roll(.44f-.402f*open);
+      float open=bowOpen(phase,motion.drawLimit);
+      Basis limbs=a.grasped[0]?grip:root*pitch(-motion.aimPitch*open)*roll(.44f-.402f*open);
       limbs.p=grip.p;
       if(!alive)limbs=grip;
       a.mount(bow,limbs);
       a.mount(quiver,a.at(Torso)*shift({-.108f,.248f,-.208f})*roll(.475f));
-      V rest=limbs.at({0,0,-.2f});
+      V shelf=a.grasped[0]?limbs.at({-.025f,.061f,0}):limbs.p;
+      V rest=shelf+limbs.dir({0,0,-.2f});
       float pull=alive?1-ease((phase-contact)/.036f)+ease((phase-.924f)/.076f):0.f;
       V nock=rest+(a.at(MainHand).p-rest)*pull;
-      V delta=limbs.p-nock;
+      if(a.grasped[0]&&phase>=contact&&phase<contact+.036f){
+        // The serving clears the side of the cheek before the stave
+        // levels. Let the short lateral oscillation die at brace height.
+        nock=nock-limbs.x*(.072f*wave(1.f-pull,0,.32f,.89f)*ease(motion.drawLimit/(contact-.028f)));
+      }
+      V delta=shelf-nock;
       float distance=std::sqrt(delta.dot(delta)/limbs.y.dot(limbs.y));
       // Angles solved for a half-string of 804 mm, six 120 mm stave
       // sections and a recurved tip. No stretching the handgrip.
@@ -117,7 +140,10 @@ void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,b
         }
         V axis=end-nock;
         V x=axis.cross(limbs.x).unit();
-        a.mount(string,{x,axis,x.cross(axis.unit()),nock});
+        // A close linen serving is about 2 mm across. The field model
+        // uses a heavier line so it stays visible from above.
+        const float thickness=a.grasped[0]?.54f:1.f;
+        a.mount(string,{x*thickness,axis,x.cross(axis.unit())*thickness,nock});
       }
       if(alive && (phase<contact || phase>.955f)){
         V axis=delta.unit();

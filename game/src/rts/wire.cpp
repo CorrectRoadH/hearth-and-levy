@@ -69,7 +69,7 @@ Command Reader::command(){
   Command c;
   c.verb=Verb(byte());c.value=small();c.target=small();c.p=point();c.append=byte()!=0;
   auto n=byte();
-  if(n>maxSelection||c.verb>Verb::WallLine)throw Error{};
+  if(n>maxSelection||c.verb>Verb::Relinquish)throw Error{};
   c.ids.reserve(n);for(int i=0;i<n;i++)c.ids.push_back(small());
   if(c.verb==Verb::WallLine)c.end=point();
   if(c.verb==Verb::Offer||c.verb==Verb::Allocate)c.rate=small();

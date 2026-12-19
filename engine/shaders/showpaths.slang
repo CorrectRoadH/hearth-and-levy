@@ -15,7 +15,9 @@ float3 lighting(int2 p,float4 base,float3 albedo){
   float4 sum=bounce[p];
   float2 weights=1;
   let certainty=saturate((float(settings.z)-2.)/30.);
-  let close=smoothstep(8.,127.,view.pixelsPerMetre);
+  let pinhole=settings.w!=0u;
+  let density=view.pixelsPerMetre/(pinhole?max(.02,-g.w):1.);
+  let close=smoothstep(8.,127.,density);
   let falloff=.105+certainty*.93;
   let normalGuard=lerp(1.4,6.1,close);
   float3 directSum=base.rgb;
@@ -31,7 +33,13 @@ float3 lighting(int2 p,float4 base,float3 albedo){
     if(coverage==0)continue;
     let near=guide[q];
     let diff=near.xyz-g.xyz;
-    let step=float3(x,y,(near.w-g.w)*view.pixelsPerMetre);
+    // A depth difference on a perspective ray also shifts the two lateral
+    // coordinates. Reconstruct both samples on the centre pixel's plane.
+    var step=float3(x,y,(near.w-g.w)*density);
+    if(pinhole){
+      let origin=float2(q)+.5-.5*float2(settings.xy);
+      step.xy-=origin*(step.z/view.pixelsPerMetre);
+    }
     let plane=dot(step,g.xyz);
     // Fine links and ridges can have few neighbours with matching
     // normals. Keep gentle support within the same depth layer while
@@ -81,6 +89,17 @@ float4 showPaths(float4 pos:SV_Position):SV_Target {
   let base=traced[p];
   if(view.debugView==6u)return base;
   let m=response[p];
+  if(settings.w!=0u){
+    // Sky pixels store radiance directly. There is no raster background.
+    if(base.a==0.)return float4(agx(base.rgb*view.exposure),1.);
+    let lit=lighting(p,base,m.rgb);
+    let ray=normalize(-view.toEye*view.pixelsPerMetre+
+      view.right*(pos.x-.5*settings.x)-view.up*(pos.y-.5*settings.y));
+    let distanceToEye=-guide[p].w/max(.1,dot(-view.toEye,ray));
+    let haze=1.-exp(-.0045*distanceToEye);
+    let colour=lerp(lit,sky(ray)*base.a,haze)+sky(ray)*(1.-base.a);
+    return float4(agx(colour*view.exposure),1.);
+  }
   let shade=groundShadow(p,base,m.a);
   float alpha=base.a+shade;
   if(alpha==0)return float4(0);

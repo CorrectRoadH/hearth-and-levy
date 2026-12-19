@@ -13,6 +13,8 @@ enum class Dye : uint8_t { Flax, Madder, Woad, Sage, Ochre, Plum, Umber, Count }
 constexpr int garmentCount=int(Slot::Count),cutCount=3;
 inline bool femaleBody(uint32_t seed){return random(seed+713)>=.5f;}
 inline Body bodyFor(uint32_t seed){return femaleBody(seed)?Body::Female:Body::Male;}
+inline float statureFor(Body body){return body==Body::Male?1.f:.947f;}
+inline float bodyScale(uint32_t seed){return (.924f+.147f*random(seed))*statureFor(bodyFor(seed));}
 // Settlement enlistment rules are independent of who may own an item.
 constexpr bool canWearArmour(Body body){return body==Body::Male;}
 constexpr bool canUseTwoHandedWeapon(Body body){return body==Body::Male;}

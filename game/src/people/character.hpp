@@ -1,5 +1,6 @@
 #pragma once
 #include "clothing.hpp"
+#include "view_arms.hpp"
 #include "weapons.hpp"
 
 namespace battle::people {
@@ -28,14 +29,16 @@ struct Loadout {
 
 class Characters {
  public:
-  explicit Characters(const Assets& assets):models(assets),wardrobe(assets),armoury(assets){}
+  explicit Characters(const Assets&);
   void compose(const Person& person,const Loadout& look,const Motion& motion,Basis root,
       float alpha,float time,int style,V colour,iso_crowd_instance& result,
-      std::vector<iso_crowd_piece>& pieces)const;
+      std::vector<iso_crowd_piece>& pieces,const ViewArms* view=nullptr)const;
  private:
   Models models;
   Wardrobe wardrobe;
   Armoury armoury;
+  uint32_t grasp[3]{};
+  uint32_t vambrace=0,forearm=0,nock=0;
 };
 
 // Same original variations as a normal soldier, without any accessory

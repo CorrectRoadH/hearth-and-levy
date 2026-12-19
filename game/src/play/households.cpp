@@ -120,9 +120,11 @@ void Council::residents(){
   button({42,407,111,35},"Inventory",[this]{stores(Store::Personal);},false,"Personal belongings and clothes");
   button({160,407,113,35},"Home",[this,id=f.id]{openFamily(id);},false,"Manage family supplies and open the chest");
   button({280,407,111,35},"Life Skills",[this]{setPage(Page::Skills);},false,"See ranks, practice and inheritance   L");
-  button({42,450,169,35},"Clothing",[this]{setPage(Page::Clothing);},false,"Request clothing from a tailor");
-  if(military(u.kind))button({222,450,169,35},"Town watch",[this]{roster=true;setPage(Page::Watch);});
-  else button({222,450,169,35},"Farms",[this]{setPage(Page::Fields);},false,"Plan the next sowing");
+  button({42,450,96,35},"Clothing",[this]{setPage(Page::Clothing);},false,"Request clothing from a tailor");
+  button({145,450,130,35},"First person   V",[this,id=r->id]{viewControl.request(id);},viewControl.active(),
+    viewControl.supported()?"Walk, work and fight as this resident. V returns to town.":"First person requires hardware ray tracing.",viewControl.supported());
+  if(military(u.kind))button({282,450,109,35},"Town watch",[this]{roster=true;setPage(Page::Watch);});
+  else button({282,450,109,35},"Farms",[this]{setPage(Page::Fields);},false,"Plan the next sowing");
   divider(495);
   auto house=t.provisions(w)[r->family];
   label(521,"Family purse",format("{} coins   /   {} held",f.coins,house.held),gold);

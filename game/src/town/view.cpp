@@ -5,7 +5,7 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=10;
+constexpr int ledgerVersion=15;
 int bounded(Reader &r, int maximum) {
   auto x = r.integer();
   if (x > uint32_t(maximum))
@@ -84,6 +84,15 @@ Writer snapshot(const World &w, const TownView &t, int player) {
     s.byte(o.checked);
     s.integer(o.stagger + 100);
     s.integer(o.parrying + 100);
+    s.byte(int(o.stance));
+    if(o.controlled()){
+      s.integer(o.stanceSince);
+      s.byte(o.preparation);
+      s.small(angle(o.lookPitch));
+      // A driver's contracted destination remains known through fog. No
+      // foreign live object, inventory or route is sent.
+      if(own&&(o.order.task==Task::Trade||o.order.task==Task::Deposit))s.point(o.order.p);
+    }
   };
   for (int key : w.actors)
     emit(key);
@@ -107,7 +116,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   // A client needs the flight path and release time, never the planned damage.
   // Hide paths that would expose a shooter or destination behind the fog.
   for (auto &m : w.missiles) {
-    if (sight.at(m.a) != 2 || sight.at(m.b) != 2)
+    if (sight.at(m.a) != 2 || (sight.at(m.b) != 2 && !(m.draw > 0 && player == m.owner)))
       continue;
     s.small(m.from);
     s.byte(m.owner);
@@ -116,8 +125,20 @@ Writer snapshot(const World &w, const TownView &t, int player) {
     s.integer(m.arrive);
     s.point(m.a);
     s.point(clampToMap(m.b));
+    s.byte(int(m.draw*drive::drawTicks));
+    if(m.draw>0)s.point({m.startHeight,m.endHeight});
   }
   s.small(0);
+  for(const auto& a:w.shafts){
+    if(sight.at(a.p)!=2||w.tick-a.tick>EmbeddedArrow::life)continue;
+    if(a.surface&&(!w.valid(a.surface)||sight.at(w.objects[a.surface].p)!=2))continue;
+    s.integer(a.tick+1);
+    s.small(a.surface);
+    s.point(a.p);
+    s.point({a.height,a.pitch});
+    s.small(angle(a.yaw));
+  }
+  s.integer(0);
   for (auto &fx : w.effects) {
     if ((fx.type != Effect::Fatal && fx.type != Effect::Wound && fx.type != Effect::Parry) ||
         sight.at(fx.p) != 2)
@@ -182,7 +203,10 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     if (seen[key])
       throw Error{};
     seen.set(key);
-    bool tracked = o.id == key && o.mark == tick - 1;
+    // A private doorway is not a visible movement segment. Interpolating
+    // from the sleeping position puts the guest eye inside a closed door.
+    bool tracked = o.id == key && o.mark == tick - 1 && !o.inside &&
+                   !(key == t.control.resident && !o.controlled());
     o.id = key;
     o.kind = Kind(r.byte());
     o.owner = int(r.byte()) - 1;
@@ -235,6 +259,20 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       o.checked = r.byte() != 0;
       o.stagger = bounded(r, tick + 100) - 100;
       o.parrying = bounded(r, tick + 200) - 100;
+      o.stance=Stance(r.byte());
+      o.stanceSince=0;
+      o.preparation=0;
+      o.lookPitch=0;
+      if(o.stance>=Stance::Count)throw Error{};
+      if(o.controlled()){
+        o.stanceSince=bounded(r,tick);
+        o.preparation=r.byte();
+        if(o.preparation>(o.kind==Kind::Bowman?drive::drawTicks:drive::heavyTicks))throw Error{};
+        o.lookPitch=(int(r.small())-32768)*pi/32767.f;
+        if(std::abs(o.lookPitch)>drive::pitchLimit+.001f)throw Error{};
+        if(o.owner==player&&(o.order.task==Task::Trade||o.order.task==Task::Deposit))o.order.p=r.point();
+      }
+      if(o.owner==player&&o.controlled()!=(t.control.resident==key))throw Error{};
       if (o.order.task > Task::Sow || o.cargo >= Resource::Count || o.strike > Strike::overhead)
         throw Error{};
       if (o.hp)
@@ -305,9 +343,31 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     m.arrive = bounded(r, tick + tickRate * 10);
     m.a = r.point();
     m.b = r.point();
+    m.draw=float(r.byte())/drive::drawTicks;
+    if(m.draw>1)throw Error{};
+    if(m.draw>0){
+      auto heights=r.point();
+      m.startHeight=heights.x;
+      m.endHeight=heights.z;
+    }
     if (m.owner >= players || m.arrive <= tick)
       throw Error{};
     w.missiles.push_back(m);
+  }
+  w.shafts.clear();
+  while(auto placed=bounded(r,tick+1)){
+    EmbeddedArrow a{};
+    a.tick=placed-1;
+    a.surface=id(r);
+    a.p=r.point();
+    auto values=r.point();
+    a.height=values.x;
+    a.pitch=values.z;
+    a.yaw=(int(r.small())-32768)*pi/32767.f;
+    if(tick-a.tick>EmbeddedArrow::life||std::abs(a.pitch)>pi*.5f+.001f||
+       (a.surface&&(!w.valid(a.surface)||(w.objects[a.surface].kind!=Kind::Range&&
+           w.objects[a.surface].kind!=Kind::Wall)))||w.shafts.size()>=512)throw Error{};
+    w.shafts.push_back(a);
   }
   w.effects.clear();
   for (int type; (type = r.byte()) != 0;) {

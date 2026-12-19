@@ -1,16 +1,18 @@
 #pragma once
 #include "rts/app.hpp"
+#include "first_person.hpp"
 #include "rts/session.hpp"
 #include "ui/canvas.hpp"
 #include <functional>
 #include <format>
 
 namespace battle::rts {
-enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households };
+enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households, Trader };
 
 class Council {
  public:
   Council(Session&,Screen&,bool visible,std::string_view panel,const std::filesystem::path& portraits);
+  FirstPerson viewControl;
   void input(const Input&);
   void move(float seconds);
   void enter(bool match);
@@ -118,10 +120,12 @@ class Council {
   void skills();
   void fields();
   void market();
+  void trader();
   void projects();
   void accounts();
   void help();
   void menu();
+  void eyeHud();
   void status();
   void tip();
 };

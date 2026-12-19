@@ -69,6 +69,7 @@ class Engine {
     std::vector<std::string> names;
     uint32_t count = 0;
   } newcomers_;
+  bool perspective_plants_ = false;
   double cpu_milliseconds_ = 0;
 };
 

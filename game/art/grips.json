@@ -1,0 +1,62 @@
+{
+  "grasp": {
+    "vertices": 18100,
+    "triangles": 36100,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1049,
+      0.6616,
+      0.2821
+    ]
+  },
+  "gloved": {
+    "vertices": 19170,
+    "triangles": 38000,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0953,
+      0.1638,
+      0.1173
+    ]
+  },
+  "plated": {
+    "vertices": 19728,
+    "triangles": 37999,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1045,
+      0.164,
+      0.1253
+    ]
+  },
+  "draw-fingers": {
+    "vertices": 16122,
+    "triangles": 32000,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0808,
+      0.1488,
+      0.1126
+    ]
+  },
+  "vambrace": {
+    "vertices": 2212,
+    "triangles": 4356,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.16,
+      0.168,
+      0.301
+    ]
+  },
+  "grip-forearm": {
+    "vertices": 2112,
+    "triangles": 4032,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0921,
+      0.0975,
+      0.336
+    ]
+  }
+}

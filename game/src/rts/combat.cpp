@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "town/community.hpp"
 #include <format>
 
 namespace battle::rts {
@@ -86,7 +87,7 @@ bool World::attack(Object& u){
     uint32_t dice=hash(config.seed+uint32_t(u.id)*537u+tick*179u);
     u.checked=false;
     u.strike=u.kind==Spear||u.kind==Ram?Strike::thrust:Strike(dice%4);
-    if(!ranged&&u.kind!=Ram&&(v.kind==Guard||v.kind==Champion||v.kind==Spear)&&
+    if(!v.controlled()&&!ranged&&u.kind!=Ram&&(v.kind==Guard||v.kind==Champion||v.kind==Spear)&&
        dot(delta.unit(),{std::sin(v.angle),std::cos(v.angle)})<-.48f && dice%100<21){
       v.parrying=tick+int(duration*contact);
     }
@@ -96,7 +97,7 @@ bool World::attack(Object& u){
     if(ranged){
       int flight=std::max(3,int(distance(v.p,u.p)*tickRate/24));
       missiles.push_back({u.owner,u.id,v.id,tick,tick+flight,damage(u,v),u.p,v.p+v.velocity*(flight*tickSeconds*.75f),fixed});
-    }else if(v.parrying==tick&&u.kind!=Ram){
+    }else if(!v.controlled()&&v.parrying==tick&&u.kind!=Ram){
       effect(Effect::Parry,v);u.checked=true;
     }else hits.push_back({u.id,v.id,damage(u,v),u.strike!=Strike::thrust && u.kind!=Worker});
   }
@@ -154,12 +155,21 @@ bool World::nearTown(int player,Point p)const{
   }
   return false;
 }
-void World::hurt(){
-  impacts();
+void World::hurt(Community* host){
+  impacts(host);
   for(const auto& h:hits){
     auto& v=objects[h.to];
     if(!v.active())continue;
     auto& a=objects[h.from];
+    const int amount=host&&v.controlled()?host->defend(v,a,h.amount,h.projectile,h.release):h.amount;
+    if(host&&a.controlled())
+      host->feedback(a,amount==0?Result::Deflected:amount>=v.hp?Result::Kill:Result::Hit);
+    if(!amount)continue;
+    if(!h.projectile&&a.stance==Stance::Bash&&mobile(v.kind)&&v.kind!=Ram){
+      v.delay=std::max(v.delay,10);
+      v.swing=-1;
+      if(v.controlled())v.pose(Stance::Ready,tick);
+    }
     v.hurt=tick;
     Realm& side=sides[v.owner];
     // A soldier fighting on an expedition is not a raid on their own town.
@@ -168,9 +178,9 @@ void World::hurt(){
       if(side.warning+tickRate*7<tick)notify(v.owner,"Under attack",v.p);
       side.warning=tick;side.alarm=v.p;
     }
-    if(v.hp<=h.amount)kill(v,h.from,h.sever);
+    if(v.hp<=amount)kill(v,h.from,h.sever);
     else{
-      v.hp-=h.amount;
+      v.hp-=amount;
       if(mobile(v.kind)&&v.kind!=Ram&&v.kind!=Trader){
         v.stagger=tick;
         effect(Effect::Wound,v,0,(v.p-a.p).unit());
@@ -215,6 +225,8 @@ void World::advance(Community* host){
     auto dead=[&](int id){return !valid(id);};
     std::erase_if(actors,dead);std::erase_if(structures,dead);std::erase_if(sources,dead);
     std::erase_if(remains,[&](int id){return tick-objects[id].killed>tickRate*22;});
+    std::erase_if(shafts,[&](const EmbeddedArrow& a){return tick-a.tick>EmbeddedArrow::life||
+        (a.surface&&!valid(a.surface));});
     std::erase_if(effects,[&](auto& fx){return tick-fx.tick>(fx.type==Effect::Fatal?20:3)*tickRate;});
   }
   rebuild();
@@ -222,7 +234,7 @@ void World::advance(Community* host){
   updateStock();
   for(int id:actors)if(objects[id].active())unit(objects[id],host);
   motion();
-  hurt();
+  hurt(host);
   victory();
 }
 } // namespace battle::rts

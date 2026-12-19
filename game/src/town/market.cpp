@@ -83,6 +83,11 @@ void Community::prices(int player, TownView &t, Kind next) {
   target[Kit] = std::max({target[Kit], duty.vacancies(),
                           std::min(24, alarm + t.bonus[int(Job::Watch)] + t.bonus[int(Job::Archer)])});
   target[Wood] = std::max(target[Wood], 6 * duty.archers.vacancies());
+  if(m.office.atHome(TradePolicy::Defence)){
+    target[Kit]=std::max(target[Kit],4+duty.vacancies());
+    target[Stone]=std::max(target[Stone],6*spec(Kind::Wall).cost[2]);
+    target[Wood]=std::max(target[Wood],spec(Kind::Barracks).cost[1]);
+  }
   int kits = std::max(0, target[Kit] - t.armour - arriving[Kit]);
   target[Ore] = std::max(target[Ore], kits * 4);
   target[Wood] += kits * 2;
@@ -126,7 +131,7 @@ void Community::marketDay(int player, TownView &t) {
   auto next = [&](int i) -> Resident & { return t.adults[(i + start) % n]; };
   auto available = [&](const Resident &r) {
     const auto &u = w.objects[r.id];
-    return u.kind == Kind::Worker && r.post.duty!=Duty::Shelter && !u.enemy && !u.load && r.choice == Job::Auto &&
+    return !u.controlled() && u.kind == Kind::Worker && r.post.duty!=Duty::Shelter && !u.enemy && !u.load && r.choice == Job::Auto &&
            r.manualUntil <= w.tick && r.freeUntil <= w.tick && !r.fitting && !r.visit.active() &&
            !r.agreement.active();
   };
@@ -265,7 +270,7 @@ void Community::marketDay(int player, TownView &t) {
   if (!m.open)
     return;
   Inventory outstanding = m.wanted;
-  int staffing = t.watchReport(w, player).vacancies();
+  int staffing = t.watchReport(w, player).vacancies()+(m.office.atHome(TradePolicy::Defence)?4:0);
   for (int i = 0; i < n; ++i) {
     auto &r = next(i);
     if (!available(r) || runner[r.family] == -2)

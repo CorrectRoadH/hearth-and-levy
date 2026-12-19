@@ -11,7 +11,7 @@ enum class Charter : uint8_t { Reciprocal, Wages, Commons, Count };
 enum class Delivery : uint8_t { Work, Returning, Export, Import, Count };
 enum class Entry : uint8_t {
   Hired, Service, Personal, Gathered, Stored, Wages, Rations, Refunded, Purchased, Sold, Barter,
-  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, Count
+  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, MarketTax, Count
 };
 std::string_view name(Job);
 std::string_view name(Pact);
@@ -72,6 +72,7 @@ struct Visit {
   people::Slot slot=people::Slot::Count;
   Item garment;
   int buyer=0; // Stable family paying another household to deliver.
+  int levy=0; // Included in the gross sale price, fixed when goods are reserved.
   bool automatic=false,returning=false;
   bool carrying()const{return returning||action==Allocation::Sell||action==Allocation::Deposit||action==Allocation::Neighbour;}
   bool active()const{return action!=Allocation::Count;}
@@ -232,7 +233,23 @@ struct TradeRequest {
   int partner=-1,serial=0;
   bool operator==(const TradeRequest&)const=default;
 };
+enum class TradePolicy : uint8_t { Economy, Tax, Defence, Count };
+enum class TradeOrder : uint8_t { Appoint, Domestic, Foreign, Count };
+struct TradeOffice {
+  int resident=0;
+  TradePolicy domestic=TradePolicy::Economy,foreign=TradePolicy::Economy;
+  // Cumulative amounts from settled transactions. No balance is held here.
+  int collected=0,spent=0,receipts=0;
+  bool atHome(TradePolicy p)const{return resident&&domestic==p;}
+  bool abroad(TradePolicy p)const{return resident&&foreign==p;}
+  int tax(Resource g,int gross)const{
+    if(!atHome(TradePolicy::Tax)||g==Resource::Food||crop(g)||gross<5)return 0;
+    return std::max(1,gross/10);
+  }
+  bool operator==(const TradeOffice&)const=default;
+};
 struct MarketBook {
+  TradeOffice office;
   Inventory goal{{48,110,40,12,16,2,0,0,0,0,0,4,4,4}}; // Gold is the treasury buffer.
   Inventory wanted,offered,price,postBuy,postSell,household;
   std::array<Offer,players> listings{};
@@ -261,6 +278,7 @@ struct Proposal {
   bool operator==(const Proposal&)const=default;
 };
 struct TownView {
+  Control control;
   std::vector<Proposal> plans;
   static constexpr int planLimit=6;
   bool reserved(Kind k,Point p) const;
@@ -288,6 +306,7 @@ struct TownView {
   int balance(const Realm&,Resource)const;
   int& balance(Realm&,Resource);
   const Resident* find(int id)const;
+  Resident* find(int id){return const_cast<Resident*>(static_cast<const TownView&>(*this).find(id));}
   const Family* household(int id)const;
   void log(int tick,const Resident&,Entry,Resource,int quantity,int coins=0,int otherFamily=0);
   void record(int tick,Entry reason,Resource good,int quantity,int coins=0);

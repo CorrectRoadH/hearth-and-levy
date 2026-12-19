@@ -29,7 +29,7 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\battle.exe
 ```
 
-Keep `iso.dll` and `treegen.dll` beside the executable. No external asset checkout or submodule is required.
+Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. No external asset checkout or submodule is required.
 
 ```powershell
 cmake -S engine -B build-engine
@@ -126,6 +126,8 @@ Run one of these commands from the repository root. For a LAN game, run the firs
 | L | Life Skills, including inherited ranks and remaining capacity |
 | U or the population counter | Household supplies, shopping preferences and savings |
 | G or the armour counter | Watch orders, patrol priorities and the roster |
+| T | Trade office, appointments and trade policies |
+| V | Take control of the selected resident or return to town |
 | Ctrl + right click | Advance and engage, including from the minimap |
 | P then click, H, X | Patrol, hold, or end field orders and resume town duty |
 | R | Release from a role and return issued equipment |
@@ -148,6 +150,58 @@ Patrols favour busy or exposed workplaces. Right-click a completed building in W
 
 In Projects, choose Defence and Stone wall. Drag a line of up to 16 sections on clear visible land, starting on an existing section to extend it. Each section costs 12 stone. Fund now checks the entire cost first. Submit plan reserves the route as one project and lets builders work one section at a time. Leave an opening for your workers. Foundations are passable until masonry rises. Raised sections block paths and intercept low arrows. Towers can shoot over nearby walls.
 
+### Trade office
+
+Press **T**, or open **Trade office** from the Market. Appoint an eligible resident and build a market. They finish their current shift before taking a new shipment. Choose one policy at home and another for foreign trade. Changing policy or replacing the trader preserves agreed delivery terms.
+
+| Policy | At home | Foreign trade |
+| --- | --- | --- |
+| Economy | Meet household and town needs. Leave private sales untaxed. | Buy shortages from known suppliers and sell spare stock. |
+| Tax | Keep 10% of eligible private sales of at least five coins, rounded down with a one-coin minimum. Food and crops are exempt. | Sell public surpluses while protecting food, seed and construction reserves. |
+| Defence | Aim for four spare kits above watch vacancies. Raise demand for building and forging supplies. | Seek kits, stone and ore first. Keep defence materials in town. |
+
+Manual orders have priority. Turn **Automatic shipments** off to dispatch only those orders. Urgent food purchases take precedence over routine automatic trade. The office shows settled imports, exports and tax receipts. The host checks stock, ownership, payment, lot availability and delivery.
+
+### First person
+
+Choose an adult in **Residents** and press **V** or use **Take over trader** in the Trade office. The host must accept the request. A resident carrying a household delivery or being fitted must finish it first. Taking over a resident indoors brings them out through their building's entrance. The town keeps running. Use the same build on every machine.
+
+| Input | Action |
+| --- | --- |
+| Mouse, W A S D, Shift | Look, walk and sprint |
+| Hold E while stationary | Work for the town, build, repair, plant, harvest or complete the marked delivery. Press E at a market to start an approved shipment. |
+| Hold F while stationary | Gather wild resources for personal use |
+| Left click with a melee weapon | Strike. Hold for a power attack and release to swing. |
+| Right mouse button | Guard. Time the block to parry. Attack while guarding with a shield to bash. |
+| Bow | Hold left to draw and release to shoot. Right cancels the draw. Aim above distant targets. |
+| Tab | Toggle control hints |
+| V or Escape | Return to the strategy view and resume the resident's schedule |
+
+The host decides movement, work, stamina, hits and arrow impacts. A guest sends a look direction and buttons. Leaving first person preserves cargo ownership and any outstanding shipment. Losing focus releases the mouse. The host clears stale input and returns the resident to their schedule on timeout or disconnect.
+
+First person uses hardware ray tracing for the entire scene, including terrain, TreeGen plants, buildings, people and equipment. It requires hardware ray queries. The overhead camera retains its own rendering mode. The default first-person setting is three primary samples per pixel. The clock controls sunlight, building lamps and sleeping hours in both views. Only visible fixtures contribute light.
+
+Run these examples from the repository root to try a local role. The town must supply and train a guard or archer before the camera can enter that role.
+
+```powershell
+.\build\bin\Release\battle.exe --screen town --as worker --time 145
+.\build\bin\Release\battle.exe --screen town --as guard --time 775 --look 114 -6
+.\build\bin\Release\battle.exe --screen town --as archer --look -51 -13
+.\build\bin\Release\battle.exe --screen town --as trader --look -45 -38
+```
+
+### First-person motion checks
+
+The local input check advances at 60 Hz. Add `--review` with a file prefix and `--sequence` with a start frame between 0 and 108 to write 60 consecutive raw RGBA frames. Repeat with `--depth` and a different prefix for inverse depth. Each pixel occupies four bytes. Without a sequence, the check writes selected frames around movement, attack and recovery. Use a fresh output prefix for each run.
+
+```powershell
+.\build\bin\Release\battle.exe --screen town --as worker --time 145 --smoke --size 960 540 --no-hud --review .\build\axe --sequence 91
+.\build\bin\Release\battle.exe --screen town --as worker --time 145 --smoke --size 960 540 --no-hud --review .\build\axe-depth --sequence 91 --depth
+.\build\bin\Release\test_first_person.exe .\build\bin\Release\art .\build\grips.csv
+```
+
+The pose test checks the grip, elbow, skin, weapon clearance, bow string, release timing and cargo over 60 samples per action. Its optional CSV contains one row per closed hand per frame. Clearance is in metres. For a two-process raid with the guest controlling a trained archer, start `test_raid.exe --direct host 0` and then `test_raid.exe --direct guest PORT` with the printed port.
+
 ### Native checks and art tools
 
 The input checks use a hidden game window. They exercise lobby and council controls, a delivery to a family chest, household preferences and a wall drag. The raid test starts a host and guest over loopback, trains soldiers from residents and attacks the unaided host. For separate processes run `test_raid.exe host 0` and then `test_raid.exe guest PORT` using the port printed by the host.
@@ -164,7 +218,7 @@ The input checks use a hidden game window. They exercise lobby and council contr
 The checkout includes the runtime art. To regenerate the settlement and inventory portraits with BlenderCLI on PATH, run the following from `game`.
 
 ```powershell
-blender.exe tools/art/bake.py art settlement
+blender.exe tools/art/bake.py art grips equipment settlement
 blender.exe tools/art/inventory.py ..\build\items
 Copy-Item -LiteralPath ..\build\items\inventory.rgba -Destination .\art\inventory.rgba
 ```

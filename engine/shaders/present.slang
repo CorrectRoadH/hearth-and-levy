@@ -38,10 +38,10 @@ float3 finishedColour(int2 pixel) {
 // The finished world without the characters, but with their shadows.
 float3 worldAt(int2 pixel) {
   var colour = finishedColour(pixel);
-  if (view.fireCount > 0) {
+  if (view.fireCount + view.lampCount > 0) {
     let point = worldPosition(float2(pixel) + 0.5 + view.jitter, depthBuffer[pixel]);
     let normal = normalBuffer[pixel].xyz;
-    colour += albedoMean[pixel].rgb * fireLight(point, normal);
+    colour += albedoMean[pixel].rgb * (fireLight(point, normal) + lampFill(point, normal));
   }
   colour = shadeWorld(pixel, colour);
   if (view.water == WATER_NONE) { return colour; }

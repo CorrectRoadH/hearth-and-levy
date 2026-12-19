@@ -64,6 +64,9 @@ struct Motion {
   bool selected = false, checked = false;
   int severed = 0;  // lower limb joint detached at a fatal cut
   Strike strike = Strike::right;
+  // Release keeps the last held pose until the drive or follow-through
+  // has taken over. Defaults preserve unassisted fight and work cycles.
+  float highGuard = 0, drawLimit = 1, aimPitch = 0;
   float phase = 1, parry = 0, flinch = 0, death = 0, block = 0;
   bool alive() const { return hp > 0; }
   float duration() const { return durations[size_t(strike)] * (.93f + .14f * seed); }

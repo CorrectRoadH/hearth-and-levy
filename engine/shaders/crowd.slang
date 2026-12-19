@@ -109,7 +109,7 @@ float4 crowdColour(Figure f) : SV_Target {
   let highlight = (gloss+2.0)*0.5*pow(saturate(dot(n,h)),gloss);
   let occlusion = 0.48 + 0.52*smoothstep(0.0,0.78,f.height);
   let rgb = (diffuse*(skyLight+direct) + fresnel*(env*(0.25+metal*0.85)+direct*highlight))*occlusion;
-  return float4(agx(rgb*view.exposure),1.0);
+  return float4(agx((rgb+diffuse*lampFill(f.point,n))*view.exposure),1.0);
 }
 
 struct Foot {

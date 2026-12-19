@@ -1,5 +1,6 @@
 #pragma once
 #include "navigation.hpp"
+#include "direct.hpp"
 #include <deque>
 #include <optional>
 #include <span>
@@ -68,6 +69,19 @@ struct Object {
   int travelBonus=0; // Host-only percent, set for scouting and trade.
   int enemy=0,swing=-1,delay=0,stagger=-100,parrying=-100;
   Strike strike=Strike::right;
+  Stance stance=Stance::Auto;
+  float lookPitch=0;
+  int stanceSince=0;
+  uint8_t preparation=0; // Wind-up ticks retained for the release and let-down poses.
+  int endurance=drive::full, recover=0; // Host only, survives leaving and returning.
+  bool controlled()const{return stance!=Stance::Auto;}
+  void pose(Stance next,int tick){
+    if(stance==next)return;
+    preparation=stance==Stance::WindUp&&(striking(next)||next==Stance::LetDown)
+        ? uint8_t(std::clamp(tick-stanceSince,0,kind==Kind::Bowman?drive::drawTicks:drive::heavyTicks)) : 0;
+    stance=next;
+    stanceSince=tick;
+  }
   bool checked=false;
   int lost=0, kills=0;
   Point impact{};
@@ -111,6 +125,15 @@ struct Missile {
   int owner,from,target,start,arrive,damage;
   Point a,b;
   bool tower;
+  float draw=0, startHeight=0, endHeight=0; // A released, freely aimed arrow.
+  float bowArc()const{return 4.905f*sq((arrive-start)*tickSeconds);}
+  float bowHeight(float t)const{return startHeight+(endHeight-startHeight)*t+bowArc()*t*(1.f-t);}
+};
+struct EmbeddedArrow {
+  static constexpr int life=12*tickRate;
+  int tick=0,surface=0;
+  Point p{};
+  float height=0,yaw=0,pitch=0;
 };
 struct Effect {
   enum Type { Wound, Fatal, Parry, Rubble, Profit, Construction, Dust, Ping } type;
@@ -172,6 +195,7 @@ class World {
   std::vector<int> actors,structures,sources,remains;
   std::vector<Sheep> sheep;
   std::vector<Missile> missiles;
+  std::vector<EmbeddedArrow> shafts;
   std::vector<Effect> effects;
   std::deque<Event> news;
   int tick=0,winner=-1;
@@ -181,7 +205,7 @@ class World {
   friend class Community;
   Neighbours space;
   bool changed=true,hasWalls=false;
-  struct Hit{int from,to,amount;bool sever;};
+  struct Hit{int from,to,amount;bool sever;bool projectile=false;Point release{};};
   std::vector<Hit> hits;
   void generate();
   void vision();
@@ -198,9 +222,10 @@ class World {
   void trade(Object& u);
   void construct(Object& u,int bonus=0);
   bool attack(Object& u);
-  int intercept(const Missile&,float begin,float end)const;
-  void impacts();
-  void hurt();
+  int intercept(const Missile&,float begin,float end,float* firstHit=nullptr)const;
+  void impacts(Community*);
+  void hurt(Community* host=nullptr);
+  bool arrowImpact(Missile&,float begin,float end,Community*);
   void advance(Community* host);
   void unit(Object& u,Community* host);
   void issue(Object& u,Order order,bool append=false);
@@ -209,6 +234,7 @@ class World {
   int acquire(const Object& u,float radius)const;
   int deposit(int player,Kind kind,Point p)const;
   Point nearby(Point origin,float radius,int salt)const;
+  Point streetLanding(const Object& house)const;
   bool walkToDoor(Object&,const Object&);
   bool approach(Object& u,const Object& target,float reach);
   bool walk(Object& u,Point goal,float tolerance=.3f);

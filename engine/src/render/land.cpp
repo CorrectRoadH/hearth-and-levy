@@ -82,7 +82,8 @@ void Land::adopt(Prepared species) {
   kind.follows_ground = species.follows_ground;
   kind.card = std::move(species.card);
   kind.close = std::move(species.close);
-  kind.planted.solid = species.brick || species.body;
+  kind.perspective_only = species.perspective_only;
+  kind.planted.solid = !species.perspective_only && (species.brick || species.body);
   kind.planted.reach = species.reach;
   kind.planted.height = species.height;
   if (species.body) kind.body = std::move(*species.body);
@@ -217,8 +218,9 @@ void Land::buildGround(std::span<const Chunk* const> changed) {
 }
 
 // Tells the hardware where every plant stands that it can meet, and how it leans.
-void Land::placeBodies() {
-  if (!scene || (!is_crooked_ && props.version == placed_props_)) return;
+void Land::placeBodies(bool perspective) {
+  if (!scene || (!is_crooked_ && props.version == placed_props_ && perspective == placed_perspective_)) return;
+  placed_perspective_ = perspective;
   is_crooked_ = false;
   placed_props_ = props.version;
   std::vector<Standing> standing;
@@ -231,10 +233,18 @@ void Land::placeBodies() {
   for (const auto& chunk : chunks_) {
     if (!chunk) continue;
     for (const Instance& item : chunk->instances) {
-      const RayBody& body = kinds_[item.kind & 0xffff]->body;
-      if (!body.structure) continue;
+      const auto& kind = *kinds_[item.kind & 0xffff];
+      const RayBody& body = kind.body;
+      if (!body.structure || (!perspective && kind.perspective_only)) continue;
       const double turn = (item.kind >> 16) * pi / 4, s = std::sin(turn), c = std::cos(turn);
       Vec3 axes[3] = {{c, 0, s}, {0, 1, 0}, {-s, 0, c}};  // rows: x, y and z of the world
+      // Lay each grass patch on the terrain tangent. The same BLAS is
+      // instanced throughout the meadow, never rebuilt as the eye moves.
+      if (perspective && kind.follows_ground) {
+        const double x = item.position.x, z = item.position.z;
+        axes[1] = axes[1] + axes[0] * (groundHeight(x + .5, z) - groundHeight(x - .5, z))
+                          + axes[2] * (groundHeight(x, z + .5) - groundHeight(x, z - .5));
+      }
       if (item.tilt != 0) {
         // Leaning turns upright into the direction that it falls to.
         const double lean = std::sin(item.tilt), up = std::cos(item.tilt);

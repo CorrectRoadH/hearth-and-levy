@@ -1,5 +1,6 @@
 #pragma once
 #include "people/character.hpp"
+#include "people/skin.hpp"
 #include "world.hpp"
 #include "hud.hpp"
 
@@ -13,7 +14,8 @@ class Actors {
   Actors(const std::filesystem::path& directory,bool hardware,bool settlement=false);
   iso_crowd draw(const World&,int local,float alpha,const Screen&,std::span<const int> selection={});
   void reset();
-  void begin(){pieces.clear();poses.clear();}
+  void perspective(Screen& screen,iso_frame& frame);
+  void begin(){pieces.clear();poses.clear();skin.begin();}
   void submit(const people::Person& p,const people::Loadout& kit,const Motion& motion,
               Basis root,float time,int style,V colour){
     characters.compose(p,kit,motion,root,1,time,style,colour,poses.emplace_back(),pieces);
@@ -25,13 +27,16 @@ class Actors {
   friend class Architecture;
   Assets art;
   people::Characters characters;
+  people::WristSkin skin;
   struct Rig {Motion u{};people::Person person{};int tick=-1;};
   std::vector<Rig> rigs;
   std::vector<iso_crowd_instance> poses;
   std::vector<iso_crowd_piece> pieces;
+  struct Subject {size_t body=SIZE_MAX,first=0,hands=0,last=0;} subject;
+  std::vector<uint8_t> instanceMask,pieceMask;
   std::vector<uint8_t> selected;
   void add(uint32_t,Basis,V colour={1,1,1});
-  void human(const World&,const Object&,float alpha,float time,Basis root);
+  void human(const World&,const Object&,float alpha,float time,Basis root,const Screen&,bool own);
   void effects(const World&,int local,float now,const Screen&);
 };
 } // namespace battle::rts
