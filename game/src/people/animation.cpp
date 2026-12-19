@@ -235,6 +235,10 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     if(grip!=Grip::Cart)hand=hand+V{.019f*settle,(s*.006f*settle+.003f*breath)*restWeight,
                 s*.013f*settle+.005f*std::sin(clock-.65f)*restWeight};
     tilt+=.013f*settle;
+    if(k&&!u.emptyRight&&t<=0&&(grip==Grip::Sword||axe)&&u.swingRoom<2.f){
+      auto swing=people::closeCut({hand,tilt,sweep,edgeAngle},u.strike,axe,phase,u.swingRoom,u.checked);
+      hand=swing.hand;tilt=swing.tilt;sweep=swing.sweep;
+    }
     if(t>0)hand=fall.palm(k,hand,shoulder);
     V reach=hand-shoulder;
     if(reach.dot(reach)>.668f*.668f)hand=shoulder+reach.unit()*.668f;

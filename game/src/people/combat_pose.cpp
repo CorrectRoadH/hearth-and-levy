@@ -15,7 +15,81 @@ Key hermite(Key a, Key b, Key va, Key vb, float t) {
   // Continuous angular and linear velocity through the contact key.
   return blend(a, b, ease(t)) + va * (t * (1 - t) * (1 - t)) + vb * (t * t * (t - 1));
 }
+Key arc(Key ready, Key load, Key hit, Key follow, Key stop, float wind, float end, float phase,
+        bool checked) {
+  if (phase < wind)
+    return blend(ready, load, ease(phase / wind));
+  const Key velocity = (follow + load * (-1)) * (1.12f / (end - wind));
+  if (phase < contact)
+    return hermite(load, hit, {}, velocity * (contact - wind), (phase - wind) / (contact - wind));
+  if (checked) {
+    follow = stop;
+    end = .746f;
+  }
+  if (phase < end)
+    return hermite(hit, follow, velocity * ((end - contact) * (checked ? .16f : 1)), {},
+                   (phase - contact) / (end - contact));
+  return blend(follow, ready, ease((phase - end) / (1 - end)));
+}
+// Depth of the blade or axe head in the wielder's frame. These envelopes
+// follow the dimensions of the steel in harness.inl, including the poll.
+// The pommel matters at the top of a descending cut.
+float weaponFront(const WeaponPose &s, bool axe) {
+  auto orientation = yaw(s.sweep) * pitch(s.tilt) * yaw(s.edge);
+  const float x = orientation.x.z, y = orientation.y.z, z = std::abs(orientation.z.z);
+  if (!axe)
+    return std::max({.941f * y + .009f, .089f * y + .159f * std::abs(x) + .025f * z, -.15f * y + .036f});
+  return .005f + std::max({.748f * y + .025f, .596f * y + .041f, -.208f * y + .02f,
+                           -.082f * x + .64f * y + .034f * std::abs(y) + .027f * z,
+                           .188f * x + .617f * y + .134f * std::abs(y) + .025f * z,
+                           .017f * x + .646f * y + .044f * std::abs(y) + .025f * z});
+}
+
 } // namespace
+
+// At close range turn the cut across the guard, then fold the elbow by
+// any remaining excess before the two-bone solve. The hand, grip and
+// cutting edge move as a unit. Never scale a blade to fit a short reach.
+WeaponPose closeCut(WeaponPose key, Strike strike, bool axe, float phase, float room, bool checked) {
+  const float reach = axe ? 1.46f : 1.69f;
+  if (room >= reach + .08f)
+    return key;
+  const bool jab = strike == Strike::thrust && !axe;
+  // Keep the fist outside the chest and let the tip pass across the
+  // guard. As room opens up, blend back to the full-length cut.
+  const float compact = ease((reach - .04f - room) / (reach - .98f));
+  const float theta = std::acos(std::clamp((room - .238f) / (axe ? .793f : .946f), .08f, .95f));
+  const Key ready = {{-.364f, 1.014f + .035f * (key.hand.y - 1.f), .235f}, .31f, theta + .096f, key.edge};
+  Key load, hit;
+  if (strike == Strike::overhead) {
+    load = {{-.481f, 1.836f, .208f}, -.59f, theta + .17f, key.edge};
+    hit = {{-.448f, 1.705f, .337f}, 2.04f, theta, key.edge};
+  } else if (strike == Strike::left) {
+    load = {{-.282f, 1.287f, .208f}, 2.088f, theta + .17f, key.edge};
+    hit = {{-.399f, 1.207f, .337f}, 1.322f, theta, key.edge};
+  } else if (jab) {
+    load = {{-.384f, 1.18f, .208f}, 1.371f, theta + .17f, key.edge};
+    hit = {{-.501f, 1.314f, .337f}, 1.56f, theta, key.edge};
+  } else {
+    load = {{-.481f, 1.561f, .208f}, -.19f, theta + .17f, key.edge};
+    hit = {{-.501f, 1.506f, .337f}, 1.842f, theta, key.edge};
+  }
+  const bool back = strike == Strike::left;
+  const float through = back ? .265f : (jab ? 1.314f : 2.586f);
+  const float rebound = back ? 1.825f : (jab ? 1.17f : .747f);
+  const Key follow = {{-.344f, back ? 1.569f : 1.135f, .218f}, through, theta + .25f, key.edge};
+  const Key stop = {{-.46f, back ? 1.17f : 1.51f, .182f}, rebound, theta + .096f, key.edge};
+  const auto close = arc(ready, load, hit, follow, stop, .306f, .759f, phase, checked);
+  key = blend(key, close, compact);
+  // Round off the last two centimetres of travel as the blade binds.
+  const float gap = room - weaponFront(key, axe) - key.hand.z;
+  if (gap < .02f) {
+    auto over = .02f - gap;
+    key.hand.z -= over >= .04f ? -gap : over * over / .08f;
+  }
+  return key;
+}
+
 static WeaponPose strikePath(Strike strike, bool axe, float phase, float stride, float run, float breath,
                              float style, float bounce, bool checked) {
   const Key ready = {{-.348f, .959f + .076f * style + bounce, .28f + .17f * stride + .008f * breath},
@@ -71,19 +145,7 @@ static WeaponPose strikePath(Strike strike, bool axe, float phase, float stride,
     follow = {{.104f, 1.081f, .552f}, 1.94f, .976f, -.449f};
     stop = {{-.439f, 1.413f, .391f}, .98f, -.51f, -.73f};
   }
-  if (phase < wind)
-    return blend(ready, load, ease(phase / wind));
-  const Key velocity = (follow + load * (-1)) * (1.12f / (end - wind));
-  if (phase < contact)
-    return hermite(load, hit, {}, velocity * (contact - wind), (phase - wind) / (contact - wind));
-  if (checked) {
-    follow = stop;
-    end = .746f;
-  }
-  if (phase < end)
-    return hermite(hit, follow, velocity * ((end - contact) * (checked ? .16f : 1)), {},
-                   (phase - contact) / (end - contact));
-  return blend(follow, ready, ease((phase - end) / (1 - end)));
+  return arc(ready, load, hit, follow, stop, wind, end, phase, checked);
 }
 
 WeaponPose swingPose(Strike strike, bool axe, float phase, float stride, float run, float breath,

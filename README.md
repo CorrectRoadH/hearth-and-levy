@@ -202,6 +202,19 @@ The local input check advances at 60 Hz. Add `--review` with a file prefix and `
 
 The pose test checks the grip, elbow, skin, weapon clearance, bow string, release timing and cargo over 60 samples per action. Its optional CSV contains one row per closed hand per frame. Clearance is in metres. For a two-process raid with the guest controlling a trained archer, start `test_raid.exe --direct host 0` and then `test_raid.exe --direct guest PORT` with the printed port.
 
+#### Fighting another town
+
+Run `ctest --test-dir build -C Release -R encounter_ --output-on-failure` to play four encounters over TCP loopback. Each town recruits a resident through its watch plan and sends them on patrol. The guest takes over with the first-person controller. Its opponent continues under town orders.
+
+| Scenario | What the test checks |
+| --- | --- |
+| `melee` | Time a parry, hold a block, then land quick and heavy cuts. Confirm the kill on both sides. |
+| `bow` | Lead a moving guard with two fully drawn arrows. The host resolves the impacts. |
+| `shield` | Stop two incoming arrows. The host charges stamina and preserves health. |
+| `death` | Lose the controlled resident. Check the enemy kill, the town roster, the return to command view and the loss of sight. |
+
+For separate processes, run `test_encounter.exe melee host 0`, then run `test_encounter.exe melee guest PORT` in a second terminal using the printed port. Replace `melee` with the same scenario on both sides. These checks bind to loopback. A physical LAN test needs two machines.
+
 ### Native checks and art tools
 
 The input checks use a hidden game window. They exercise lobby and council controls, a delivery to a family chest, household preferences and a wall drag. The raid test starts a host and guest over loopback, trains soldiers from residents and attacks the unaided host. For separate processes run `test_raid.exe host 0` and then `test_raid.exe guest PORT` using the port printed by the host.

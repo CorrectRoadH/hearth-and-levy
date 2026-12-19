@@ -9,6 +9,7 @@ struct WeaponPose {
 };
 WeaponPose swingPose(Strike strike, bool axe, float phase, float stride, float run, float breath, float style,
                      float bounce, bool checked, float highGuard = 0);
+WeaponPose closeCut(WeaponPose key, Strike strike, bool axe, float phase, float room, bool checked);
 struct DrawPose {
   V bow, nock;
   float open, anchor, release;

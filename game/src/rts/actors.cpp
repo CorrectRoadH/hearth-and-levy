@@ -8,6 +8,39 @@ namespace {
 Basis ground(Point p,float angle=0){
   return shift({p.x,heightAt(p.x,p.z),p.z})*yaw(angle);
 }
+// Only visible residents can influence a pose. The fixed-tick hit is
+// independent of either player's camera and all presentation smoothing.
+float swingRoom(const World& w,const Object& o,Basis root,float a,const Motion& u,
+                const Screen& screen,std::span<const int> controlled){
+  const Point at{root.p.x,root.p.z}, front{root.z.x,root.z.z};
+  float room=3.f;
+  for(int id:controlled){
+    const auto& v=w.objects[id];
+    if(!w.enemy(o.owner,v.owner))continue;
+    const Point d=v.prev+(v.p-v.prev)*a-at;
+    const float along=dot(d,front);
+    if(along<=0.f||d.sq()>2.8f*2.8f)continue;
+    const float range=std::sqrt(d.sq());
+    const float alignment=ease((along/range-.42f)/.46f);
+    float clearance=.203f;
+    if(v.kind==Guard||v.kind==Spear||v.kind==Champion){
+      const float facing=-dot(d,drive::forward(v.angle))/range;
+      const float raised=v.stance==Stance::Guard||v.stance==Stance::Bash?1.f:0.f;
+      const float cover=id==screen.subject?screen.brace:raised;
+      // Keep the deflection through the rebound if the player lets
+      // go immediately after a parry. Both views use the host event.
+      const float deflect=1.f-ease((w.tick-1+a-v.parrying-2.f)/4.f);
+      // A lowered shield still projects beyond the body. A backhand
+      // meets the near rim of the convex board.
+      const float rim=o.strike==Strike::left?wave(u.phase,.28f,contact,.86f):0.f;
+      const float board=.148f+(.126f-.073f*rim)*std::max(deflect,cover);
+      clearance+=board*ease((facing-.19f)/.59f);
+    }
+    const float gap=std::max(.47f,(range-clearance*people::bodyScale(v.appearance))/u.scale());
+    room=std::min(room,std::lerp(2.6f,gap,alignment));
+  }
+  return room;
+}
 bool inFrame(const Screen& s,Point p,float margin){
   if(s.subject)return s.inSight(p,margin);
   Point q=s.project(p);
@@ -80,9 +113,15 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
       default:kit.gear.cargo=people::Cargo::Fruit;break;
     }
   }
-  u.burden=kit.burden();
-  float animTick=o.alive()?float(w.tick-1)+a:float(o.killed);
+
+  const float animTick=o.alive()?float(w.tick-1)+a:float(o.killed);
   u.phase=actionPhase(o,animTick);
+  if(o.alive()){
+    const auto grip=kit.grip();
+    u.swingRoom=(grip==Grip::BattleAxe||grip==Grip::Sword)&&!controlled.empty()
+      ?swingRoom(w,o,root,a,u,screen,controlled):3.f;
+  }
+  u.burden=kit.burden();
   u.drawLimit=o.stance==Stance::Loose?(contact-.028f)*o.preparation/drive::drawTicks:1.f;
   u.aimPitch=o.controlled()?o.lookPitch:0.f;
   u.highGuard=o.stance==Stance::Quick&&o.kind!=Spear&&o.preparation
@@ -228,6 +267,11 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
 iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen,std::span<const int> selection){
   begin();
   subject={};
+  controlled.clear();
+  for(int id:w.actors){
+    const auto &o=w.objects[id];
+    if(o.controlled()&&o.active()&&w.visible(local,o))controlled.push_back(id);
+  }
   rigs.resize(w.objects.size());selected.assign(w.objects.size(),0);
   for(int id:selection)if(w.valid(id))selected[id]=1;
   const float time=std::max(0.f,(w.tick-1+alpha)*tickSeconds);

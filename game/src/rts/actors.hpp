@@ -35,6 +35,7 @@ class Actors {
   struct Subject {size_t body=SIZE_MAX,first=0,hands=0,last=0;} subject;
   std::vector<uint8_t> instanceMask,pieceMask;
   std::vector<uint8_t> selected;
+  std::vector<int> controlled;
   void add(uint32_t,Basis,V colour={1,1,1});
   void human(const World&,const Object&,float alpha,float time,Basis root,const Screen&,bool own);
   void effects(const World&,int local,float now,const Screen&);

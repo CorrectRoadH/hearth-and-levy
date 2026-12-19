@@ -105,6 +105,13 @@ if(BUILD_TESTING)
   target_link_libraries(test_watch PRIVATE multiplayer)
   add_test(NAME watch COMMAND test_watch)
 
+  add_executable(test_encounter tests/test_encounter.cpp src/play/first_person.cpp)
+  target_link_libraries(test_encounter PRIVATE battle_art multiplayer)
+  foreach(scenario IN ITEMS melee bow shield death)
+    add_test(NAME encounter_${scenario} COMMAND test_encounter ${scenario})
+    set_tests_properties(encounter_${scenario} PROPERTIES TIMEOUT 90)
+  endforeach()
+
   add_executable(test_raid tests/test_raid.cpp)
   target_link_libraries(test_raid PRIVATE multiplayer)
   add_test(NAME raid COMMAND test_raid)

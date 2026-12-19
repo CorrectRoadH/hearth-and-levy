@@ -57,6 +57,7 @@ struct Motion {
   float facing = 0, lastFacing = 0, gait = 0, running = 0, stride = 0, seed = 0;
   int side = 0, wing = 0, hp = 100;
   float targetDistance=1.25f;
+  float swingRoom=3.f; // usable forward space in the local combat pose
   float burden=0; // effective load for foot placement, normalised to a heavy basket
   bool sampledPhase=false; // Strategy playback already interpolates the server tick.
   bool emptyLeft=false,emptyRight=false,planted=false;

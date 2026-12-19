@@ -227,6 +227,113 @@ struct Rig {
   }
 };
 
+// Use the actual forged meshes. A centreline check alone misses the axe
+// beard, the poll and the quillons as the wrist turns over.
+void incomingCuts(const Assets &assets) {
+  int samples = 0;
+  for (bool axe : {false, true}) {
+    current = axe ? Grip::BattleAxe : Grip::Sword;
+    std::vector<V> blade;
+    for (const auto &v : assets.mesh.vertices)
+      if (v.joint == unsigned(axe ? Joint::Axe : Joint::MainHand))
+        blade.push_back({v.position[0], v.position[1], v.position[2]});
+    check(!blade.empty(), "weapon geometry missing");
+    for (auto cut : {Strike::right, Strike::left, Strike::thrust, Strike::overhead}) {
+      for (float room : {.47f, .59f, .75f, .97f, 1.14f, 1.28f, 1.54f}) {
+        Motion u;
+        u.strike = cut;
+        u.swingRoom = room;
+        u.sampledPhase = true;
+        u.seed = .427f;
+        u.stature = 1.f / u.scale();
+        stepFeet(u, true);
+        V follow;
+        for (bool checked : {false, true}) {
+          u.checked = checked;
+          V previous;
+          for (frame = 0; frame <= 60; ++frame) {
+            u.phase = frame == 35 ? contact : frame / 60.f;
+            iso_crowd_instance pose;
+            animate(u, pose, 1, u.phase, 31, current);
+            const auto item = joint(pose, Joint::MainHand);
+            check(item.p.z > .055f, "grip behind chest");
+            check(frame == 0 || length(item.p - previous) < .13f, "jump in grip position");
+            check(std::abs(length(item.y) - 1.f) < .001f, "weapon changed length");
+            previous = item.p;
+            float front = -2;
+            for (V vertex : blade)
+              front = std::max(front, item.at(vertex).z);
+            check(front <= room + .001f, "weapon through guard");
+            if (u.phase == contact && room <= 1.28f)
+              check(front > room - .07f, "cut stopped before contact");
+            if (frame == 45) {
+              const V tip = item.at({0, axe ? .72f : .94f, 0});
+              if (checked)
+                check(length(tip - follow) > .09f, "blocked cut followed through");
+              else
+                follow = tip;
+            }
+            ++samples;
+          }
+        }
+      }
+    }
+  }
+  std::printf("%d incoming sword and axe poses checked against weapon geometry.\n", samples);
+}
+
+// Replay a point-blank overhead parry through the renderer's real actor
+// path, including the frame where the owner starts lowering the shield.
+void shieldRecovery(Rig &r) {
+  using namespace battle::rts;
+  Settings settings;
+  settings.fog = false;
+  settings.slots[1].faction = Faction::Medieval;
+  World w(settings, [](World &town) {
+    town.spawn(Kind::Worker, 0, {-.605f, 0});
+    town.spawn(Kind::Guard, 1, {.605f, 0});
+  });
+  auto &attacker = w.objects[w.actors[0]];
+  auto &guard = w.objects[w.actors[1]];
+  while (!canWearArmour(bodyFor(guard.appearance)))
+    ++guard.appearance;
+  attacker.swing = 0;
+  attacker.strike = Strike::overhead;
+  attacker.checked = true;
+  guard.stance = Stance::Guard;
+  guard.parrying = contactTick(attacker);
+  Screen screen;
+  screen.subject = guard.id;
+  screen.brace = 1;
+  screen.lens.eye[0] = guard.p.x;
+  screen.lens.eye[1] = heightAt(guard.p.x, guard.p.z) + eyeHeight(guard);
+  screen.lens.eye[2] = guard.p.z;
+  screen.lens.yaw = guard.angle;
+  screen.lens.pitch = -.217f;
+  w.tick = guard.parrying + 1;
+  auto clearance = [&]() {
+    const auto crowd = r.scene.draw(w, 1, 0, screen);
+    check(crowd.count == (screen.subject ? 3u : 2u), "missing duellist");
+    const auto axe = joint(crowd.instances[0], Joint::Axe);
+    check(length(axe.y) > .8f, "attacker lost axe");
+    float nearest = 10.f;
+    for (const auto &v : r.assets.mesh.vertices)
+      if (v.joint == unsigned(Joint::Axe))
+        nearest = std::min(nearest, guard.p.x - axe.at({v.position[0], v.position[1], v.position[2]}).x);
+    return nearest;
+  };
+  float contactGap = clearance();
+  check(contactGap > .4f && contactGap < .61f, "axe did not meet the guard");
+  ++w.tick;
+  guard.stance = Stance::Ready;
+  screen.brace = .25f;
+  check(clearance() > .4f, "axe slipped behind the shield during recovery");
+  guard.stance = Stance::Auto;
+  screen.subject = 0;
+  check(clearance() < .3f, "first-person correction leaked into ordinary combat");
+  r.scene.reset();
+}
+
 void release() {
   // The same frame sampled immediately either side of an early release
   // must agree for the wearer and for another player looking at them.
@@ -317,6 +424,8 @@ int main(int argc, char **argv) {
   }
   Rig r(argv[1]);
   lightTown(r);
+  incomingCuts(r.assets);
+  shieldRecovery(r);
   for (auto person : {Person{}, Person{Body::Female, Hair::Tied, Beard::None, .14f, .947f}}) {
     Loadout kit;
     kit.clothes.gloves = Gloves::Leather;
