@@ -1,0 +1,852 @@
+{
+  "house-sill": {
+    "vertices": 54024,
+    "triangles": 27580,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.33,
+      3.164,
+      1.41
+    ]
+  },
+  "house-joinery": {
+    "vertices": 74008,
+    "triangles": 40492,
+    "degenerate_filtered": 40,
+    "dimensions": [
+      3.503,
+      3.2905,
+      4.0468
+    ]
+  },
+  "house-slate": {
+    "vertices": 151160,
+    "triangles": 78112,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.694,
+      2.9861,
+      2.72
+    ]
+  },
+  "site-sill": {
+    "vertices": 5448,
+    "triangles": 3168,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.33,
+      2.54,
+      0.728
+    ]
+  },
+  "site-scaffold": {
+    "vertices": 3672,
+    "triangles": 2172,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.516,
+      3.5272,
+      3.1693
+    ]
+  },
+  "site-material": {
+    "vertices": 3564,
+    "triangles": 2144,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.2916,
+      1.6841,
+      1.0664
+    ]
+  },
+  "flag": {
+    "vertices": 388,
+    "triangles": 560,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.972,
+      0.1667,
+      2.077
+    ]
+  },
+  "stone-bank": {
+    "vertices": 24336,
+    "triangles": 11508,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.447,
+      3.2973,
+      2.5018
+    ]
+  },
+  "iron-lode": {
+    "vertices": 59402,
+    "triangles": 28034,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.4166,
+      3.3199,
+      2.3068
+    ]
+  },
+  "villa-base": {
+    "vertices": 5808,
+    "triangles": 3376,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.33,
+      3.1685,
+      0.742
+    ]
+  },
+  "villa-wall": {
+    "vertices": 9376,
+    "triangles": 8220,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.401,
+      2.9785,
+      3.1645
+    ]
+  },
+  "villa-top": {
+    "vertices": 14204,
+    "triangles": 8260,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.58,
+      3.1896,
+      1.1075
+    ]
+  },
+  "cottage-base": {
+    "vertices": 5712,
+    "triangles": 3320,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.33,
+      3.1685,
+      0.742
+    ]
+  },
+  "cottage-wall": {
+    "vertices": 7736,
+    "triangles": 6144,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.401,
+      3.064,
+      2.57
+    ]
+  },
+  "cottage-top": {
+    "vertices": 6488,
+    "triangles": 5780,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.255,
+      2.8605,
+      0.693
+    ]
+  },
+  "hall-base": {
+    "vertices": 6696,
+    "triangles": 3896,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.26,
+      3.03,
+      0.831
+    ]
+  },
+  "hall-wall": {
+    "vertices": 14966,
+    "triangles": 8680,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.359,
+      4.1254,
+      4.4965
+    ]
+  },
+  "hall-top": {
+    "vertices": 34180,
+    "triangles": 19720,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.64,
+      3.9444,
+      5.334
+    ]
+  },
+  "manor-base": {
+    "vertices": 8136,
+    "triangles": 4736,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.01,
+      3.772,
+      0.84
+    ]
+  },
+  "manor-wall": {
+    "vertices": 40256,
+    "triangles": 23232,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.474,
+      4.6185,
+      6.1065
+    ]
+  },
+  "manor-top": {
+    "vertices": 44048,
+    "triangles": 25468,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.548,
+      4.3239,
+      3.4466
+    ]
+  },
+  "keep-base": {
+    "vertices": 10808,
+    "triangles": 6300,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      7.018,
+      6.396,
+      0.872
+    ]
+  },
+  "keep-wall": {
+    "vertices": 68996,
+    "triangles": 37148,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      7.0192,
+      6.4829,
+      5.347
+    ]
+  },
+  "keep-top": {
+    "vertices": 30696,
+    "triangles": 18568,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.71,
+      4.3818,
+      4.6095
+    ]
+  },
+  "forum-base": {
+    "vertices": 13920,
+    "triangles": 7840,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.95,
+      5.836,
+      0.7745
+    ]
+  },
+  "forum-wall": {
+    "vertices": 18132,
+    "triangles": 15772,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.7917,
+      5.483,
+      4.16
+    ]
+  },
+  "forum-top": {
+    "vertices": 46688,
+    "triangles": 27940,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      6.06,
+      5.5887,
+      4.6558
+    ]
+  },
+  "temple-base": {
+    "vertices": 10848,
+    "triangles": 6304,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.166,
+      7.4455,
+      1.1885
+    ]
+  },
+  "temple-wall": {
+    "vertices": 29364,
+    "triangles": 30956,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.73,
+      6.269,
+      4.568
+    ]
+  },
+  "temple-top": {
+    "vertices": 33236,
+    "triangles": 20984,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.368,
+      6.982,
+      1.7411
+    ]
+  },
+  "house-walls1": {
+    "vertices": 8396,
+    "triangles": 4788,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.598,
+      3.3885,
+      3.8545
+    ]
+  },
+  "house-roof1": {
+    "vertices": 23824,
+    "triangles": 20412,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.64,
+      3.0636,
+      2.6653
+    ]
+  },
+  "house-walls2": {
+    "vertices": 17604,
+    "triangles": 10756,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.598,
+      3.3885,
+      2.5905
+    ]
+  },
+  "house-roof2": {
+    "vertices": 11980,
+    "triangles": 7828,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.6737,
+      2.9471,
+      2.355
+    ]
+  },
+  "hall-walls1": {
+    "vertices": 9464,
+    "triangles": 5340,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.491,
+      3.7025,
+      4.1975
+    ]
+  },
+  "hall-roof1": {
+    "vertices": 33316,
+    "triangles": 27548,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.566,
+      3.8998,
+      2.9734
+    ]
+  },
+  "hall-walls2": {
+    "vertices": 23144,
+    "triangles": 13528,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.491,
+      3.7025,
+      2.7055
+    ]
+  },
+  "hall-roof2": {
+    "vertices": 20820,
+    "triangles": 12716,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.5634,
+      3.272,
+      2.355
+    ]
+  },
+  "manor-walls1": {
+    "vertices": 22856,
+    "triangles": 12432,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.409,
+      4.5505,
+      6.6735
+    ]
+  },
+  "manor-roof1": {
+    "vertices": 39256,
+    "triangles": 22820,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.524,
+      4.5895,
+      3.5873
+    ]
+  },
+  "manor-walls2": {
+    "vertices": 38076,
+    "triangles": 21404,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.409,
+      4.8361,
+      5.0245
+    ]
+  },
+  "manor-roof2": {
+    "vertices": 21450,
+    "triangles": 12648,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.4891,
+      4.9619,
+      3.096
+    ]
+  },
+  "villa-walls1": {
+    "vertices": 8680,
+    "triangles": 6916,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.402,
+      3.509,
+      2.467
+    ]
+  },
+  "villa-roof1": {
+    "vertices": 13070,
+    "triangles": 8456,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.6223,
+      3.678,
+      1.4874
+    ]
+  },
+  "villa-walls2": {
+    "vertices": 15734,
+    "triangles": 16836,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.4025,
+      3.509,
+      4.0535
+    ]
+  },
+  "villa-roof2": {
+    "vertices": 13980,
+    "triangles": 8360,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.5409,
+      2.927,
+      2.7789
+    ]
+  },
+  "cottage-walls1": {
+    "vertices": 7844,
+    "triangles": 5252,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.402,
+      3.509,
+      2.467
+    ]
+  },
+  "cottage-roof1": {
+    "vertices": 1864,
+    "triangles": 1484,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.236,
+      2.722,
+      1.409
+    ]
+  },
+  "cottage-walls2": {
+    "vertices": 7492,
+    "triangles": 4524,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.402,
+      3.509,
+      2.467
+    ]
+  },
+  "cottage-roof2": {
+    "vertices": 13564,
+    "triangles": 7840,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.5065,
+      3.125,
+      1.1883
+    ]
+  },
+  "farm-fence": {
+    "vertices": 21330,
+    "triangles": 9468,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.408,
+      4.429,
+      1.1672
+    ]
+  },
+  "farm-shed": {
+    "vertices": 8800,
+    "triangles": 7720,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.3082,
+      1.0621,
+      2.0929
+    ]
+  },
+  "pasture-fence": {
+    "vertices": 4476,
+    "triangles": 2388,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.986,
+      6.0387,
+      1.4315
+    ]
+  },
+  "pasture-shelter": {
+    "vertices": 13172,
+    "triangles": 6604,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.4715,
+      3.7704,
+      2.8084
+    ]
+  },
+  "ewe": {
+    "vertices": 997,
+    "triangles": 1966,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5087,
+      1.2418,
+      0.5817
+    ]
+  },
+  "ewe-fleece": {
+    "vertices": 24150,
+    "triangles": 46000,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.6861,
+      1.2169,
+      0.7711
+    ]
+  },
+  "ewe-head": {
+    "vertices": 3827,
+    "triangles": 7130,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.619,
+      0.7113,
+      0.4216
+    ]
+  },
+  "ewe-fore": {
+    "vertices": 350,
+    "triangles": 680,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.157,
+      0.1643,
+      0.4902
+    ]
+  },
+  "ewe-hind": {
+    "vertices": 350,
+    "triangles": 680,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.194,
+      0.2329,
+      0.4852
+    ]
+  },
+  "stalls": {
+    "vertices": 25168,
+    "triangles": 27348,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.5659,
+      4.0488,
+      1.8071
+    ]
+  },
+  "market-roofs": {
+    "vertices": 9982,
+    "triangles": 13196,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.5473,
+      4.4941,
+      3.818
+    ]
+  },
+  "exchange": {
+    "vertices": 23556,
+    "triangles": 13880,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.3725,
+      4.9854,
+      3.2645
+    ]
+  },
+  "exchange-roof": {
+    "vertices": 17004,
+    "triangles": 10670,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.851,
+      4.911,
+      1.8524
+    ]
+  },
+  "loom-house": {
+    "vertices": 18008,
+    "triangles": 13666,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.037,
+      4.1156,
+      2.932
+    ]
+  },
+  "loom-canopy": {
+    "vertices": 18072,
+    "triangles": 10824,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.056,
+      3.7599,
+      3.9884
+    ]
+  },
+  "hide-yard": {
+    "vertices": 19672,
+    "triangles": 13216,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.0844,
+      4.0115,
+      2.932
+    ]
+  },
+  "hide-roof": {
+    "vertices": 14728,
+    "triangles": 8592,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.056,
+      2.6451,
+      1.2831
+    ]
+  },
+  "tailor-shop": {
+    "vertices": 19716,
+    "triangles": 18992,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.2525,
+      3.809,
+      2.932
+    ]
+  },
+  "tailor-shade": {
+    "vertices": 18876,
+    "triangles": 12972,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.056,
+      3.9613,
+      3.7808
+    ]
+  },
+  "headframe": {
+    "vertices": 5706,
+    "triangles": 3400,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.889,
+      3.5065,
+      3.263
+    ]
+  },
+  "mine-winches": {
+    "vertices": 12819,
+    "triangles": 11290,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.1185,
+      1.6854,
+      3.3584
+    ]
+  },
+  "forge-base": {
+    "vertices": 8328,
+    "triangles": 4848,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.929,
+      4.3681,
+      0.642
+    ]
+  },
+  "forge-work": {
+    "vertices": 14598,
+    "triangles": 8132,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.916,
+      4.4744,
+      2.6228
+    ]
+  },
+  "forge-roof": {
+    "vertices": 20628,
+    "triangles": 12008,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.304,
+      3.8043,
+      2.9336
+    ]
+  },
+  "barracks-base": {
+    "vertices": 7416,
+    "triangles": 4316,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.623,
+      3.416,
+      0.914
+    ]
+  },
+  "barracks-hall": {
+    "vertices": 23762,
+    "triangles": 14488,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.983,
+      4.3725,
+      2.7905
+    ]
+  },
+  "barracks-roof": {
+    "vertices": 28632,
+    "triangles": 17056,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.3274,
+      4.1416,
+      3.0678
+    ]
+  },
+  "bow-yard": {
+    "vertices": 12780,
+    "triangles": 15468,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.822,
+      3.9952,
+      2.1288
+    ]
+  },
+  "bow-shed": {
+    "vertices": 6782,
+    "triangles": 4428,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      5.584,
+      1.7125,
+      3.3025
+    ]
+  },
+  "tower-sill": {
+    "vertices": 240,
+    "triangles": 140,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      2.548,
+      2.548,
+      0.911
+    ]
+  },
+  "tower-shaft": {
+    "vertices": 11126,
+    "triangles": 5978,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      2.4368,
+      3.0147,
+      5.64
+    ]
+  },
+  "tower-watch": {
+    "vertices": 1812,
+    "triangles": 1368,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      2.818,
+      2.818,
+      4.2755
+    ]
+  },
+  "wall-sill": {
+    "vertices": 3144,
+    "triangles": 1824,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      2.004,
+      1.336,
+      0.779
+    ]
+  },
+  "wall-face": {
+    "vertices": 2808,
+    "triangles": 1636,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.877,
+      1.2182,
+      1.663
+    ]
+  },
+  "wall-battlement": {
+    "vertices": 480,
+    "triangles": 240,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.892,
+      1.5058,
+      1.0883
+    ]
+  }
+}

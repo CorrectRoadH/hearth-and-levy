@@ -13,6 +13,7 @@ extern bool open;
 HWND windowFor(Screen& screen,bool hidden);
 void pump();
 namespace rts {
+int playTown(int argc,char** argv);
 int inspectCharacters(int argc,char** argv);
 }
 } // namespace battle

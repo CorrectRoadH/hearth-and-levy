@@ -9,7 +9,7 @@ enum class Joint : unsigned {
   Sallet, Visor, Round, Mantle, Scabbard, Axe, Count
 };
 static_assert(unsigned(Joint::Count)==ISO_CROWD_JOINTS);
-enum class Grip { Sword, Spear, Bow, Tool, Cart, BattleAxe, Pick, Mallet, Relaxed, Chop, Mine, Hammer, Pluck, Carry, Timber, Stone, Ore };
+enum class Grip { Sword, Spear, Bow, Tool, Cart, BattleAxe, Pick, Mallet, Relaxed, Chop, Mine, Hammer, Pluck, Shear, Sow, Reap, Carry, Timber, Stone, Ore };
 void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, int id,
              Grip grip=Grip::Sword);
 } // namespace battle

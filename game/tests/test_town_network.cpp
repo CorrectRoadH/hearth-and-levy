@@ -37,11 +37,26 @@ void process(bool host, int port) {
     }
     if (s.ledger() && !s.ledger()->adults.empty()) {
       if (!requested) {
+        int resident=s.ledger()->adults.front().id;
+        s.command({Verb::TimeOff, int(host?Job::Timber:Job::Stone),0,{},{resident}});
+        s.command({Verb::Charter,int(host?Charter::Commons:Charter::Wages)});
+        s.command({Verb::Reserve,int(Resource::Wood),host?120:170});
+        s.command({Verb::TradePolicy,0});
         s.command({Verb::Pledge, int(Job::Ore), host ? 2 : 4});
         s.command({Verb::Train, int(Kind::Worker), 0, {}, {s.world->sides[s.local].base}});
         requested = true;
       }
       if (s.world->tick == 600) {
+        auto& r=s.ledger()->adults.front();
+        check(r.outings>=1&&r.possessions[host?Resource::Wood:Resource::Stone]>0,"private foraging");
+        check(!r.earned&&!s.ledger()->market.automatic&&!s.ledger()->history.empty(),"unpaid free time and private journal");
+        check(s.ledger()->charter==(host?Charter::Commons:Charter::Wages),"private charter");
+        check(s.ledger()->market.goal[Resource::Wood]==(host?120:170),"private demand");
+        int wages=0,meals=0;
+        for(auto& resident:s.ledger()->adults)if(resident.agreement.publicWork()){
+          wages+=resident.agreement.coins;meals+=resident.agreement.meals;
+        }
+        check(wages==s.ledger()->heldCoins&&meals==s.ledger()->heldMeals,"escrow mismatch");
         check(s.ledger()->bonus[int(Job::Ore)] == (host ? 2 : 4), "private bonus");
         check(s.ledger()->adults.size() == 8 && s.world->sides[s.local].trained == 0, "spawn bypass");
         check(s.world->count(s.local, Kind::Town) == 1, "construction");
@@ -51,6 +66,9 @@ void process(bool host, int port) {
         }
         std::printf("tick %d slot %d, %u received snapshots, %zu households, %zu adults\n", s.world->tick,
                     s.local, s.verified, s.ledger()->families.size(), s.ledger()->adults.size());
+        std::printf("Own stock %d, charter %d, reserve %d, journal %zu, held %d coins %d meals\n",
+          r.possessions[host?Resource::Wood:Resource::Stone],int(s.ledger()->charter),
+          s.ledger()->market.goal[Resource::Wood],s.ledger()->history.size(),wages,meals);
         if (host)
           std::this_thread::sleep_for(180ms);
         return;
@@ -81,8 +99,10 @@ int main(int argc, char **argv) {
   check(guest.mode == Mode::Guest, "lobby");
   auto me = guest.settings.slots[guest.local];
   me.ready = true;
+  me.team=0; // A guest must not unilaterally take the host's shared vision.
   guest.ready(me);
   pump(45);
+  check(host.settings.slots[1].team==1,"guest changed host-approved teams");
   check(host.start(), "ready");
   pump(65);
   check(guest.ledger() && guest.ledger()->adults.size() == 8, "initial view");
@@ -90,6 +110,9 @@ int main(int argc, char **argv) {
   check(!guest.world->valid(home), "unseen building");
   guest.update(120);
   check(guest.world->tick == 0, "guest advanced time");
+  guest.command({Verb::Reserve,int(Resource::Wood),310});
+  guest.command({Verb::Charter,int(Charter::Wages)});
+  guest.command({Verb::TimeOff,int(Job::Timber),0,{},{guest.ledger()->adults.front().id}});
   guest.command({Verb::Pledge, int(Job::Food), 5});
   guest.command({Verb::Assign, int(Job::Watch), 0, {}, {host.ledger()->adults[0].id}});
   pump(30);
@@ -100,6 +123,9 @@ int main(int argc, char **argv) {
         "cross-player write");
   check(host.ledger()->adults[0].choice == Job::Auto, "stolen resident");
   check(guest.status == "Choose your own residents.", "missing rejection");
+  check(guest.ledger()->market.goal[Resource::Wood]==310&&host.ledger()->market.goal[Resource::Wood]==110,
+        "cross-player reserve");
+  check(guest.ledger()->adults.front().preference==Job::Timber,"guest personal command");
   host.pause(true);
   pump(20);
   host.update(4);
@@ -108,4 +134,13 @@ int main(int argc, char **argv) {
   host.lobby();
   pump(20);
   check(!host.ledger() && !guest.ledger(), "stale town view");
+  me=guest.settings.slots[guest.local];me.ready=true;guest.ready(me);
+  pump(50);
+  check(host.start(),"second town");pump(60);
+  check(guest.ledger()&&guest.ledger()->market.goal[Resource::Wood]==110,"old balances in second match");
+  guest.command({Verb::Reserve,int(Resource::Wood),400});pump(35);
+  guest.leave();pump(35);host.update(.05);
+  check(host.world->tick==1&&!host.world->sides[1].automated,"abandoned seat ran classic AI");
+  host.update(12);
+  check(host.world->count(1,Kind::Town)==1,"abandoned settlement stopped working");
 }

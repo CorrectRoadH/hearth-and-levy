@@ -29,6 +29,65 @@ WorkPose workPose(Grip grip,float phase,float bounce,float stride,float run,floa
     p.hands[0]={span,height,reach};p.hands[1]={-span,height,reach};
     return p;
   }
+  if(grip==Grip::Sow){
+    // Support the seed pouch with the left hand. Reach into it, raise
+    // a handful, scatter in a wide arc, and recover with a relaxed wrist.
+    float scoop=pulse(.006f,.21f,.245f,.465f);
+    float cast=pulse(.318f,.612f,.642f,.989f);
+    float lift=wave(phase,.203f,.394f,.621f);
+    float back=wave(phase,.595f,.789f,.975f);
+    p.lean=.111f+.106f*scoop+.068f*cast;
+    p.drop=.044f*scoop+.021f*back;
+    p.pelvis=.174f*scoop-.215f*cast;
+    p.twist=.467f*scoop-.409f*cast;
+    p.bank=-.077f*scoop+.072f*back;
+    p.hands[0]={.356f,1.028f-.06f*scoop,.343f+.03f*cast};
+    p.hands[1]={-.219f+.411f*scoop-.178f*cast-.173f*back,
+                .868f+.131f*scoop+.279f*lift+.27f*cast-.077f*back,
+                .284f+.097f*scoop+.176f*lift+.361f*cast};
+    p.tilt=1.123f+.478f*scoop-.151f*cast;
+    p.edge=-.33f-.82f*back;
+    return p;
+  }
+  if(grip==Grip::Reap){
+    float grasp=pulse(.018f,.25f,.713f,.964f);
+    float reach=pulse(.103f,.377f,.522f,.909f);
+    float draw=pulse(.36f,.567f,.637f,.894f);
+    float bundle=wave(phase,.55f,.732f,.976f);
+    p.lean=.335f+.476f*grasp-.193f*bundle;
+    p.drop=.098f+.179f*grasp;
+    p.shift=-.024f-.059f*reach;
+    p.pelvis=.22f*reach-.303f*draw;
+    p.twist=.381f*reach-.564f*draw;
+    p.bank=.043f+.061f*reach-.138f*bundle;
+    p.hands[0]={.263f-.17f*grasp,.783f-.14f*grasp+.195f*bundle,.36f+.334f*grasp-.169f*bundle};
+    p.hands[1]={-.346f+.201f*reach-.217f*draw,.719f-.288f*reach+.074f*bundle,.336f+.437f*reach-.226f*draw};
+    p.tilt=.771f+1.165f*reach+.39f*draw;
+    p.sweep=-.183f+.451f*reach-.745f*draw;
+    // The sickle curves along local +X. Keep the hook across the stalks, beneath the left wrist.
+    p.edge=-.264f+.331f*reach-.233f*draw;
+    return p;
+  }
+  if(grip==Grip::Shear){
+    // Keep a steadying palm on the near flank, advancing the sprung
+    // blades along the fleece twice per pass. Recover with a lifted wrist.
+    const float press=.5f-.5f*std::cos(4*pi*phase);
+    const float advance=pulse(.03f,.74f,.80f,1.f);
+    const float reset=pulse(.724f,.812f,.914f,1.f);
+    p.drop=.178f+.021f*press-.033f*reset;
+    p.lean=.662f+.084f*advance-.101f*reset;
+    p.shift=-.013f;
+    p.pelvis=.094f+.113f*advance;
+    p.twist=.111f+.232f*advance;
+    p.bank=.072f-.113f*advance;
+    p.hands[0]={.222f,.682f+.013f*press,.617f};
+    p.hands[1]={-.263f+.281f*advance,.718f-.051f*press+.075f*reset,
+                .456f+.065f*press-.056f*reset};
+    p.tilt=1.562f+.168f*press-.236f*reset;
+    p.sweep=.542f-.362f*advance;
+    p.edge=-.153f;
+    return p;
+  }
   if(grip==Grip::Pluck){
     const float reach=pulse(.067f,.46f,.539f,.86f);
     const float lean=pulse(0,.386f,.528f,.933f);

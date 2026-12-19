@@ -6,6 +6,9 @@ Equipment Equipment::infantry(int id){
     random(id+551)<.68f?Shield::Heater:Shield::Round};
 }
 Grip Equipment::grip(Action action)const{
+  if(weapon==Weapon::Sickle)return action==Action::Reap?Grip::Reap:Grip::Tool;
+  if(action==Action::Sow&&weapon==Weapon::None)return Grip::Sow;
+  if(weapon==Weapon::Shears)return action==Action::Shear?Grip::Shear:Grip::Tool;
   if(weapon==Weapon::Bow)return Grip::Bow;
   if(weapon==Weapon::Spear)return Grip::Spear;
   if(weapon==Weapon::Sword)return Grip::Sword;
@@ -32,6 +35,13 @@ Armoury::Armoury(const Assets& a):spear(a.id("spear")),hammer(a.id("hammer")),pi
   scutum(a.id("scutum")),aspis(a.id("aspis")),
   loads{a.id("fruit-basket"),a.id("logs"),a.id("stone-basket"),a.id("gold-basket")},
   cart(a.id("handcart")),wheel(a.id("wheel")){
+  if(a.has("wool-basket")){
+    loads[4]=a.id("wool-basket");
+    shears[0]=a.id("shear-l");shears[1]=a.id("shear-r");
+  }
+  if(a.has("sickle")){
+    loads[5]=a.id("grain-sack");loads[6]=a.id("seed-pouch");sickle=a.id("sickle");
+  }
   for(int i=0;i<6;i++)stave[i]=a.id("stave-"+std::to_string(i));
 }
 
@@ -46,7 +56,9 @@ void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,b
   if(alive && gear.cargo!=Cargo::None){
     root.p=(a.at(OffHand).p+a.at(MainHand).p)*.5f;
     if(gear.cargo==Cargo::Logs)root.p=root.at({0,.073f,0});
-    a.mount(loads[unsigned(gear.cargo)-1],root);
+    if(gear.cargo==Cargo::Seeds)
+      root.p=a.at(OffHand).p+root.dir({-.125f,-.017f,.021f});
+    if(auto mesh=loads[unsigned(gear.cargo)-1])a.mount(mesh,root);
   }
   if(gear.weapon!=Weapon::Sword)a.hide(Scabbard);
   if(gear.weapon==Weapon::Bow)gear.shield=Shield::None;
@@ -61,6 +73,15 @@ void Armoury::equip(const Attachments& a,Equipment gear,Basis root,float phase,b
   if(gear.weapon==Weapon::Axe){a.route(MainHand,Axe);return;}
   a.hide(MainHand);
   switch(gear.weapon){
+    case Weapon::Sickle:if(sickle)a.mount(sickle,MainHand);break;
+    case Weapon::Shears:{
+      const float open=alive?.5f+.5f*std::cos(phase*4*pi):0.f;
+      for(int i=0;i<2;i++){
+        Basis spring=a.at(MainHand)*shift({0,-.063f,0});
+        if(shears[i])a.mount(shears[i],spring*roll((i?1.f:-1.f)*.062f*open));
+      }
+      break;
+    }
     case Weapon::Spear:a.mount(spear,MainHand);break;
     case Weapon::Pick:a.mount(pick,MainHand);break;
     // The flat striking face of the hammer is on -X, unlike the axe edge and pick.

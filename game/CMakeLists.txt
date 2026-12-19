@@ -7,22 +7,27 @@ target_include_directories(tactics PUBLIC src)
 target_link_libraries(tactics PUBLIC motion)
 
 add_library(strategy STATIC
-  src/town/community.cpp
+  src/town/community.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
+  src/town/market.cpp src/town/trade.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
+  src/town/orders.cpp src/town/schedule.cpp
   src/rts/rules.cpp src/rts/navigation.cpp src/rts/world.cpp src/rts/orders.cpp
   src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/director.cpp src/rts/digest.cpp)
 target_link_libraries(strategy PUBLIC tactics)
 
-add_library(multiplayer STATIC src/town/view.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp)
+add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp)
 target_link_libraries(multiplayer PUBLIC strategy ws2_32 iphlpapi)
 
 
-add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp
-  src/rts/actors.cpp src/rts/loadouts.cpp)
+add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp src/rts/gardens.cpp
+  src/rts/actors.cpp src/rts/loadouts.cpp src/play/architecture.cpp)
 target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
-add_executable(battle src/main.cpp src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
+add_executable(battle src/main.cpp
+  src/play/town_app.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
+  src/play/households.cpp src/play/commerce.cpp src/play/smoke.cpp
+  src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
 add_custom_target(battle_assets
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/settlement.pack" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
   VERBATIM)
 add_dependencies(battle battle_assets)
 target_link_libraries(battle PRIVATE battle_art multiplayer)
@@ -56,6 +61,22 @@ if(BUILD_TESTING)
   add_executable(test_community tests/test_community.cpp)
   target_link_libraries(test_community PRIVATE multiplayer)
   add_test(NAME community COMMAND test_community)
+
+  add_executable(test_ownership tests/test_ownership.cpp)
+  target_link_libraries(test_ownership PRIVATE multiplayer)
+  add_test(NAME ownership COMMAND test_ownership)
+
+  add_executable(test_tailoring tests/test_tailoring.cpp)
+  target_link_libraries(test_tailoring PRIVATE multiplayer)
+  add_test(NAME tailoring COMMAND test_tailoring)
+
+  add_executable(test_households tests/test_households.cpp)
+  target_link_libraries(test_households PRIVATE multiplayer)
+  add_test(NAME households COMMAND test_households)
+
+  add_executable(test_market tests/test_market.cpp)
+  target_link_libraries(test_market PRIVATE multiplayer)
+  add_test(NAME market COMMAND test_market)
 
   add_executable(test_town_network tests/test_town_network.cpp)
   target_link_libraries(test_town_network PRIVATE multiplayer)

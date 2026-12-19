@@ -1,0 +1,231 @@
+#pragma once
+#include "rts/world.hpp"
+#include "life.hpp"
+#include <deque>
+
+namespace battle::rts {
+
+enum class Job : uint8_t { Auto, Build, Food, Timber, Stone, Ore, Smith, Watch, Trade, Archer, Shepherd, Weave, Tan, Tailor, Sow, Cook, Explore, Count };
+enum class Pact : uint8_t { None, Personal, Wage, Service, Household, Count };
+enum class Charter : uint8_t { Reciprocal, Wages, Commons, Count };
+enum class Delivery : uint8_t { Work, Returning, Export, Import, Count };
+enum class Entry : uint8_t {
+  Hired, Service, Personal, Gathered, Stored, Wages, Rations, Refunded, Purchased, Sold, Barter,
+  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, Count
+};
+std::string_view name(Job);
+std::string_view name(Pact);
+std::string_view name(Charter);
+std::string_view name(Entry);
+
+constexpr Resource goods[]{Resource::Food,Resource::Wood,Resource::Stone,Resource::Ore,Resource::Kit,
+  Resource::Wool,Resource::Cloth,Resource::Hide,Resource::Leather,Resource::Dye,Resource::Wheat,Resource::Barley,Resource::Peas};
+inline bool jobAllowed(Job job,uint32_t seed){
+  if(job!=Job::Watch&&job!=Job::Archer)return true;
+  auto body=people::bodyFor(seed);
+  return people::canWearArmour(body)&&(job!=Job::Archer||people::canUseTwoHandedWeapon(body));
+}
+constexpr bool textileJob(Job j){return j>=Job::Shepherd&&j<=Job::Tailor;}
+constexpr Resource garment(people::Slot item){return Resource(int(Resource::Hat)+int(item));}
+constexpr bool merchandise(Resource g){return g<=Resource::Peas&&g!=Resource::Gold;}
+constexpr Resource material(Kind k){return k==Kind::Ore ? Resource::Ore : yields(k);}
+constexpr Job gathering(Resource g){
+  if(crop(g))return Job::Food;
+  switch(g){
+    case Resource::Food:return Job::Food;
+    case Resource::Wood:return Job::Timber;
+    case Resource::Stone:return Job::Stone;
+    case Resource::Ore:return Job::Ore;
+    default:return Job::Auto;
+  }
+}
+constexpr bool production(Job j){return textileJob(j)||j==Job::Sow||j==Job::Cook;}
+constexpr bool harvest(Job j){return j>=Job::Food && j<=Job::Ore;}
+
+// Use named goods for every transfer, including ore and finished armour.
+// A personal bag never contains coins. Money is held in the family purse.
+struct Inventory {
+  std::array<int,int(Resource::Count)> amounts{};
+  int &operator[](Resource g){return amounts[int(g)];}
+  int operator[](Resource g)const{return amounts[int(g)];}
+  bool operator==(const Inventory&)const=default;
+};
+enum class Allocation : uint8_t {
+  Grant, ProvisionHome, Deposit, Withdraw, Sell, Buy, StockPantry, Change, Fitting, Count
+};
+struct HouseChest {
+  int house=0,family=0;
+  Inventory stock;
+  int used()const{int n=0;for(auto g:goods)n+=stock[g];return n;}
+  bool operator==(const HouseChest&)const=default;
+};
+struct Item {
+  people::Style style;
+  int serial=0,condition=100,maker=0;
+  bool operator==(const Item&)const=default;
+};
+struct Visit {
+  Allocation action=Allocation::Count;
+  int house=0, destination=0, due=0, insideSince=-1;
+  Resource good=Resource::Food;
+  int quantity=0, payment=0;
+  people::Slot slot=people::Slot::Count;
+  Item garment;
+  bool active()const{return action!=Allocation::Count;}
+  bool changing()const{return action==Allocation::Change||action==Allocation::Fitting;}
+  bool atHome()const{return destination==house;}
+  bool reservesRoom()const{return action==Allocation::ProvisionHome||action==Allocation::Deposit||
+                                   action==Allocation::Withdraw||action==Allocation::StockPantry;}
+  bool operator==(const Visit&)const=default;
+};
+std::string_view name(Allocation);
+struct Request {
+  people::Slot slot=people::Slot::Count;
+  people::Style style;
+  bool active()const{return slot!=people::Slot::Count;}
+  bool operator==(const Request&)const=default;
+};
+struct Fabrication {
+  // Raw materials are held outside spendable stores for the shift.
+  Inventory inputs;
+  int animal=0,wearer=0,customer=0,price=0;
+  Request item;
+  bool operator==(const Fabrication&)const=default;
+};
+struct Tailoring {
+  Inventory stock;
+  Inventory materials;
+  std::array<int,people::garmentCount> demand{};
+  std::array<int,2> customers{};
+  std::array<int,int(people::Quality::Count)> tiers{};
+  int made=0,shorn=0,births=0,nextItem=1;
+  bool operator==(const Tailoring&)const=default;
+};
+struct Family {
+  int house=0, coins=18, pantry=5, memory=0, hunger=0, births=0;
+  std::vector<Child> children;
+  int id=0; // Stable across family compaction and house destruction.
+  int firewood=0, held=0, clothingHeld=0;
+  // Keep a spare of each fit and kind. A shirt cannot occupy another
+  // fit's bin or become a different cut by moving between households.
+  std::array<Item,people::garmentCount*2> spares{};
+  Item& spare(people::Slot slot,people::Body fit){
+    return spares[int(slot)+people::garmentCount*int(fit)];
+  }
+  void store(people::Slot slot,const Item& item){
+    if(!item.serial||item.condition<15)return;
+    auto& bin=spare(slot,item.style.fit);
+    if(!bin.serial||bin.condition<item.condition)bin=item;
+  }
+  Inventory inheritance;
+  bool operator==(const Family&)const=default;
+};
+struct Agreement {
+  Pact pact=Pact::None;
+  Delivery stage=Delivery::Work;
+  int ticket=0,begin=0,due=0,quota=0,progress=0;
+  int coins=0, meals=0; // Locked at acceptance and removed from spendable stock.
+  Resource good=Resource::Food;
+  int wood=0,ore=0;
+  bool kit=false,ownKit=false; // Held while training and returned on cancellation.
+  int price=0; // Fixed at dispatch for either direction of foreign trade.
+  Fabrication craft;
+  int client=0; // Stable ID of a private customer, independent of house and family indices.
+  int partner=-1; // A town offering a shipment, or the neutral trading post.
+  bool active()const{return pact!=Pact::None;}
+  bool personal()const{return pact==Pact::Personal;}
+  bool publicWork()const{return pact==Pact::Wage||pact==Pact::Service;}
+  bool operator==(const Agreement&)const=default;
+};
+struct Resident {
+  int id=0,family=0;
+  Job job=Job::Auto,choice=Job::Auto;
+  int workplace=0, since=0, manualUntil=0;
+  Inventory possessions;
+  Visit visit;
+  LifeSkills skills;
+  std::array<int,2> parents{};
+  int born=-1;
+  Agreement agreement;
+  int deliverySince=-1, tradeAfter=0; // Time to use a grant or inheritance before offering surplus.
+  int freeUntil=0,services=0, outings=0, lastOuting=-1;
+  Job preference=Job::Auto;
+  bool personalKit=false;
+  std::array<Item,people::garmentCount> clothes{};
+  Request preferenceOrder,want;
+  int fitting=0; // Ticket of the tailor working on this order.
+  int budget=0;
+  int earned=0,credit=0; // Carry fractions of wages over partial shifts.
+  bool operator==(const Resident&)const=default;
+};
+struct Statement {
+  int tick=0,ticket=0,resident=0,family=0;
+  Entry reason=Entry::Stored;
+  Resource good=Resource::Food;
+  int quantity=0,coins=0,otherFamily=0;
+  bool operator==(const Statement&)const=default;
+};
+struct Offer {
+  Resource good=Resource::Food;
+  int serial=0,market=0,quantity=0,price=0;
+  bool operator==(const Offer&)const=default;
+};
+struct TradeRequest {
+  Resource good=Resource::Food;
+  int quantity=0;
+  bool buy=false;
+  int partner=-1,serial=0;
+  bool operator==(const TradeRequest&)const=default;
+};
+struct MarketBook {
+  Inventory goal{{48,110,40,12,16,2,0,0,0,0,0,4,4,4}}; // Gold is the treasury buffer.
+  Inventory wanted,offered,price,postBuy,postSell,household;
+  std::array<Offer,players> listings{};
+  int nextOffer=1;
+  bool automatic=true,open=false;
+  TradeRequest request;
+  bool operator==(const MarketBook&)const=default;
+};
+// A finite trading partner shared by all players. Locked goods and money sit
+// outside available balances until the cart arrives or the agreement ends.
+struct Exchange {
+  Inventory stock{{160,160,120,4800,72,12,48,36,16,28,16,60,60,48}};
+  int quote(Resource good,bool buying)const;
+};
+struct Proposal {
+  Kind kind=Kind::Count;
+  Point site{};
+};
+struct TownView {
+  std::vector<Proposal> plans;
+  static constexpr int planLimit=6;
+  std::vector<HouseChest> homes;
+  int reservedSpace(int house)const;
+  const HouseChest* chest(int house)const;
+  HouseChest* chest(int house);
+  std::vector<Family> families;
+  std::vector<Resident> adults;
+  std::array<int,int(Job::Count)> bonus{};
+  int armour=0, foodPrice=1,births=0,adultsGrown=0,raidTick=-1;
+  int heldCoins=0,heldMeals=0;
+  int nextFamily=1,nextTicket=1;
+  Charter charter=Charter::Reciprocal;
+  MarketBook market;
+  Tailoring textiles;
+  Inventory granary;
+  int sowings=0,harvests=0,mealsCooked=0;
+  std::deque<Statement> history;
+  static constexpr int historyLimit=32;
+  int balance(const Realm&,Resource)const;
+  int& balance(Realm&,Resource);
+  const Resident* find(int id)const;
+  const Family* household(int id)const;
+  void log(int tick,const Resident&,Entry,Resource,int quantity,int coins=0,int otherFamily=0);
+  void record(int tick,Entry reason,Resource good,int quantity,int coins=0);
+};
+
+struct CropInfo { int seconds,yield,meals; };
+CropInfo cropInfo(Resource);
+Inventory recipe(const Request&);
+int priceOf(const TownView&,const Request&);
+} // namespace battle::rts

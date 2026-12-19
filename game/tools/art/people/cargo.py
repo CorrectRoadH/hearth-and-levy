@@ -39,6 +39,9 @@ def basket(content):
         if content=='fruit':
             b.blob(p,(.048,.048,.05),fruit if i%3 else green,.045,3,smooth=True)
             b.rod(p,Vector(p)+Z*.059,.003,timber,5)
+        elif content=='wool':
+            from forms import cloth
+            b.blob(p,(.066,.064,.071),cloth,.11,2,smooth=True)
         else:b.blob(p,(.059,.052,.058),ore if content=='gold' and i%3==1 else slate,.19,2,smooth=True)
     return b
 

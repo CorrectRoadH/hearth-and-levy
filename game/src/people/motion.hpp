@@ -59,6 +59,7 @@ struct Motion {
   float burden=0; // effective load for foot placement, normalised to a heavy basket
   bool sampledPhase=false; // Strategy playback already interpolates the server tick.
   bool emptyLeft=false,emptyRight=false,planted=false;
+  float hemClearance=0;
   bool selected = false, checked = false;
   int severed = 0;  // lower limb joint detached at a fatal cut
   Strike strike = Strike::right;

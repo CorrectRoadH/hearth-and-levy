@@ -95,7 +95,13 @@ void Session::say(std::string text){
 }
 void Session::command(Command cmd){
   if(!world||world->finished()||cmd.ids.size()>maxSelection)return;
-  cmd.p=clampToMap(cmd.p);
+  if(world->managed){
+    if(cmd.rate<0||cmd.rate>65535||cmd.value<0||cmd.value>65535||cmd.target<0||cmd.target>65535||
+       !std::isfinite(cmd.p.x)||!std::isfinite(cmd.p.z)||std::abs(cmd.p.x)>edge||std::abs(cmd.p.z)>edge||
+       std::ranges::any_of(cmd.ids,[](int id){return id<=0||id>=maxObjects;})){
+      message("Invalid town request.");return;
+    }
+  }else cmd.p=clampToMap(cmd.p);
   if(authority()){
     if(batch.size()<96)batch.push_back({local,std::move(cmd)});
     else message("Order queue full.");
@@ -112,7 +118,10 @@ void Session::removed(int id){
   int slot=peers[id];peers[id]=-1;deadline[id]=0;
   io.drop(id);
   if(slot<=0)return;
-  if(world)leavers|=(1<<slot);
+  if(world){
+    leavers|=(1<<slot);
+    if(community)std::erase_if(batch,[&](const Issued& order){return order.slot==slot;});
+  }
   message(settings.slots[slot].name+" disconnected.");
   settings.slots[slot]={Seat::Open,Faction(slot%3),slot,"",false};
   changed();
@@ -137,7 +146,7 @@ void Session::publish(){
 }
 void Session::turn(){
   if(community){
-    for(int i=1;i<players;i++)if(leavers&(1<<i))world->disconnect(i);
+    for(int i=1;i<players;i++)if(leavers&(1<<i))community->disconnect(i);
     leavers=0;
     for(auto& action:batch){
       auto error=community->request(action.slot,action.cmd);
@@ -190,6 +199,7 @@ void Session::handle(int id,Reader& r){
       auto p=r.slot();r.finish();
       if(p.name.empty())throw Error{};
       p.seat=Seat::Human;
+      p.team=settings.slots[slot].team;
       settings.slots[slot]=std::move(p);changed();
     }else if(r.type==Message::Order){
       auto c=r.command();r.finish();
@@ -263,7 +273,7 @@ void Session::handle(int id,Reader& r){
       r.finish();break;
     }
     case Message::Pause:paused=r.byte()!=0;r.finish();break;
-    case Message::Return:r.finish();incoming.clear();world.reset();paused=false;break;
+    case Message::Return:r.finish();incoming.clear();privateView={};world.reset();paused=false;break;
     default:throw Error{};
   }
 }

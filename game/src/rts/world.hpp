@@ -14,6 +14,9 @@ struct Command {
   Point p{};
   std::vector<int> ids;
   bool append=false;
+  int rate=0; // Optional per-unit price for a town's public offer.
+  people::Style style{};
+  int serial=0; // Spare garment selected by the client.
 };
 struct Issued {int slot; Command cmd;};
 struct Order {
@@ -28,6 +31,15 @@ struct Product {
   Stock cost() const{return unit==Kind::Count?tech(upgrade).cost:spec(unit).cost;}
   int time() const{return tickRate*(unit==Kind::Count?tech(upgrade).seconds:spec(unit).seconds);}
 };
+struct Field {
+  Resource planted=Resource::Count,plan=Resource::Count;
+  int sower=0,sown=0,ready=0,harvests=0;
+  bool empty()const{return planted==Resource::Count;}
+  bool mature(int tick)const{return !empty()&&tick>=ready;}
+  float growth(int tick)const{
+    return empty()?0.f:std::clamp(float(tick-sown)/std::max(1,ready-sown),0.f,1.f);
+  }
+};
 struct Object {
   int id=0,owner=-1;
   Kind kind=Kind::Worker;
@@ -35,8 +47,11 @@ struct Object {
   float angle=0,lastAngle=0;
   int hp=1,maxHp=1;
   int built=0,amount=0,inside=0;
+  Field field;
+  uint8_t housePlan=0;
+  int doorway=0; // Positive on entry, negative while exiting. Host movement only.
+  Point landing{};
   int killed=-1,hurt=-999,work=0,idle=0,stuck=0,mark=0;
-  int paidWork=0; // productive ticks toward the next household wage
   Order order{};
   std::vector<Order> pending;
   Route route;
@@ -45,8 +60,10 @@ struct Object {
   bool hasRally=false;
   std::vector<Product> queue;
   std::vector<int> sheltered;
+  people::Outfit outfit; // Public appearance, without prices, wear or household information.
   Resource cargo=Resource::Food;
   int load=0;
+  int travelBonus=0; // Host-only percent, set for scouting and trade.
   int enemy=0,swing=-1,delay=0,stagger=-100,parrying=-100;
   Strike strike=Strike::right;
   bool checked=false;
@@ -59,6 +76,12 @@ struct Object {
   float radius()const{return spec(kind).radius;}
   bool active() const{return alive()&&!inside;}
   bool idleWorker() const{return active()&&kind==Kind::Worker&&order.task==Task::Idle&&!enemy;}
+};
+struct Sheep {
+  int id=0,owner=0,pen=0,born=0,fleece=0,next=0,shearer=0;
+  Point p{},prev{},goal{};
+  float facing=0,gait=0;
+  Route path;
 };
 struct Realm {
   Stock stock{},collected{};
@@ -103,6 +126,7 @@ struct Event {
   Point p;
   std::string text;
 };
+class Community;
 class World {
  public:
   using Layout=void(*)(World&);
@@ -136,6 +160,7 @@ class World {
   std::array<int,3> rates{62,71,88};
   std::deque<Object> objects{1}; // ID zero means no target, IDs are stable for the match.
   std::vector<int> actors,structures,sources,remains;
+  std::vector<Sheep> sheep;
   std::vector<Missile> missiles;
   std::vector<Effect> effects;
   std::deque<Event> news;
@@ -161,16 +186,18 @@ class World {
   void victory();
   void gather(Object& u);
   void trade(Object& u);
-  void construct(Object& u);
+  void construct(Object& u,int bonus=0);
   bool attack(Object& u);
   void hurt();
-  void unit(Object& u);
+  void advance(Community* host);
+  void unit(Object& u,Community* host);
   void issue(Object& u,Order order,bool append=false);
   void next(Object& u);
   Order target(const Object& u,const Object& t)const;
   int acquire(const Object& u,float radius)const;
   int deposit(int player,Kind kind,Point p)const;
   Point nearby(Point origin,float radius,int salt)const;
+  bool walkToDoor(Object&,const Object&);
   bool approach(Object& u,const Object& target,float reach);
   bool walk(Object& u,Point goal,float tolerance=.3f);
   void motion();

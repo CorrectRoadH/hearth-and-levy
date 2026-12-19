@@ -28,6 +28,8 @@ class Paths {
     Buffer list, colours;
   };
   std::array<Batch, Frames::count> batches_;
-  Image result_, guide_;
+  Image result_, guide_, bounce_, response_;
+  Bound view_;
+  uint32_t samples_ = 0;
 };
 }  // namespace iso

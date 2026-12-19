@@ -199,6 +199,10 @@ void World::victory(){
   if(!contested)winner=team<0?players:team;
 }
 void World::step(){
+  // A managed world may be a guest mirror. Only its host owns a Community.
+  if(!managed)advance(nullptr);
+}
+void World::advance(Community* host){
   if(finished())return;
   ++tick;
   for(int i=0;i<players;i++)if(sides[i].automated && sides[i].defeated<0 && (tick+3*i)%tickRate==0)ai(i);
@@ -211,7 +215,7 @@ void World::step(){
   rebuild();
   if(tick%4==0)vision();
   updateStock();
-  for(int id:actors)if(objects[id].active())unit(objects[id]);
+  for(int id:actors)if(objects[id].active())unit(objects[id],host);
   motion();
   hurt();
   victory();

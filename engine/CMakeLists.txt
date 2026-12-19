@@ -32,3 +32,12 @@ target_include_directories(iso PUBLIC include PRIVATE src ${Vulkan_INCLUDE_DIRS}
 target_compile_definitions(iso PRIVATE ISO_BUILD VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
 target_link_libraries(iso PRIVATE iso_options)
 iso_embed_shaders(iso)
+
+option(ISO_PATH_TESTS "Build the optional offscreen hardware path tracing check" OFF)
+if(ISO_PATH_TESTS)
+  enable_testing()
+  add_executable(test_iso_paths tests/path_quality.cpp)
+  target_link_libraries(test_iso_paths PRIVATE iso iso_options)
+  add_test(NAME iso_paths COMMAND test_iso_paths)
+  set_tests_properties(iso_paths PROPERTIES SKIP_RETURN_CODE 77)
+endif()

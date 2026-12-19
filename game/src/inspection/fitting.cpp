@@ -7,6 +7,10 @@ using namespace ink;
 
 namespace {
 constexpr std::array names{"Base","Worker","Trader","Guard","Knight","Spear","Archer","Miner","Builder","Rome"};
+constexpr std::array clothNames{"Homespun","Madder","Market","Woad","Traveller","Orchard","Miller","Garnet","Autumn","Sunday"};
+using Layer=people::Slot;
+}
+namespace {
 template<class T> void stepChoice(T& item,int d,int count){
   item=T((int(item)+d+count)%count);
 }
@@ -14,13 +18,35 @@ template<class T> void stepChoice(T& item,int d,int count){
 
 void Fitting::select(int index) {
   outfit=index;
-  if(index>=0)current=preset(index);
+  if(index>=0){
+    current=tailoring?tailoringSample(index,Body::Male):preset(index);
+    if(tailoring)femaleSample=tailoringSample(index,Body::Female);
+  }
   zoom=0;
 }
 void Fitting::activate(Control control,int d){
   auto& c=current.clothes;
   auto& gear=current.gear;
+  if(tailoring&&c.outfit){
+    if(control==Control::Section){garment=d;return;}
+    if(control==Control::Activity){stepChoice(activity,d,8);moving=true;return;}
+    for(int i:{0,1})if(row<0||row==i){
+      auto& item=i?femaleSample.clothes:c;
+      Style& s=(*item.outfit)[Layer(garment)];
+      switch(control){
+        case Control::Cut:stepChoice(s.cut,d,cutCount);break;
+        case Control::Weave:stepChoice(s.pattern,d,int(Pattern::Count));break;
+        case Control::Colour:stepChoice(s.dye,d,int(Dye::Count));break;
+        case Control::Tier:stepChoice(s.tier,d,int(Quality::Count));break;
+        case Control::Apron:item.coat=item.coat==Coat::Apron?Coat::None:Coat::Apron;break;
+        case Control::Belt:item.belt=!item.belt;break;
+        default:break;
+      }
+    }
+    if(control==Control::Belt)return;
+  }
   switch(control){
+    case Control::Mode:tailoring=!tailoring;select(tailoring?2:1);break;
     case Control::Preset:select(d);break;
     case Control::Reset:select(outfit);break;
     case Control::Turn:heading+=d*pi*.25f;break;
@@ -38,7 +64,7 @@ void Fitting::activate(Control control,int d){
     case Control::Hair:case Control::Beard:
       for(int n:{0,1})if(row<0||row==n){
         if(control==Control::Hair)stepChoice(models[n].hair,d,2);
-        else stepChoice(models[n].beard,d,3);
+        else if(n==0)stepChoice(models[n].beard,d,3);
       }
       break;
     case Control::Weapon:
@@ -48,6 +74,7 @@ void Fitting::activate(Control control,int d){
         gear.weapon==Weapon::Hammer?Action::Build:Action::Ready;
       break;
     case Control::Shield:stepChoice(gear.shield,d,5);break;
+    default:break;
   }
 }
 void Fitting::input(const Input& ev) {
@@ -96,7 +123,8 @@ iso_overlay Fitting::draw(const Screen& screen){
   g.panel({24,24,342,73});
   g.mark(Mark::Helmet,{65,59},49,gold);
   g.label(108,45,"CHARACTERS");
-  g.text(107,73,"Wardrobe",cream,Font::Heading);
+  g.text(107,73,tailoring?"Tailoring":"Wardrobe",cream,Font::Heading);
+  button({238,42,111,37},tailoring?"Wardrobe":"Tailoring",Control::Mode,0);
   float x=g.width*.5f-146;
   for(int i=0;i<3;i++)button({x+98*i,38,94,44},std::array{"Both","Male","Female"}[i],Control::Row,i-1,row==i-1);
   x=g.width-341;
@@ -107,7 +135,7 @@ iso_overlay Fitting::draw(const Screen& screen){
     float y=g.height*.5f-327;
     g.panel({24,y,342,631});
     g.mark(Mark::Diamond,{54,y+35},10,gold);
-    g.text(72,y+35,names[outfit],cream,Font::Heading);
+    g.text(72,y+35,tailoring?clothNames[outfit]:names[outfit],cream,Font::Heading);
     button({253,y+17,91,34},"Reset kit",Control::Reset,0);
     y+=64;
     auto field=[&](std::string_view label,Control ctl,std::string_view value,bool enabled=true){
@@ -122,10 +150,36 @@ iso_overlay Fitting::draw(const Screen& screen){
     };
     auto c=current.clothes;
     auto gear=current.gear;
+    if(row==1){auto view=(tailoring?femaleSample:current).permitted(Body::Female);c=view.clothes;gear=view.gear;}
     bool soft=c.coat!=Coat::Plate;
     auto& who=models[row<0?0:row];
+    if(tailoring){
+      for(int i=0;i<4;i++){
+        auto slot=Layer(i);
+        auto s=(*c.outfit)[slot];
+        button({44,y+4,111,38},name(slot),Control::Section,i,i==garment);
+        if(row<0){
+          g.text(171,y+12,cutName(slot,s),cream,Font::Tiny);
+          s=(*femaleSample.clothes.outfit)[slot];
+          g.text(171,y+31,cutName(slot,s),muted,Font::Tiny);
+        }else g.text(171,y+22,cutName(slot,s),cream,Font::Bold);
+        y+=46;
+      }
+      y+=19;
+      auto slot=Layer(garment);
+      auto s=(*c.outfit)[slot];
+      field(row<0?"Cuts":"Cut",Control::Cut,row<0?std::string("Pair ")+std::to_string(s.cut+1):std::string(cutName(slot,s)));
+      auto other=(*femaleSample.clothes.outfit)[slot];
+      field("Pattern",Control::Weave,row<0&&s.pattern!=other.pattern?"Mixed":name(s.pattern));
+      field("Dye",Control::Colour,row<0&&s.dye!=other.dye?"Mixed":name(s.dye));
+      field("Quality",Control::Tier,name(s.tier));
+      y+=14;
+      field("Try in motion",Control::Activity,std::array{"Walk","Shear","Carry wool","Harvest","Build","Sow","Reap","Carry grain"}[activity]);
+      field("Apron",Control::Apron,c.coat==Coat::Apron?"Work":"None");
+      field("Belt",Control::Belt,c.belt?"Leather":"None");
+    }else{
     field("Hair",Control::Hair,row<0&&models[0].hair!=models[1].hair?"Mixed":who.hair==Hair::Cropped?"Cropped":"Tied",!c.coverage().face);
-    field("Beard",Control::Beard,row<0&&models[0].beard!=models[1].beard?"Mixed":std::array{"None","Short","Full"}[int(who.beard)],!c.coverage().face);
+    field("Beard",Control::Beard,row<0&&models[0].beard!=models[1].beard?"Mixed":std::array{"None","Short","Full"}[int(who.beard)],row!=1&&!c.coverage().face);
     field("Headwear",Control::Hat,std::array{"None","Straw","Cap","Helm","Sallet","Visor"}[int(c.head)]);
     field("Shirt",Control::Shirt,c.shirt==Shirt::Russet?"Russet":"Linen",soft);
     field("Outer layer",Control::Coat,std::array{"None","Apron","Plate"}[int(c.coat)]);
@@ -136,6 +190,7 @@ iso_overlay Fitting::draw(const Screen& screen){
     field("Feet",Control::Boots,c.sabatons?"Sabatons":"Boots");
     field("Main hand",Control::Weapon,std::array{"Empty","Sword","Axe","Spear","Bow","Pick","Hammer"}[int(gear.weapon)]);
     field("Off hand",Control::Shield,std::array{"Empty","Heater","Round","Scutum","Aspis"}[int(gear.shield)],gear.weapon!=Weapon::Bow);
+    }
     g.line({44,y},{343,y},line,.42f);
     g.text(195,y+24,"Mouse wheel to zoom",muted,Font::Label,Aln::Middle);
   }
@@ -143,7 +198,7 @@ iso_overlay Fitting::draw(const Screen& screen){
   float y=g.height-101;
   g.panel({x-12,y,1368,72});
   for(int i=-1;i<10;i++)
-    button({x+(i+1)*122,y+13,117,46},i==-1?"Compare":names[i],Control::Preset,i,outfit==i);
+    button({x+(i+1)*122,y+13,117,46},i==-1?"Compare":tailoring?clothNames[i]:names[i],Control::Preset,i,outfit==i);
   g.text(g.width*.5f,y-23,"TAB   Hide controls      /      SPACE   Play action      /      LEFT   RIGHT   Turn      /      ESC   Exit",cream,Font::Label,Aln::Middle);
   return g.finish();
 }

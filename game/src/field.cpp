@@ -139,7 +139,7 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
   std::vector<uint32_t> seeds;
   constexpr const char* catalogue[]{ "trodden","clover","dogstail","redfescue","poppy","cornflower",
       "oak","birch","hawthorn","maple","poplar","boulder","royalfern","riverstone","bilberry",
-      "splintered","leaflitter","granite","limestone","wheat","pine","appletree"};
+      "splintered","leaflitter","granite","limestone","wheat","pine","appletree","grapevine","englishivy","breadwheat","fieldbarley","gardenpea","daisy"};
   static_assert(std::size(catalogue)==size_t(FloraKind::Count));
   for(size_t i=0;i<(settlement?std::size(catalogue):size_t(FloraKind::Bilberry));i++)
     seeds.push_back(game::speciesNamed(catalogue[i]));

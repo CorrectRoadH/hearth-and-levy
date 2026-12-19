@@ -2,10 +2,10 @@
 #include "attachments.hpp"
 #include "assets.hpp"
 namespace battle::people {
-enum class Weapon : uint8_t { None, Sword, Axe, Spear, Bow, Pick, Hammer };
+enum class Weapon : uint8_t { None, Sword, Axe, Spear, Bow, Pick, Hammer, Shears, Sickle };
 enum class Shield : uint8_t { None, Heater, Round, Scutum, Aspis };
-enum class Action : uint8_t { Ready, Fell, Mine, Build, Harvest, Haul, Push, Fight };
-enum class Cargo : uint8_t { None, Fruit, Logs, Stone, Gold };
+enum class Action : uint8_t { Ready, Fell, Mine, Build, Harvest, Haul, Push, Fight, Shear, Sow, Reap };
+enum class Cargo : uint8_t { None, Fruit, Logs, Stone, Gold, Wool, Grain, Seeds };
 struct Equipment {
   Weapon weapon=Weapon::None;
   Shield shield=Shield::None;
@@ -20,7 +20,7 @@ class Armoury {
   void equip(const Attachments&, Equipment equipment, Basis root, float phase, bool alive)const;
  private:
   uint32_t spear,hammer,pick,bow,arrow,quiver,string,scutum,aspis;
-  uint32_t loads[4],stave[6],cart,wheel;
+  uint32_t loads[7]{},stave[6],cart,wheel,shears[2]{},sickle=0;
 
 };
 } // namespace battle::people

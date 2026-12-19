@@ -1,6 +1,7 @@
 #pragma once
 
 #include "battle.hpp"
+#include "people/apparel.hpp"
 #include <string>
 #include <string_view>
 
@@ -12,17 +13,21 @@ constexpr int maxObjects=65000;
 enum class Faction : uint8_t { Medieval, Rome, Greek, Count };
 enum class Seat : uint8_t { Open, Human, Easy, Normal, Hard, Closed, Count };
 enum class Map : uint8_t { Plains, Ridge, Crossroads, Count };
-enum class Resource : uint8_t { Food, Wood, Stone, Gold, Count };
+// Stock retains the four original skirmish slots. Town ore and equipment are
+// physical goods. Neither is a currency or a legal index into Stock.
+enum class Resource : uint8_t { Food, Wood, Stone, Gold, Ore, Kit, Wool, Cloth, Hide, Leather, Dye, Wheat, Barley, Peas, Hat, Shirt, Legwear, Boots, Count };
 using Stock = std::array<int,4>;
 enum class Kind : uint8_t {
   Worker, Guard, Spear, Bowman, Champion, Trader, Ram,
   Town, House, Farm, Depot, Barracks, Range, Market, Forge, Tower, Workshop, Wall,
-  Tree, Berries, Rock, Ore, Post, Crag, Count
+  Tree, Berries, Rock, Ore, Post, Crag, Pasture, Weaver, Tannery, Tailor, Hall, Manor, Count
 };
 enum class Tech : uint8_t { Town, Harvest, Saw, Masonry, Blades, Armour, Fletching, Caravan, Count };
-enum class Task : uint8_t { Idle, Move, AttackMove, Patrol, Guard, Gather, Deposit, Build, Trade, Attack, Garrison };
+enum class Task : uint8_t { Idle, Move, AttackMove, Patrol, Guard, Gather, Deposit, Build, Trade, Attack, Garrison, Tend, Sow };
 enum class Verb : uint8_t { Go, AttackMove, Patrol, Hold, Stop, Target, Build, Train, Research, Cancel, Rally,
-  Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation, Project, Pledge, Assign, Release };
+  Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation, Project, Pledge, Assign, Release,
+  Reserve, Charter, TimeOff, TradePolicy, Plan, CancelPlan, Offer, Withdraw, TakeOffer, Commission, ClearCommission,
+  CropPlan, Allocate, SwapGarment };
 enum class Formation : uint8_t { Line, Column, Square, Loose };
 struct Slot {
   Seat seat=Seat::Open;
@@ -32,6 +37,10 @@ struct Slot {
   bool ready=false;
   bool active() const {return seat>=Seat::Human && seat<=Seat::Hard;}
   bool bot() const {return seat>=Seat::Easy && seat<=Seat::Hard;}
+};
+struct SkillRules {
+  int total=8,perSkill=3,chance=35;
+  bool valid()const{return total>0&&total<=40&&perSkill>0&&perSkill<=5&&chance>=0&&chance<=100;}
 };
 struct Settings {
   std::array<Slot,players> slots{{
@@ -45,6 +54,7 @@ struct Settings {
   int limit=120;
   bool fog=true;
   bool rich=false;
+  SkillRules skills;
   bool valid() const;
   int count() const;
 };
@@ -78,11 +88,17 @@ bool needsCharter(Kind);
 bool trains(Kind building,Kind unit);
 constexpr bool mobile(Kind k){return k<=Kind::Ram;}
 constexpr bool military(Kind k){return mobile(k) && k!=Kind::Worker && k!=Kind::Trader;}
-constexpr bool building(Kind k){return k>=Kind::Town && k<=Kind::Wall;}
+constexpr bool building(Kind k){return (k>=Kind::Town&&k<=Kind::Wall)||(k>=Kind::Pasture&&k<=Kind::Manor);}
+constexpr bool residence(Kind k){return k==Kind::House||k==Kind::Hall||k==Kind::Manor;}
+constexpr int householdSize(Kind k){return k==Kind::Manor?6:k==Kind::Hall?5:k==Kind::House?4:0;}
+constexpr int chestLimit(Kind k){return k==Kind::Manor?108:k==Kind::Hall?64:k==Kind::House?32:0;}
+constexpr int fuelCost(Kind k){return k==Kind::Manor?3:k==Kind::Hall?2:k==Kind::House?1:0;}
+constexpr bool crop(Resource g){return g>=Resource::Wheat&&g<=Resource::Peas;}
+constexpr Resource crops[]{Resource::Wheat,Resource::Barley,Resource::Peas};
 constexpr bool resource(Kind k){return (k>=Kind::Tree && k<=Kind::Ore)||k==Kind::Farm;}
 constexpr bool store(Kind k){return k==Kind::Town||k==Kind::Depot;}
 constexpr int population(Kind k){return k==Kind::Ram?3:k==Kind::Champion?2:mobile(k)?1:0;}
-constexpr int beds(Kind k){return k==Kind::Town?16:k==Kind::House?10:0;}
+constexpr int beds(Kind k){return k==Kind::Town?16:k==Kind::House?10:k==Kind::Hall?12:k==Kind::Manor?14:0;}
 constexpr int garrisonLimit(Kind k){return k==Kind::Town?10:k==Kind::Tower?4:0;}
 constexpr Resource yields(Kind k){
   return k==Kind::Tree?Resource::Wood:k==Kind::Rock?Resource::Stone:k==Kind::Ore?Resource::Gold:Resource::Food;

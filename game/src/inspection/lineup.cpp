@@ -2,6 +2,31 @@
 #include "rts/loadouts.hpp"
 #include "fitting.hpp"
 namespace battle::rts {
+using namespace people;
+using Layer=people::Slot;
+Loadout Fitting::tailoringSample(int i,Body body){
+  Loadout look{};
+  look.clothes.belt=true;
+  auto& clothes=look.clothes.outfit.emplace();
+  auto q=i==0?Quality::Plain:i<5?Quality::Sturdy:Quality::Fine;
+  const Dye dyes[]{Dye::Flax,Dye::Madder,Dye::Woad,Dye::Woad,Dye::Sage,Dye::Ochre,Dye::Flax,Dye::Plum,Dye::Madder,Dye::Sage};
+  const Dye bottom[]{Dye::Umber,Dye::Woad,Dye::Madder,Dye::Umber,Dye::Plum,Dye::Sage,Dye::Woad,Dye::Plum,Dye::Ochre,Dye::Woad};
+  if(body==Body::Male){
+    const Dye coats[]{Dye::Flax,Dye::Madder,Dye::Umber,Dye::Woad,Dye::Sage,Dye::Umber,Dye::Flax,Dye::Plum,Dye::Umber,Dye::Woad};
+    clothes[Layer::Hat]={q,Pattern(i%4),i==2?Dye::Sage:coats[i],uint8_t(i%3),body};
+    clothes[Layer::Shirt]={q,i==2?Pattern::Solid:Pattern(i%4),coats[i],uint8_t(i%3),body};
+    clothes[Layer::Legs]={q,i==3?Pattern::Stripes:Pattern::Solid,i==2?Dye::Woad:Dye::Umber,uint8_t(i%3),body};
+    clothes[Layer::Boots]={q,Pattern(i%4),Dye::Umber,uint8_t(i%3),body};
+    return look;
+  }
+  auto top=dyes[i];
+  auto skirt=bottom[i];
+  clothes[Layer::Hat]={q,Pattern(i%4),i==2?Dye::Flax:top,uint8_t(i%3),body};
+  clothes[Layer::Shirt]={q,Pattern(i%4),top,uint8_t(i%3),body};
+  clothes[Layer::Legs]={q,Pattern((i*2+i/2)%4),skirt,uint8_t(i==4?2:i%3),body};
+  clothes[Layer::Boots]={q,Pattern(i%4),Dye::Umber,uint8_t(i%3),body};
+  return look;
+}
 people::Loadout Fitting::preset(int style){
   using namespace people;
       auto set=loadout(Kind::Guard,Faction::Medieval,3);
@@ -32,7 +57,18 @@ iso_crowd Fitting::lineup(Actors& renderer,float time) const {
     auto person=view.models[i];
     for(int j=0;j<(outfit>=0?1:5);++j){
       int style=outfit>=0?outfit:j;
-      auto set=outfit<0?Fitting::preset(style):view.current;
+      auto set=outfit<0?(tailoring?tailoringSample(style,person.body):Fitting::preset(style)):
+                tailoring&&i==1?femaleSample:view.current;
+      if(tailoring&&working){
+        if(activity==1){set.gear.weapon=Weapon::Shears;set.action=Action::Shear;}
+        if(activity==2){set.gear.cargo=Cargo::Wool;set.action=Action::Haul;}
+        if(activity==3)set.action=Action::Harvest;
+        if(activity==5){set.gear.cargo=Cargo::Seeds;set.action=Action::Sow;}
+        if(activity==6){set.gear.weapon=Weapon::Sickle;set.action=Action::Reap;}
+        if(activity==7){set.gear.cargo=Cargo::Grain;set.action=Action::Haul;}
+        if(activity==4){set.gear.weapon=Weapon::Hammer;set.action=Action::Build;}
+      }
+      set=set.permitted(person.body);
       Motion pose;
       person.fit(pose);
       // Comparable silhouettes without synchronising the entire row.
@@ -43,7 +79,19 @@ iso_crowd Fitting::lineup(Actors& renderer,float time) const {
       // Reset only the preview's foot anchors. Varying the step target
       // with strike phase during reset used to skate the lead boot.
       pose.planted=true;
-      stepFeet(pose,true,style<3||style==7||style==8);
+      if(tailoring&&working&&(activity==0||activity==2||activity==7)){
+        auto at=pose.p;
+        pose.planted=false;
+        pose.burden=set.burden();
+        pose.velocity=Point{std::sin(pose.facing),std::cos(pose.facing)}*(activity==0?1.84f:1.47f);
+        pose.running=.57f;
+        // Rebuild the same deterministic moving stance at any requested time.
+        int frame=int(std::fmod(time,3.f)*60)+60;
+        for(int t=-frame;t<=0;t++){
+          pose.p=at+pose.velocity*(t/60.f);
+          stepFeet(pose,t==-frame,true);
+        }
+      }else stepFeet(pose,true,tailoring||style<3||style==7||style==8);
       float duration=set.gear.weapon==Weapon::Bow?1.55f:set.gear.weapon==Weapon::Spear?1.05f:.85f;
       if(set.gear.weapon==Weapon::Axe&&set.gear.shield!=Shield::None)set.action=Action::Fight;
       if(set.gear.weapon==Weapon::Sword||set.action==Action::Fight)

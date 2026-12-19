@@ -1,42 +1,82 @@
 #pragma once
-#include "rts/world.hpp"
+#include "ledger.hpp"
 
 namespace battle::rts {
-// Only an authoritative Session owns a Community. TownView is a player's
-// private ledger, copied to their guest alongside the visible part of the map.
-enum class Job : uint8_t { Auto, Build, Food, Timber, Stone, Ore, Smith, Watch, Trade, Archer, Count };
-struct Family {
-  int house = 0, coins = 18, pantry = 5, memory = 0, hunger = 0, births = 0;
-  std::vector<int> children; // birthdays, relative to the common game clock
-};
-struct Resident {
-  int id = 0, family = 0;
-  Job job = Job::Auto, choice = Job::Auto;
-  int workplace = 0, since = 0, manualUntil = 0;
-};
-struct TownView {
-  std::vector<Family> families;
-  std::vector<Resident> adults;
-  std::array<int, int(Job::Count)> bonus{};
-  int armour = 0, foodPrice = 1, births = 0, adultsGrown = 0, raidTick = -1;
-};
+// Only an authoritative Session owns a Community. Guests receive a private
+// ledger and the currently visible part of the world.
 class Community {
 public:
-  static constexpr int day = 120 * tickRate;
-  static int hour(int tick) { return (6 + 24 * (tick % day) / day) % 24; }
-  static void found(World &);
-  explicit Community(World &);
-  std::string request(int player, const Command &);
+  static constexpr int day=120*tickRate;
+  static int hour(int tick){return (6+24*(tick%day)/day)%24;}
+  static void found(World&);
+  explicit Community(World&);
+  std::string request(int player,const Command&);
   void step();
-  const TownView &view(int player) const { return towns[player]; }
+  void disconnect(int player);
+  const TownView& view(int player)const{return towns[player];}
+  const Exchange& exchange()const{return post;}
 
 private:
-  World &w;
-  std::array<TownView, players> towns;
-  void schedule(int, TownView &);
-  void growFamilies(TownView &);
-  void needs(int, TownView &);
-  void leave(Object &);
-  int project(int player, Kind k, Point point);
+  friend class World;
+  World& w;
+  std::array<TownView,players> towns;
+  Exchange post;
+  int nextSheep=1;
+
+  // Per-tick economic actions enter through World::unit. Work can only be
+  // performed against an existing agreement, including a personal outing.
+  void work(Object&);
+  void gather(Resident&,Object&);
+  void construct(Resident&,Object&);
+  void trade(Resident&,Object&);
+  void deliver(Resident&,Object&);
+  void returnLoad(Resident&,Object&);
+  void cancel(Resident&,Object&,bool lost=false);
+  void settle(Resident&,Object&,bool success);
+  bool accept(Resident&,Object&,Job,int site,bool personal=false,int customer=0);
+  void finishStation(Resident&,Object&);
+  void demobilise(Resident&,Object&);
+  void leave(Object&);
+  void removeDead(int,TownView&);
+
+  void schedule(int,TownView&);
+  void growFamilies(TownView&);
+  void needs(int,TownView&);
+  void housing(int,TownView&);
+  void salvage(TownView&,Family&);
+  std::string allocate(int,const Command&);
+  void visit(Resident&,Object&);
+  void finishVisit(Resident&,Object&,bool);
+  bool suitable(int player,Kind,Point)const;
+  int project(int player,Kind,Point);
+  Kind nextProject(int,const TownView&)const;
+  int plannedSite(int,TownView&,Kind);
+  bool outing(Resident&,Object&,bool roam);
+  int wildSource(int player,Point,Job,int maxRange)const;
+
+  void equip(TownView&,Resident&,Object&);
+  void clothingNeeds(int,TownView&);
+  bool prepare(Resident&,Object&,Job,int,Agreement&);
+  void startCraft(Resident&,Object&);
+  void endCraft(Resident&,Object&,bool);
+  void shear(Resident&,Object&);
+  void flock();
+  Resource seedFor(const TownView&,const Field&)const;
+  Resource cookFrom(const TownView&)const;
+  bool prepareFood(Object&,Job,int,Agreement&);
+  void sow(Resident&,Object&);
+  void endFood(Resident&,Object&,bool);
+  void growCrops();
+  void breed(int,Point,int age);
+  void prices(int,TownView&,Kind);
+  void marketDay(int,TownView&);
+  void feed(int,TownView&);
+  bool commission(Resident&,Object&);
+  void listings();
+  void withdraw(int player);
+  void unlock(const Agreement&);
+  std::string marketOrder(int,const Command&);
+  bool dispatch(Resident&,Object&,int market);
+  TradeRequest shipment(int,const TownView&)const;
 };
 } // namespace battle::rts

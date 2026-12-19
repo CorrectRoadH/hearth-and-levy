@@ -1,8 +1,9 @@
 #include "model.hpp"
+#include "apparel.hpp"
 namespace battle::people {
 Person Person::generate(uint32_t seed) {
   Person p;
-  p.body=random(seed+713)<.5f?Body::Male:Body::Female;
+  p.body=bodyFor(seed);
   p.hair=random(seed+572)<(p.body==Body::Male?.23f:.87f)?Hair::Tied:Hair::Cropped;
   if(p.body==Body::Male){
     float length=random(seed+237);

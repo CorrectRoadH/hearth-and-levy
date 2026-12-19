@@ -39,6 +39,7 @@ LRESULT CALLBACK onEvent(HWND window, UINT message, WPARAM w, LPARAM l) {
       ReleaseCapture();
       events.push_back({message, w, m});
       return 0;
+    case WM_KEYUP:
     case WM_CHAR:
     case WM_MBUTTONDOWN:
     case WM_MBUTTONUP:
@@ -521,9 +522,15 @@ int run(Options o) {
 }  // namespace battle
 int main(int argc, char** argv) {
   try {
+    if(argc==1)return battle::rts::playTown(argc,argv);
     for(int i=1;i<argc;i++) {
       auto flag=std::string_view(argv[i]);
-      if(flag=="--screen")return battle::rts::inspectCharacters(argc,argv);
+      if(flag=="--host"||flag=="--join")return battle::rts::playTown(argc,argv);
+      if(flag=="--screen"){
+        auto value=i+1<argc?std::string_view(argv[i+1]):"";
+        if(value=="town"||value=="lobby")return battle::rts::playTown(argc,argv);
+        return battle::rts::inspectCharacters(argc,argv);
+      }
     }
     return battle::run(battle::Options(argc,argv));
   } catch (const std::exception& e) {

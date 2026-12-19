@@ -15,7 +15,7 @@ inline float heightAt(float x, float z) {
 // remove a single stand without growing the forest again.
 enum class FloraKind {
   Trodden,Clover,Dogstail,Fescue,Poppy,Cornflower,Oak,Birch,Hawthorn,Maple,Poplar,Boulder,Fern,
-  Pebble,Bilberry,Stump,LeafLitter,Granite,Limestone,Wheat,Pine,Apple,Count
+  Pebble,Bilberry,Stump,LeafLitter,Granite,Limestone,Wheat,Pine,Apple,Grapevine,Ivy,BreadWheat,Barley,GardenPea,Daisy,Count
 };
 struct Planting {
   FloraKind kind;

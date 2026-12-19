@@ -80,6 +80,17 @@ int main() {
   check(w.objects[archer].kind == Worker, "instant archer");
   for (int i = 0; i < 2 * Community::day && w.objects[archer].kind != Bowman; i++)
     town.step();
+  if(w.objects[archer].kind!=Bowman){
+    std::printf("Training diagnostic. Range %d, public timber %d / stone %d / kit %d / open %d / market %d / money %d\n",
+     w.count(0,Range,false),side.stock[1],side.stock[2],t.armour,t.market.wanted[Resource::Wood],t.market.open,side.stock[3]);
+    for(auto& r:t.adults){
+      auto& u=w.objects[r.id];
+      std::printf("person %d choice %d job %d age %d order %d site %d pos %.1f,%.1f load %d\n",
+        r.id,int(r.choice),int(r.job),w.tick-r.since,int(u.order.task),r.workplace,u.p.x,u.p.z,u.load);
+    }
+    for(int id:w.structures)if(w.objects[id].owner==0&&!w.objects[id].complete())
+      std::printf("site %d kind %d built %d\n",id,int(w.objects[id].kind),w.objects[id].built);
+  }
   check(w.count(0, Range) && w.objects[archer].kind == Bowman && side.trained == 0,
         "archer identity and training");
   check(town.request(0, {Verb::Release, 0, 0, {}, {archer}}).empty() && w.objects[archer].kind == Worker,

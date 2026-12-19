@@ -132,6 +132,13 @@ const std::vector<Species> all_species = {
     {.name = "prairie", .kind = Kind::grass, .recipe = {.species = "prairie", .seed = 71}},
     {.name = "brome", .kind = Kind::grass, .recipe = {.species = "prairie", .seed = 103, .height = 0.5, .width = 0.011, .green = "#6c8a44", .tips = "#c79f86", .density = 110, .dryness = 0.3}},
     {.name = "quaking", .kind = Kind::grass, .recipe = {.species = "prairie", .seed = 118, .height = 0.34, .width = 0.007, .green = "#7c9440", .tips = "#b28fa0", .density = 130, .bend = 0.6, .dryness = 0.35}},
+    // Settlement plantings are individual TreeGen species. Turf recipes
+    // below remain available to the landscape's large meadow tiles.
+    {.name = "grapevine", .recipe = {.species = "Grapevine", .seed = 265076}, .spacing = .55, .scale = {.54, 1.15}},
+    {.name = "englishivy", .recipe = {.species = "English Ivy", .seed = 262602}, .spacing = .43, .scale = {.51, 1.16}},
+    {.name = "breadwheat", .recipe = {.species = "Bread Wheat", .seed = 77928}, .spacing = .28, .scale = {.61, 1.09}},
+    {.name = "fieldbarley", .recipe = {.species = "Barley", .seed = 481}, .spacing = .29, .scale = {.61, 1.03}},
+    {.name = "gardenpea", .recipe = {.species = "Garden Pea", .seed = 4198}, .spacing = .38, .scale = {.66, 1.09}},
     {.name = "wheat", .kind = Kind::grass, .recipe = {.species = "prairie", .seed = 82, .height = 0.82, .green = "#a98a3c", .tips = "#e3c06a", .density = 190, .bend = 0.2, .patchiness = 0.08, .dryness = 0.9}},
     {.name = "barley", .kind = Kind::grass, .recipe = {.species = "prairie", .seed = 83, .height = 0.66, .green = "#9a9650", .tips = "#ded08c", .density = 200, .bend = 0.5, .patchiness = 0.08, .dryness = 0.7}},
 };

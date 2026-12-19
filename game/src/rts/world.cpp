@@ -59,15 +59,24 @@ int World::spawn(Kind k,int owner,Point p,bool finished){
   o.angle=o.lastAngle=building(k)?0.f:owner>=0?(o.p.x<0?pi*.5f:-pi*.5f):random(id+config.seed)*2*pi;
   o.gait=random(id+config.seed)*2*pi;
   if(mobile(k)){
+    for(auto& style:o.outfit.worn)style.fit=people::bodyFor(id+config.seed);
     actors.push_back(id);
     sides[owner].population+=population(k);
   }else{
     changed=true;
     if(building(k)){
+      if(managed&&residence(k)){
+        // The host chooses a floor plan once. Adjacent founding houses
+        // alternate through all three before repeating, independent of visibility.
+        int n=0;
+        for(int other:structures)if(objects[other].owner==owner&&objects[other].kind==k)++n;
+        auto h=hash(config.seed+uint32_t(owner)*2657u+uint32_t(k)*117u);
+        o.housePlan=uint8_t((h%3+n*(1+(h>>5)%2))%3);
+      }
       structures.push_back(id);
       if(finished)sides[owner].capacity+=beds(k);
     }else sources.push_back(id);
-    if(k==Farm)o.amount=1000;
+    if(k==Farm&&!managed)o.amount=1000;
     if(k==Tree)o.amount=185;
     if(k==Berries)o.amount=420;
     if(k==Rock)o.amount=1200;
@@ -164,7 +173,7 @@ void World::rebuild(){
   for(int id:structures)if(valid(id))space.add(id,objects[id].p);
   if(!changed)return;
   nav.rebuild();
-  for(auto& o:objects)if(o.id && !mobile(o.kind) && o.alive())nav.obstacle(o.p,o.kind==Kind::Tree?.39f:o.radius());
+  for(auto& o:objects)if(o.id && !mobile(o.kind) && o.alive()&&!((o.kind==Pasture||(managed&&o.kind==Farm))&&o.complete()))nav.obstacle(o.p,o.kind==Kind::Tree?.39f:o.radius());
   changed=false;
 }
 int World::count(int player,Kind k,bool ready)const{

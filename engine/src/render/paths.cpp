@@ -100,18 +100,22 @@ void Paths::draw(std::span<const Bound> rays, const Image& depth, const iso_crow
   cmd.sync();
   rebuildTop(device_, cmd, top_, scratch_, batch.list, count);
   if (result_.desc.width != width || result_.desc.height != height) {
-    result_ = device_.image({.format = VK_FORMAT_R16G16B16A16_SFLOAT,
-                             .width = width,
-                             .height = height,
-                             .usage = VK_IMAGE_USAGE_STORAGE_BIT});
-    guide_ = device_.image({.format = VK_FORMAT_R16G16B16A16_SFLOAT,
+    const auto channel = [&] {
+      return device_.image({.format = VK_FORMAT_R16G16B16A16_SFLOAT,
                             .width = width,
                             .height = height,
                             .usage = VK_IMAGE_USAGE_STORAGE_BIT});
-    cmd.ready({&result_, &guide_});
+    };
+    result_ = channel();
+    guide_ = channel();
+    bounce_ = channel();
+    response_ = channel();
+    cmd.ready({&result_, &guide_, &bounce_, &response_});
   }
+  view_ = rays[0];
+  samples_ = crowd.path_samples;
   frames_.mark("moving geometry");
-  cmd.use(trace_, rays, Bounds{top_.handle, vertices, indices_, batch.colours, depth, result_, guide_});
+  cmd.use(trace_, rays, Bounds{top_.handle, vertices, indices_, batch.colours, depth, result_, guide_, bounce_, response_});
   cmd.push(std::array{width, height, crowd.path_samples, 0u});
   cmd.dispatch((width + 7) / 8, (height + 7) / 8);
   cmd.sync();
@@ -119,7 +123,8 @@ void Paths::draw(std::span<const Bound> rays, const Image& depth, const iso_crow
 
 void Paths::composite() {
   auto& cmd = frames_.commands();
-  cmd.use(show_, {result_, guide_});
+  cmd.use(show_, {view_, result_, guide_, bounce_, response_});
+  cmd.push(std::array{result_.desc.width, result_.desc.height, samples_, 0u});
   vkCmdDraw(cmd.handle, 3, 1, 0, 0);
 }
 }  // namespace iso

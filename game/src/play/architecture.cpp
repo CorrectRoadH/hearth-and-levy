@@ -1,0 +1,124 @@
+#include "architecture.hpp"
+#include "town/community.hpp"
+#include <stdexcept>
+
+namespace battle::rts {
+using enum Kind;
+namespace {
+struct Sections {
+  Kind kind;
+  std::string_view label,sill,walls,roof;
+  float width=1,depth=1,height=1;
+};
+constexpr Sections models[]{
+  {Town,"keep","keep-base","keep-wall","keep-top",1.94f,1.92f,1.65f},
+  {Town,"forum","forum-base","forum-wall","forum-top",1.76f,2.02f,1.53f},
+  {Town,"acropolis","temple-base","temple-wall","temple-top",1.66f,2.14f,1.63f},
+  {House,"house","house-sill","house-joinery","house-slate"},
+  {House,"villa","villa-base","villa-wall","villa-top"},
+  {House,"cottage","cottage-base","cottage-wall","cottage-top"},
+  {Hall,"hall","hall-base","hall-wall","hall-top",1.3f,1.2f,1.12f},
+  {Manor,"manor","manor-base","manor-wall","manor-top",1.58f,1.6f,1.61f},
+  {Market,"market","","stalls","market-roofs",1.37f,1.49f,.97f},
+  {Post,"post","","exchange","exchange-roof",1.5f,1.63f,1.f},
+  {Farm,"farm","","farm-fence","farm-shed",1.12f,1.24f,.7f},
+  {Pasture,"pasture","","pasture-fence","pasture-shelter",1.47f,1.91f,.722f},
+  {Weaver,"weaver","","loom-house","loom-canopy",1.04f,1.27f,1.f},
+  {Tannery,"tannery","","hide-yard","hide-roof",1.04f,1.28f,.98f},
+  {Tailor,"tailor","","tailor-shop","tailor-shade",1.04f,1.26f,.98f},
+  {Depot,"mine","","headframe","mine-winches",1.02f,1.09f,.98f},
+  {Forge,"forge","forge-base","forge-work","forge-roof",1.29f,1.16f,1.f},
+  {Barracks,"barracks","barracks-base","barracks-hall","barracks-roof",1.4f,1.26f,1.15f},
+  {Range,"range","","bow-yard","bow-shed",1.32f,1.41f,.92f},
+  {Tower,"tower","tower-sill","tower-shaft","tower-watch",.69f,.9f,1.71f},
+  {Wall,"wall","wall-sill","wall-face","wall-battlement",.61f,.41f,.78f},
+  {Rock,"stone","stone-bank","",""},
+  {Ore,"ore","iron-lode","",""}
+};
+}
+Kind Architecture::model(std::string_view label){
+  for(const auto& m:models)if(m.label==label)return m.kind;
+  throw std::runtime_error("Unknown building");
+}
+void Architecture::draw(Actors& scene,const World& w,int local,const Screen& screen,float alpha){
+  auto draw=[&](int id){
+    const auto& o=w.objects[id];
+    if(!o.active()||!w.visible(local,o)||(w.config.fog&&o.owner!=local&&w.sight[local].at(o.p)!=2))return;
+    auto q=screen.project(o.p);
+    float margin=(o.radius()+2.f)*screen.h/screen.cam.view_height;
+    if(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+3*margin)return;
+    int faction=o.owner<0?0:int(w.config.slots[o.owner].faction);
+    auto it=std::ranges::find(models,o.kind,&Sections::kind);
+    if(it==std::end(models))return;
+    if(o.kind==Town||o.kind==House)it+=faction;
+    auto& m=*it;
+    auto at=shift({o.p.x,heightAt(o.p.x,o.p.z),o.p.z})*yaw(o.angle);
+    float progress=o.progress();
+    V dye=o.owner<0?V{.42f,.117f,.028f}:colours[o.owner];
+    auto part=[&](std::string_view key,Basis root){if(!key.empty())scene.add(scene.art.id(key),root,dye);};
+    if(o.kind==Rock||o.kind==Ore){
+      float s=.63f+.37f*std::sqrt(std::clamp(o.amount/(o.kind==Rock?1200.f:950.f),0.f,1.f));
+      part(m.sill,scaled(at,s,s,s));return;
+    }
+    part(m.sill,at);
+    // Domestic buildings have local material palettes and no heraldic dye.
+    // Share the class sill, then use the correct wall and roof pairing.
+    if(residence(o.kind)&&o.housePlan){
+      struct Alternate {std::string_view label,wall1,roof1,wall2,roof2;};
+      static constexpr Alternate plans[]{
+        {"house","house-walls1","house-roof1","house-walls2","house-roof2"},
+        {"villa","villa-walls1","villa-roof1","villa-walls2","villa-roof2"},
+        {"cottage","cottage-walls1","cottage-roof1","cottage-walls2","cottage-roof2"},
+        {"hall","hall-walls1","hall-roof1","hall-walls2","hall-roof2"},
+        {"manor","manor-walls1","manor-roof1","manor-walls2","manor-roof2"}
+      };
+      const auto& design=*std::ranges::find(plans,m.label,&Alternate::label);
+      if(progress>.41f)part(o.housePlan==1?design.wall1:design.wall2,at);
+      if(progress>.84f)part(o.housePlan==1?design.roof1:design.roof2,at);
+    }else{
+      if(progress>.41f)part(m.walls,at);
+      if(progress>.84f)part(m.roof,at);
+    }
+    if(!o.complete()){
+      auto site=scaled(at,m.width,m.height,m.depth);
+      if(progress<.84f)part("site-material",at*shift({0,0,-.58f}));
+      if(progress>.08f)part("site-scaffold",site);
+      else part("flag",at*shift({-.86f*m.width,.12f,0}));
+    }
+  };
+  for(auto& sheep:w.sheep){
+    Point p=sheep.prev+(sheep.p-sheep.prev)*alpha;
+    if(w.config.fog&&sheep.owner!=local&&w.sight[local].at(p)!=2)continue;
+    Point q=screen.project(p);
+    float margin=1.3f*screen.h/screen.cam.view_height;
+    if(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+margin)continue;
+    float scale=.588f+.412f*std::clamp((w.tick-sheep.born)/float(Community::day),0.f,1.f);
+    float gait=sheep.gait-(1-alpha)*distance(sheep.p,sheep.prev)*7.4f;
+    float time=(w.tick+alpha)*tickSeconds+sheep.id*12.91f;
+    float moving=std::min(1.f,distance(sheep.p,sheep.prev)*tickRate);
+    float bob=.021f*moving*std::sin(2*gait)+.003f*std::sin(time*2.7f);
+    auto at=scaled(shift({p.x,heightAt(p.x,p.z),p.z})*yaw(sheep.facing),scale,scale,scale);
+    auto trunk=at*shift({0,bob,0});
+    scene.add(scene.art.id("ewe"),trunk);
+    float wool=sheep.fleece*.01f;
+    if(wool>.035f){
+      float radius=.764f+.236f*wool;
+      scene.add(scene.art.id("ewe-fleece"),scaled(trunk*shift({0,.655f*(1-radius),0}),radius,radius,.802f+.198f*wool));
+    }
+    float graze=(1-moving)*ease((.383f+std::sin(.89f*time))*1.184f);
+    auto neck=trunk*shift({0,.834f,.472f})*pitch(.984f*graze+.073f*std::sin(time*2))*
+        yaw(.214f*std::sin(time*1.315f));
+    scene.add(scene.art.id("ewe-head"),neck);
+    for(float side:{-1.f,1.f})for(float end:{-1.f,1.f}){
+      float swing=side*end*std::sin(gait)*(.26f+.113f*moving)*moving;
+      auto leg=trunk*shift({side*.137f,.447f,end*.318f})*pitch(swing);
+      scene.add(scene.art.id(end<0?"ewe-hind":"ewe-fore"),leg);
+    }
+  }
+  for(int id:w.structures)draw(id);
+  for(int id:w.sources){
+    Kind k=w.objects[id].kind;
+    if(k==Post||k==Rock||k==Ore)draw(id);
+  }
+}
+} // namespace battle::rts

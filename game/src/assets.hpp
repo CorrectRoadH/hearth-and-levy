@@ -10,6 +10,7 @@ namespace battle {
 struct Assets {
   Assets(const std::filesystem::path& directory, std::initializer_list<const char*> packs);
   Mesh mesh;
+  bool has(std::string_view key)const{return parts.contains(key);}
   uint32_t id(std::string_view key)const;
   std::string_view name(uint32_t id)const;
   uint64_t revision;

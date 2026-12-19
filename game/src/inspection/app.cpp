@@ -1,5 +1,7 @@
 #include "rts/app.hpp"
 #include "rts/actors.hpp"
+#include "play/architecture.hpp"
+#include "town/community.hpp"
 #include "fitting.hpp"
 #include "review.hpp"
 #include "rts/woodland.hpp"
@@ -19,10 +21,11 @@ double seconds(Timer::time_point time){return std::chrono::duration<double>(Time
 struct Options {
   Screen viewport{};
   int body=-1,outfit=-1,weapon=-1,shield=-1,gloves=-1;
-  int samples=-1,bench=0,heading=-1;
+  int samples=-1,bench=0,heading=-1,activity=0,variant=0;
+  bool variants=false;
   float start=0,zoom=0;
   Point at{};
-  std::string shot,screen,review,clip="cut-right";
+  std::string shot,screen,review,clip="cut-right",model="house";
   bool fallsOnly=false,smoke=false,validate=false,aim=false,hud=true,paused=false,pan=false;
   Faction faction=Faction::Medieval;
   Options(int argc,char** argv){
@@ -37,6 +40,9 @@ struct Options {
       else if(arg=="--review-falls"){review=next();fallsOnly=true;}
       else if(arg=="--shot")shot=next();
       else if(arg=="--screen")screen=next();
+      else if(arg=="--model")model=next();
+      else if(arg=="--variant")variant=std::stoi(next());
+      else if(arg=="--variants")variants=true;
       else if(arg=="--clip")clip=next();
       else if(arg=="--body"){auto who=next();
         if(who!="male"&&who!="female")throw std::runtime_error("Body must be male or female");
@@ -55,16 +61,17 @@ struct Options {
       else if(arg=="--no-hud")hud=false;
       else if(arg=="--paused")paused=true;
       else if(arg=="--pan")pan=true;
+      else if(arg=="--activity"){activity=std::stoi(next());pan=true;}
       else if(arg=="--faction"){auto value=next();
         faction=value=="rome"?Faction::Rome:value=="greek"?Faction::Greek:Faction::Medieval;
       }else throw std::runtime_error("Unknown option "+std::string(arg));
     }
-    if(screen!="wardrobe"&&screen!="motion"&&screen!="company"&&screen!="clash"&&screen!="harvest")
+    if(screen!="tailoring"&&screen!="architecture"&&screen!="wardrobe"&&screen!="motion"&&screen!="company"&&screen!="clash"&&screen!="harvest")
         throw std::runtime_error("Unknown character scene");
     if(heading<0)heading=screen=="clash"?1:0;
     if(viewport.w<640||viewport.h<360||viewport.w>7680||viewport.h>4320||samples>64||samples< -1||
       start<0||start>3600||!std::isfinite(start)||!std::isfinite(zoom)||
-      !std::isfinite(at.x)||!std::isfinite(at.z)||bench<0||zoom<0||zoom>119||outfit< -1||outfit>9||
+      !std::isfinite(at.x)||!std::isfinite(at.z)||bench<0||zoom<0||zoom>119||outfit< -1||outfit>9||variant<0||variant>2||activity<0||activity>7||
       weapon< -1||weapon>6||shield< -1||shield>4||gloves< -1||gloves>2)
       throw std::runtime_error("Invalid character scene options");
   }
@@ -91,7 +98,7 @@ void home(Screen& s,Point p,float zoom=25.f,int heading=0){
 int inspectCharacters(int argc,char** argv){
   Options o(argc,argv);
   auto& s=o.viewport;
-  const bool fitting=o.screen=="wardrobe";
+  const bool fitting=o.screen=="wardrobe"||o.screen=="tailoring";
   std::unique_ptr<MotionPlayer> player;
   if(o.screen=="motion"){
     player=std::make_unique<MotionPlayer>(o.clip,o.paused,o.start);
@@ -111,7 +118,8 @@ int inspectCharacters(int argc,char** argv){
   iso_engine* engine=nullptr;check(iso_engine_create(&d,&engine));
   const std::unique_ptr<iso_engine,decltype(&iso_engine_destroy)> owner(engine,iso_engine_destroy);
   iso_engine_info device=ISO_INIT(iso_engine_info);check(iso_engine_get_info(engine,&device));
-  Actors scene(installDirectory()/"art",device.hardware_rays);
+  const bool architecture=o.screen=="architecture";
+  Actors scene(installDirectory()/"art",device.hardware_rays,architecture);
   if(o.samples>=0)scene.samples=unsigned(o.samples);
   Settings settings;
   settings.fog=false;
@@ -130,6 +138,9 @@ int inspectCharacters(int argc,char** argv){
   std::unique_ptr<Fitting> studio;
   if(fitting){
     studio=std::make_unique<Fitting>();
+    studio->tailoring=o.screen=="tailoring";
+    if(studio->tailoring&&o.outfit<0)o.outfit=2;
+    studio->activity=o.activity;
     studio->row=o.body;studio->select(o.outfit);studio->moving=o.pan;
     studio->hud=o.hud;studio->zoom=o.zoom;s.cam.heading=o.heading;
     if(o.weapon>=0){
@@ -164,6 +175,36 @@ int inspectCharacters(int argc,char** argv){
       if(!o.aim){o.aim=true;o.at={0,0};}
       if(!o.zoom)o.zoom=duel?5.8f:5.f;
     }
+  if(architecture){
+    Kind k=Architecture::model(o.model);
+    if(o.model=="forum"||o.model=="villa")world.config.slots[0].faction=Faction::Rome;
+    if(o.model=="acropolis"||o.model=="cottage")world.config.slots[0].faction=Faction::Greek;
+    float radius=spec(k).radius;
+    bool row=o.variants&&residence(k);
+    for(int i=0;i<(row?3:1);i++){
+      Point centre{(row?i-1.f:0.f)*radius*2.47f,0};
+      int id=world.spawn(k,k==Kind::Post||k==Kind::Ore||k==Kind::Rock?-1:0,centre);
+      auto& display=world.objects[id];
+      if(residence(k))display.housePlan=uint8_t(row?i:o.variant);
+      if(k==Kind::Farm){
+        world.managed=true;
+        auto g=crops[o.variant];display.field.planted=g;
+        display.field.ready=cropInfo(g).seconds*tickRate;
+        world.tick=display.field.ready;display.amount=cropInfo(g).yield;
+      }
+      if(k==Kind::Pasture){
+        for(int n=0;n<4;++n){
+          auto& a=world.sheep.emplace_back();
+          a.id=n+1;a.pen=id;a.born=n==2?-Community::day/5:-Community::day;
+          a.facing=n*1.922f+.42f;a.fleece=n==1?0:100;
+          a.p=a.prev={n%2?.72f:-.829f,n<2?.949f:-.467f};
+        }
+      }
+      world.spawn(Kind::Worker,0,centre+Point{radius*.61f,radius*.91f+.39f});
+    }
+    if(row){world.rebuild();if(k==Kind::Manor&&!o.zoom)o.zoom=11.397f;}
+    if(!o.zoom)o.zoom=std::max(6.8f,radius*3.15f);
+  }
   if(o.screen=="harvest"){
     int tree=world.spawn(Kind::Tree,-1,{-.65f,0});
     auto& node=world.objects[tree];node.amount=8;
@@ -237,12 +278,13 @@ int inspectCharacters(int argc,char** argv){
     float alpha=float(accumulated/tickSeconds);
     woods.update(world,alpha);
     if(!fitting && o.pan && i>=0)s.cam.target[0]+=.026;
-    s.cam.target[1]=heightAt(float(s.cam.target[0]),float(s.cam.target[2]))+.86;
+    s.cam.target[1]=heightAt(float(s.cam.target[0]),float(s.cam.target[2]))+(architecture?1.87:.86);
     if(studio)studio->camera(s);
     frame.camera=s.cam;
     frame.time=float(clock);
     crowd=player?player->sample(scene,s,frame,dt):studio?studio->lineup(scene,o.start+float(clock)):
                    scene.draw(world,0,alpha,s);
+    if(architecture){Architecture::draw(scene,world,0,s,alpha);crowd=scene.finish();}
     frame.crowd=&crowd;
     iso_overlay overlay{};
     frame.overlay=nullptr;

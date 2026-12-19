@@ -26,7 +26,13 @@ constexpr Spec catalogue[]{
  {"Siege workshop",{0,170,80,0},32,850,3.12f,0,0,0,3,0,"Builds battering rams for sieges."},
  {"Stone wall",{0,0,12,0},4,475,.96f,0,0,0,5,0,"Drag a line to fortify a pass. Leave room for a gate."},
  {"Woodland",{},0,1,1.03f},{"Berry bushes",{},0,1,1.35f},{"Stone outcrop",{},0,1,1.67f},
- {"Gold vein",{},0,1,1.65f},{"Trading post",{},0,1,3.36f},{"High ground",{},0,1,3.27f}
+ {"Gold vein",{},0,1,1.65f},{"Trading post",{},0,1,3.36f},{"High ground",{},0,1,3.27f},
+ {"Sheep pasture",{0,56,0,0},13,290,3.15f,0,0,0,1,0,"Feeds the founding flock. Shepherds shear grown sheep."},
+ {"Weaving house",{0,68,10,0},16,390,2.32f,0,0,0,1,0,"Weavers spin and weave wool into cloth, or prepare dyes."},
+ {"Tannery",{0,55,12,0},15,360,2.32f,0,0,0,1,0,"Tanners cure hides into leather using bark."},
+ {"Tailor",{0,64,8,0},16,410,2.26f,0,0,0,1,0,"Fills household orders for garments, hats and boots."},
+ {"Hall house",{0,88,18,0},19,490,2.54f,0,0,0,2,0,"A five-person home with room for 64 goods."},
+ {"Manor",{0,138,64,0},29,780,3.26f,0,0,0,3,0,"A large six-person home with a private store of 108 goods."}
 };
 static_assert(std::size(catalogue)==kinds);
 constexpr Upgrade advances[]{
@@ -61,9 +67,10 @@ std::string_view bonus(Faction f){
    "Hoplites resist arrows and hit harder. Trade gains 30%."sv}[int(f)];
 }
 std::string_view name(Seat s){return std::array{"Open"sv,"Human"sv,"Easy AI"sv,"Normal AI"sv,"Hard AI"sv,"Closed"sv}[int(s)];}
-std::string_view name(Resource r){return std::array{"Food"sv,"Wood"sv,"Stone"sv,"Gold"sv}[int(r)];}
+std::string_view name(Resource r){return std::array{"Food"sv,"Wood"sv,"Stone"sv,"Gold"sv,"Ore"sv,"Armour"sv,
+ "Wool"sv,"Cloth"sv,"Hide"sv,"Leather"sv,"Dye"sv,"Wheat"sv,"Barley"sv,"Peas"sv,"Hat"sv,"Shirt"sv,"Legwear"sv,"Boots"sv}[int(r)];}
 std::string_view name(Task task){return std::array{"Idle"sv,"Moving"sv,"Advancing"sv,"Patrolling"sv,"Holding"sv,
- "Gathering"sv,"Returning goods"sv,"Building"sv,"Trading"sv,"Attacking"sv,"Taking shelter"sv}[int(task)];}
+ "Gathering"sv,"Returning goods"sv,"Building"sv,"Trading"sv,"Attacking"sv,"Taking shelter"sv,"Shearing"sv,"Sowing"sv}[int(task)];}
 std::string_view name(Map map){return std::array{"Plains"sv,"Ridge"sv,"Crossroads"sv}[int(map)];}
 std::string_view objective(Map map){
   return std::array{"Open grasslands and two trading posts."sv,"Rocky passes guard the richest veins."sv,
@@ -84,7 +91,7 @@ std::string price(const Stock& cost){
 }
 int Settings::count() const {return int(std::ranges::count_if(slots,&Slot::active));}
 bool Settings::valid()const{
-  if(map>=Map::Count||(limit!=80 && limit!=120 && limit!=200)||slots[0].seat!=Seat::Human)return false;
+  if(!skills.valid()||map>=Map::Count||(limit!=80 && limit!=120 && limit!=200)||slots[0].seat!=Seat::Human)return false;
   bool rival=false;
   for(auto& seat:slots){
     if(seat.seat>=Seat::Count||seat.faction>=Faction::Count||seat.team<0||seat.team>=players||seat.name.size()>18)return false;

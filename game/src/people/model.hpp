@@ -1,10 +1,9 @@
 #pragma once
-#include "motion.hpp"
+#include "apparel.hpp"
 #include "attachments.hpp"
 #include "assets.hpp"
 
 namespace battle::people {
-enum class Body : uint8_t { Male, Female };
 enum class Hair : uint8_t { Cropped, Tied };
 enum class Beard : uint8_t { None, Short, Full };
 

@@ -1,11 +1,34 @@
 #include "character.hpp"
 
 namespace battle::people {
-void Characters::compose(const Person& person,const Loadout& look,const Motion& motion,Basis root,
+Loadout Loadout::permitted(Body body)const{
+  Loadout result=*this;
+  auto& c=result.clothes;
+  if(c.outfit&&!c.outfit->fits(body))c.outfit.reset();
+  if(!canWearArmour(body)){
+    if(c.coat==Coat::Plate)c.coat=Coat::None;
+    if(c.head>=Headwear::Helm)c.head=Headwear::None;
+    if(c.gloves==Gloves::Gauntlets)c.gloves=Gloves::None;
+    if(c.cloak==Cloak::Mantle)c.cloak=Cloak::None;
+    c.cuisses=c.greaves=c.sabatons=c.standard=false;
+    result.gear.shield=Shield::None;
+  }
+  // A work axe, pick or shears are tools. The bow and military polearm
+  // belong to restricted weapon sets even when shown in a resting pose.
+  if(!canUseTwoHandedWeapon(body)&&(gear.weapon==Weapon::Bow||gear.weapon==Weapon::Spear)){
+    result.gear.weapon=Weapon::None;
+    result.action=Action::Ready;
+  }
+  return result;
+}
+void Characters::compose(const Person& person,const Loadout& requested,const Motion& motion,Basis root,
     float alpha,float time,int style,V colour,iso_crowd_instance& result,
     std::vector<iso_crowd_piece>& pieces)const{
+  const auto look=requested.permitted(person.body);
   iso_crowd_instance skeleton;
   Motion pose=motion;
+  if(person.body==Body::Female&&(look.clothes.outfit||look.clothes.coat==Coat::Apron))
+    pose.hemClearance=look.clothes.coat==Coat::Apron?.095f:.076f;
   pose.emptyLeft=look.gear.shield==Shield::None && look.gear.weapon!=Weapon::Bow;
   pose.emptyRight=look.gear.weapon==Weapon::None;
   animate(pose,skeleton,alpha,time,style,look.grip());

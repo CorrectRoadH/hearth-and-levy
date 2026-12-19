@@ -51,7 +51,7 @@ Loadout loadout(Kind role,Faction faction,int style,Kind target,bool working,boo
 }
 
 float cycle(Action action,float time,float seed){
-  float duration=action==Action::Harvest?1.65f:action==Action::Build?.833f:1.17f;
+  float duration=action==Action::Sow?1.f:action==Action::Reap?1.232f:action==Action::Shear?1.21f:action==Action::Harvest?1.65f:action==Action::Build?.833f:1.17f;
   return std::fmod(time/(duration*(.953f+.094f*seed))+seed,1.f);
 }
 } // namespace battle::rts

@@ -10,6 +10,7 @@ void World::issue(Object& u,Order order,bool append){
     return;
   }
   if(!append)u.pending.clear();
+  if(u.doorway>0&&order.target!=u.doorway)u.doorway=-u.doorway;
   u.route.clear();u.order=order;u.enemy=0;u.swing=-1;
   u.anchor=u.p;u.source=0;u.work=0;u.idle=0;u.stuck=0;
   if(order.task==Task::Gather)u.source=order.target;
@@ -45,7 +46,7 @@ bool World::canPlace(int player,Kind k,Point p,bool ai)const{
   for(auto& o:objects){
     if(!o.id||!o.active())continue;
     if(mobile(o.kind)){
-      if(o.owner==player && o.kind==Worker)continue;
+      if(!managed && o.owner==player && o.kind==Worker)continue;
       if((o.p-p).sq()<sq(r+o.radius()-.16f))return false;
       continue;
     }
@@ -62,6 +63,9 @@ std::string World::apply(int player,const Command& c){
   if(c.verb>Verb::Formation || c.ids.size()>maxSelection||c.target<0||c.value<0||
      c.value>65535||!std::isfinite(c.p.x)||!std::isfinite(c.p.z)||std::abs(c.p.x)>edge||std::abs(c.p.z)>edge)
     return "Invalid order.";
+  if(managed && c.verb!=Verb::Surrender && c.verb!=Verb::Formation && c.verb!=Verb::Go &&
+     c.verb!=Verb::AttackMove && c.verb!=Verb::Target && c.verb!=Verb::Hold && c.verb!=Verb::Stop &&
+     c.verb!=Verb::Patrol)return "Use the town ledger for economic orders.";
   auto& side=sides[player];
   auto own=[&](int id){return valid(id)&&objects[id].owner==player && objects[id].active();};
   if(c.verb==Verb::Surrender){lose(player);victory();return {};}
@@ -144,7 +148,7 @@ std::string World::apply(int player,const Command& c){
   std::ranges::sort(group);
   group.erase(std::unique(group.begin(),group.end()),group.end());
   if(c.verb==Verb::Build){
-    if(c.value>=kinds || !building(Kind(c.value)))return "Invalid building.";
+    if(c.value>int(Kind::Wall) || !building(Kind(c.value)))return "Invalid building.";
     auto k=Kind(c.value);
     if(needsCharter(k)&&!side.has(Tech::Town))return "Research Town charter first.";
     std::erase_if(group,[&](int id){return objects[id].kind!=Worker;});

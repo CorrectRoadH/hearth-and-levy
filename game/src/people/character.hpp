@@ -9,6 +9,7 @@ struct Loadout {
   Clothing clothes;
   Equipment gear;
   Action action=Action::Ready;
+  Loadout permitted(Body)const;
   Grip grip()const{return gear.grip(action);}
   float burden()const{
     switch(grip()){

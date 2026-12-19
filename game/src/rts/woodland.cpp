@@ -53,17 +53,17 @@ std::vector<Planting> planting(const Object& o,uint32_t seed,bool empty) {
 }
 void Woodland::populate(const World& w){
   current=&w;
-  stands.clear();fallen=0;
+  stands.clear();known.clear();gardens.clear();fallen=0;lastTick=-1;
   std::vector<Track> tracks;
   for(int id:w.structures){
     const auto& o=w.objects[id];
-    if(!o.alive())continue;
+    if(!o.alive()||(local>=0&&o.owner!=local&&!w.sight[local].at(o.p)))continue;
     auto p=o.p;
-    auto to=w.sides[o.owner].capital;
+    auto to=local<0||local==o.owner?w.sides[o.owner].capital:p;
     tracks.push_back({p.x,p.z,p.x,p.z,o.radius()*1.087f});
     if(distance(to,p)<18 && o.kind!=Wall)tracks.push_back({p.x,p.z,to.x,to.z,1.124f});
   }
-  for(const auto& realm:w.sides)if(realm.base){
+  for(const auto& realm:w.sides)if(realm.base&&(local<0||&realm==&w.sides[local])){
     auto p=realm.capital;
     // The cart track meanders on the journey out of a town.
     Point previous=p;
@@ -74,24 +74,38 @@ void Woodland::populate(const World& w){
     }
   }
   land.reset(tracks);
-  for(const auto& o:w.objects){
-    if(o.kind!=Tree && o.kind!=Berries && o.kind!=Crag && o.kind!=Farm)continue;
-    bool empty=o.kind==Farm?!o.alive()||!o.complete():!o.alive() && (o.kind!=Tree || w.tick-o.killed>34);
-    stands.push_back({o.id,empty});
-    if(empty&&o.kind==Tree)++fallen;
-    land.plant(o.id,planting(o,hash(o.id+w.config.seed),empty));
-  }
 }
-void Woodland::update(const World& w,float alpha){
-  if(current!=&w||lastTick>w.tick)populate(w);
+void Woodland::update(const World& w,float alpha,int localPlayer){
+  if(current!=&w||lastTick>w.tick||local!=localPlayer){
+    local=localPlayer;
+    populate(w);
+  }
+  bool fog=local>=0&&w.config.fog;
   if(lastTick!=w.tick){
-    for(int id:w.structures){
-      if(w.objects[id].kind!=Farm)continue;
-      if(std::ranges::find(stands,id,&Stand::id)==stands.end())stands.push_back({id,true});
+    cultivated(w,fog);
+    known.resize(w.objects.size());
+    auto track=[&](const Object& o){
+      if(!o.id||known[o.id]||(fog&&w.sight[local].at(o.p)!=2))return;
+      if(o.kind==Farm&&w.managed)return;
+      if(o.kind!=Tree&&o.kind!=Berries&&o.kind!=Crag&&o.kind!=Farm)return;
+      known[o.id]=1;
+      bool empty=o.kind==Farm?!o.alive()||!o.complete():!o.alive()&&(o.kind!=Tree||w.tick-o.killed>34);
+      stands.push_back({o.id,empty});
+      if(empty&&o.kind==Tree)++fallen;
+      land.plant(o.id,planting(o,hash(o.id+w.config.seed),empty));
+    };
+    if(lastTick<0){
+      for(const auto& o:w.objects)track(o);
+    }else{
+      for(int id:w.sources)track(w.objects[id]);
+      for(int id:w.structures)track(w.objects[id]);
     }
   }
   for(auto& entry:stands){
     const Object& o=w.objects[entry.id];
+    // Losing sight of a stand is not a harvest. Apply the latest host
+    // state when it comes back into sight, including for a joining guest.
+    if(fog&&w.sight[local].at(o.p)!=2)continue;
     if(o.kind==Farm){
       bool empty=!o.alive()||!o.complete();
       if(entry.exhausted==empty)continue;
@@ -101,7 +115,8 @@ void Woodland::update(const World& w,float alpha){
     }
     if(entry.exhausted||o.alive())continue;
     if(o.kind==Tree){
-      float t=std::max(0.f,w.tick-1+alpha-o.killed)*tickSeconds;
+      if(entry.cut<0)entry.cut=o.killed<0?w.tick:o.killed;
+      float t=std::max(0.f,w.tick-1+alpha-entry.cut)*tickSeconds;
       if(t<1.70f){
         const float s=std::min(1.f,t/1.334f);
         const float settle=.086f*wave(t,1.334f,1.431f,1.629f);

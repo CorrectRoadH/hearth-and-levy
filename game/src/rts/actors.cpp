@@ -14,7 +14,9 @@ bool inFrame(const Screen& s,Point p,float margin){
   return q.x>=-pad && q.z>=-pad && q.x<=s.w+pad && q.z<=s.h+pad;
 }
 }
-Actors::Actors(const std::filesystem::path& file,bool hardware):samples(hardware?2:0),art(file,{"company","equipment"}),characters(art){}
+Actors::Actors(const std::filesystem::path& file,bool hardware,bool settlement):
+  samples(hardware?2:0),art(file,settlement?std::initializer_list<const char*>{"company","equipment","atelier","settlement"}:
+                           std::initializer_list<const char*>{"company","equipment","atelier"}),characters(art){}
 void Actors::reset(){rigs.clear();}
 void Actors::add(uint32_t part,Basis b,V colour){
   auto& p=pieces.emplace_back();
@@ -32,13 +34,45 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
   u.sampledPhase=true;
   u.planted=o.kind==Bowman;
   u.side=o.owner;u.strike=o.strike;
+  const bool flock=o.order.task==Task::Tend;
+  const bool sow=o.order.task==Task::Sow;
   const bool job=o.order.task==Task::Build || o.order.task==Task::Gather;
   const Kind target=job && w.valid(o.order.target)?w.objects[o.order.target].kind:Kind::Count;
   if(target==Tree)u.targetDistance=std::sqrt((o.p-w.objects[o.order.target].p).sq())/u.scale();
-  const bool working=job&&o.velocity.sq()<.01f&&o.alive();
+  const bool working=(job||flock||sow)&&o.velocity.sq()<.01f&&o.alive();
   auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,o.swing>=0);
-  if(kit.action==people::Action::Haul)kit.gear.cargo=std::array{people::Cargo::Fruit,people::Cargo::Logs,
-      people::Cargo::Stone,people::Cargo::Gold}[unsigned(o.cargo)];
+  if(w.managed&&(o.kind==Worker||o.kind==Trader)){
+    kit.clothes.outfit=o.outfit;
+    kit.clothes.head=people::Headwear::None;
+    bool heavy=kit.action==people::Action::Mine||kit.action==people::Action::Build||kit.action==people::Action::Fell;
+    bool onShift=job||flock||sow||o.order.task==Task::Deposit||
+      (o.order.task==Task::Garrison&&w.valid(o.order.target)&&!residence(w.objects[o.order.target].kind));
+    kit.clothes.coat=onShift&&o.kind==Worker?people::Coat::Apron:people::Coat::None;
+    kit.clothes.gloves=heavy?people::Gloves::Leather:people::Gloves::None;
+    if(sow){
+      kit.gear={};kit.gear.cargo=people::Cargo::Seeds;kit.action=people::Action::Sow;
+    }else if(target==Farm&&o.order.task==Task::Gather&&
+      w.objects[o.order.target].field.planted!=Resource::Peas&&(working||!o.load)){
+      kit.gear.weapon=people::Weapon::Sickle;
+      kit.action=working?people::Action::Reap:people::Action::Ready;
+    }
+    if(flock&&!o.load){
+      kit.gear.weapon=people::Weapon::Shears;
+      kit.action=working?people::Action::Shear:people::Action::Ready;
+    }
+  }
+  if(kit.action==people::Action::Haul){
+    switch(o.cargo){
+      case Resource::Wheat:case Resource::Barley:case Resource::Peas:
+      case Resource::Leather:case Resource::Hide:case Resource::Cloth:case Resource::Dye:
+        kit.gear.cargo=people::Cargo::Grain;break;
+      case Resource::Wool:kit.gear.cargo=people::Cargo::Wool;break;
+      case Resource::Wood:kit.gear.cargo=people::Cargo::Logs;break;
+      case Resource::Stone:case Resource::Kit:kit.gear.cargo=people::Cargo::Stone;break;
+      case Resource::Ore:case Resource::Gold:kit.gear.cargo=people::Cargo::Gold;break;
+      default:kit.gear.cargo=people::Cargo::Fruit;break;
+    }
+  }
   u.burden=kit.burden();
   float animTick=o.alive()?float(w.tick-1)+a:float(o.killed);
   u.phase=o.swing<0?1.f:std::clamp((animTick-o.swing)/spec(o.kind).cooldown,0.f,1.f);
@@ -50,6 +84,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
     if(hit>0&&hit<span)u.phase=elapsed<=hit?contact*elapsed/hit:
       contact+(1-contact)*(elapsed-hit)/(span-hit);
   }
+  if(sow&&!working)u.phase=0.f;
   if(working&&o.swing<0)u.phase=cycle(kit.action,time,u.seed);
   u.hp=o.hp*100/o.maxHp;
   u.selected=selected[o.id]!=0 && o.alive();

@@ -2,6 +2,8 @@
 #include "model.hpp"
 #include "attachments.hpp"
 #include "assets.hpp"
+#include "apparel.hpp"
+#include <optional>
 
 namespace battle::people {
 enum class Headwear : uint8_t { None, Straw, Cap, Helm, Sallet, Visor };
@@ -20,6 +22,7 @@ struct Clothing {
   bool greaves=false;
   bool sabatons=false;
   bool standard=false;
+  std::optional<Outfit> outfit;
   static Clothing harness(int id);
   Coverage coverage()const;
 };
@@ -31,6 +34,18 @@ class Wardrobe {
   struct Fit {
     uint32_t tunic, doublet, belt, cape, bib, apronLeft,apronRight,hem, sleeve, hose;
   };
+  struct Patterns {
+    uint32_t shirt[4],yoke[3];
+  };
+  struct Garments {
+    Patterns women;
+    uint32_t workBraces,workSkirt,workSleeve;
+    uint32_t coat[3][4],arm[3],cuff[2],waist,bycocket;
+    uint32_t sleeve[4],hose[4],skirt[4],hatband[4],bootband[4],boot[3];
+    uint32_t kerchief,stocking,turnshoe,puffs,breeches,pin,bonnet,trousers,wrap,strap,binding;
+    explicit Garments(const Assets&);
+  };
+  std::optional<Garments> garments;
   Fit fit[2];
   uint32_t straw, cap, glove[2][2], gaiter, shoe;
 };

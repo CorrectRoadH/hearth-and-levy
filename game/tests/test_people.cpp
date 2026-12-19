@@ -39,7 +39,7 @@ int main(int argc,char** argv){
     stepFeet(m,true);
     auto put=[&](const Loadout& l){
       parts.clear();
-      animate(m,skeleton,1,1.f,9,l.grip());
+      animate(m,skeleton,1,1.f,9,l.permitted(b).grip());
       people.compose(person,l,m,{},1,1.f,9,{1,1,1},out,parts);
       ++frames;
       for(auto& part:parts){
@@ -61,10 +61,10 @@ int main(int argc,char** argv){
       kit.gear={};
       put(kit);
       for(int i:{0,1}){
-        if(layer==Gloves::Gauntlets){
+        if(layer==Gloves::Gauntlets&&b==Body::Male){
           check(present(out.joints[10+2*i]),"missing gauntlet");
         }else{
-          check(piece(layer==Gloves::None?(i?"rest-r":"rest-l"):(i?"mitten-r":"mitten-l")),
+          check(piece(layer!=Gloves::Leather?(i?"rest-r":"rest-l"):(i?"mitten-r":"mitten-l")),
                 "empty hand hidden");
         }
       }
@@ -81,7 +81,11 @@ int main(int argc,char** argv){
     check(piece(b==Body::Male?"m-apron-l":"f-apron-l"),"missing apron");
     check(present(out.joints[23])&&!present(out.joints[14]),"wrong axe attachment");
     put(soldier);
-    check(!piece(head)&&!piece("straw")&&parts.empty(),"hidden parts still submitted");
+    if(b==Body::Male)check(!piece(head)&&!piece("straw")&&parts.empty(),"hidden parts still submitted");
+    else{
+      check(piece(head)&&piece("f-tunic")&&piece("f-hose")&&!present(out.joints[1])&&
+        !present(out.joints[2])&&!present(out.joints[10]),"restricted armour on female rig");
+    }
     soldier.clothes.head=Headwear::None;
     put(soldier);
     check(piece(head)&&!present(out.joints[2])&&!present(out.joints[18])&&!present(out.joints[19]),
@@ -108,6 +112,10 @@ int main(int argc,char** argv){
             const auto* v=piece(name);
             check(v&&near(readPose(v).p,readPose(skeleton.joints[slot]).p),"hand detached");
           };
+          if(b==Body::Female&&(weapon==Weapon::Bow||weapon==Weapon::Spear)){
+            check(!piece("bow")&&!piece("spear")&&!piece("quiver")&&!piece("arrow"),"two-handed weapon");
+            continue;
+          }
           if(weapon==Weapon::Spear)anchored("spear",14);
           if(weapon==Weapon::Pick)anchored("pick",14);
           if(weapon==Weapon::Hammer)anchored("hammer",14);

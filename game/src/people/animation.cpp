@@ -244,7 +244,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
       hand={s*.299f,.804f+bounce,.123f-s*.2f*stride};
     if(grip==Grip::Relaxed || (tool&&!k)){
       float pump=ease((run-.4f)/.55f);
-      hand={s*(.257f+.014f*build),.724f+.211f*pump+bounce-.072f*s*stride,
+      hand={s*(.257f+.014f*build+u.hemClearance*(1-.35f*pump)),.724f+.211f*pump+bounce-.072f*s*stride,
             .092f+.087f*pump-s*(.313f+.122f*pump)*stride};
     }
     if(grip!=Grip::Cart)hand=hand+V{.019f*settle,(s*.006f*settle+.003f*breath)*restWeight,

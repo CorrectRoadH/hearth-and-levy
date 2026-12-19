@@ -14,7 +14,7 @@ void World::updateStock(){
     auto& b=objects[id];
     if(!b.alive() || !b.complete())continue;
     if(!b.queue.empty())produce(b);
-    if(b.kind==Farm)b.amount=std::min(1000,b.amount+1);
+    if(!managed&&b.kind==Farm)b.amount=std::min(1000,b.amount+1);
     if(garrisonLimit(b.kind)){
       if(tick%tickRate==0)for(int uid:b.sheltered){
         auto& u=objects[uid];u.hp=std::min(u.maxHp,u.hp+3);
@@ -69,20 +69,20 @@ void World::finishUnit(Object& b,Kind k){
 void World::complete(Object& b){
   auto& side=sides[b.owner];
   b.built=spec(b.kind).seconds*tickRate*100;
+  if(b.kind==Pasture||b.kind==Farm)changed=true;
   side.capacity+=beds(b.kind);++side.raised;
   if(b.kind==Town&&!valid(side.base)){side.base=b.id;side.capital=b.p;}
   effect(Effect::Construction,b);
   if(b.kind!=Wall)notify(b.owner,std::format("{} completed.",name(b.kind,config.slots[b.owner].faction)),b.p);
 }
-void World::construct(Object& u){
+void World::construct(Object& u,int bonus){
   if(!valid(u.order.target)){next(u);return;}
   auto& b=objects[u.order.target];
   if(!approach(u,b,1.15f))return;
   auto& side=sides[u.owner];
   if(!b.complete()){
-    if(managed)++u.paidWork;
     float before=b.progress();
-    b.built+=config.slots[u.owner].faction==Faction::Rome?120:100;
+    b.built+=(config.slots[u.owner].faction==Faction::Rome?120:100)+bonus;
     int total=spec(b.kind).hp-spec(b.kind).hp/9;
     b.hp=std::min(b.maxHp,b.hp+int(total*b.progress())-int(total*before));
     if(b.complete())complete(b);
@@ -94,7 +94,7 @@ void World::construct(Object& u){
     }
   }
   if(b.complete()&&b.hp==b.maxHp){
-    if(b.kind==Farm && u.pending.empty())issue(u,{Task::Gather,b.id,b.p});
+    if(!managed && b.kind==Farm && u.pending.empty())issue(u,{Task::Gather,b.id,b.p});
     else next(u);
   }
 }
@@ -103,7 +103,7 @@ int World::deposit(int player,Kind k,Point p)const{
   const auto& group=k==Farm?structures:sources;
   for(int id:group){
     const auto& o=objects[id];
-    if(o.kind!=k||!o.alive()||!o.complete()||(o.owner>=0 && o.owner!=player)||!sight[player].at(o.p))continue;
+    if((managed&&k==Farm&&!o.amount)||o.kind!=k||!o.alive()||!o.complete()||(o.owner>=0 && o.owner!=player)||!sight[player].at(o.p))continue;
     float d=(o.p-p).sq();
     if(d<score){score=d;best=id;}
   }
@@ -116,8 +116,7 @@ void World::gather(Object& u){
     if(!u.order.target){next(u);return;}
     if(!approach(u,objects[u.order.target],1.18f))return;
     int r=int(u.cargo);
-    if(managed&&u.cargo==Resource::Gold)side.ore+=u.load;
-    else side.stock[r]+=u.load;
+    side.stock[r]+=u.load;
     side.collected[r]+=u.load;
     u.load=0;u.work=0;
     if(u.source && (valid(u.source)||u.pending.empty())){
@@ -143,13 +142,6 @@ void World::gather(Object& u){
   }
   const int capacity=14+(side.has(Tech::Saw)?6:0);
   auto& node=objects[u.source];
-  if(managed&&node.kind==Ore){
-    int mine=nearest(u.owner,node.p,Depot);
-    if(!mine||distance(objects[mine].p,node.p)>9.f){
-      if(u.load)returnGoods();else next(u);
-      return;
-    }
-  }
   auto r=yields(node.kind);
   if(u.load && (r!=u.cargo||u.load>=capacity)){returnGoods();return;}
   // The canopy controls resource spacing. Work at the actual trunk.
@@ -159,7 +151,6 @@ void World::gather(Object& u){
   if(r==Resource::Food && side.has(Tech::Harvest))speed+=40;
   if(r==Resource::Wood && side.has(Tech::Saw))speed+=40;
   if(node.kind==Farm && config.slots[u.owner].faction==Faction::Medieval)speed+=25;
-  if(managed&&node.amount>0)++u.paidWork;
   u.work+=speed;
   if(u.work>=900 && node.amount>0){
     u.work-=900;

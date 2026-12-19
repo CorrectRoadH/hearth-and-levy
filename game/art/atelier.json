@@ -1,0 +1,692 @@
+{
+  "f-shirt0": {
+    "vertices": 3348,
+    "triangles": 6668,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.4711,
+      0.3918,
+      0.514
+    ]
+  },
+  "f-shirt1": {
+    "vertices": 4824,
+    "triangles": 6668,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.4711,
+      0.3918,
+      0.514
+    ]
+  },
+  "f-shirt2": {
+    "vertices": 5394,
+    "triangles": 6668,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.4711,
+      0.3918,
+      0.514
+    ]
+  },
+  "f-shirt3": {
+    "vertices": 5220,
+    "triangles": 10404,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.4711,
+      0.3918,
+      0.514
+    ]
+  },
+  "f-yoke0": {
+    "vertices": 1765,
+    "triangles": 3366,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2732,
+      0.3102,
+      0.1532
+    ]
+  },
+  "f-yoke1": {
+    "vertices": 2416,
+    "triangles": 4608,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2783,
+      0.3169,
+      0.1679
+    ]
+  },
+  "f-yoke2": {
+    "vertices": 5116,
+    "triangles": 9716,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.4518,
+      0.3843,
+      0.4784
+    ]
+  },
+  "arm0": {
+    "vertices": 1920,
+    "triangles": 3836,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1917,
+      0.1954,
+      0.3542
+    ]
+  },
+  "trouser0": {
+    "vertices": 1488,
+    "triangles": 2972,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1876,
+      0.2042,
+      0.5222
+    ]
+  },
+  "skirt0": {
+    "vertices": 4896,
+    "triangles": 9788,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.7839,
+      0.7219,
+      0.7759
+    ]
+  },
+  "arm1": {
+    "vertices": 2568,
+    "triangles": 3836,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1917,
+      0.1954,
+      0.3542
+    ]
+  },
+  "trouser1": {
+    "vertices": 2232,
+    "triangles": 2972,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1876,
+      0.2042,
+      0.5222
+    ]
+  },
+  "skirt1": {
+    "vertices": 6480,
+    "triangles": 9788,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.7839,
+      0.7219,
+      0.7759
+    ]
+  },
+  "arm2": {
+    "vertices": 2884,
+    "triangles": 3836,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1917,
+      0.1954,
+      0.3542
+    ]
+  },
+  "trouser2": {
+    "vertices": 2516,
+    "triangles": 2972,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1876,
+      0.2042,
+      0.5222
+    ]
+  },
+  "skirt2": {
+    "vertices": 7200,
+    "triangles": 9788,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.7839,
+      0.7219,
+      0.7759
+    ]
+  },
+  "arm3": {
+    "vertices": 3504,
+    "triangles": 6996,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1917,
+      0.1992,
+      0.3542
+    ]
+  },
+  "trouser3": {
+    "vertices": 3072,
+    "triangles": 6132,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1876,
+      0.2069,
+      0.5222
+    ]
+  },
+  "skirt3": {
+    "vertices": 7056,
+    "triangles": 14100,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.7839,
+      0.7219,
+      0.7759
+    ]
+  },
+  "puffs": {
+    "vertices": 3384,
+    "triangles": 6704,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1998,
+      0.2197,
+      0.3212
+    ]
+  },
+  "breeches": {
+    "vertices": 2298,
+    "triangles": 4592,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2353,
+      0.2508,
+      0.3352
+    ]
+  },
+  "kerchief": {
+    "vertices": 3100,
+    "triangles": 6076,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2442,
+      0.3239,
+      0.3315
+    ]
+  },
+  "stocking": {
+    "vertices": 1544,
+    "triangles": 3084,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.151,
+      0.1738,
+      0.4802
+    ]
+  },
+  "turnshoe": {
+    "vertices": 781,
+    "triangles": 1406,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1315,
+      0.2969,
+      0.157
+    ]
+  },
+  "pin": {
+    "vertices": 234,
+    "triangles": 396,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0524,
+      0.0174,
+      0.0499
+    ]
+  },
+  "boot0": {
+    "vertices": 2580,
+    "triangles": 5056,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1729,
+      0.1886,
+      0.1291
+    ]
+  },
+  "boot1": {
+    "vertices": 2928,
+    "triangles": 5664,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1729,
+      0.1931,
+      0.239
+    ]
+  },
+  "boot2": {
+    "vertices": 3493,
+    "triangles": 6756,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1931,
+      0.2147,
+      0.374
+    ]
+  },
+  "hatband0": {
+    "vertices": 1272,
+    "triangles": 2400,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.24,
+      0.2791,
+      0.0477
+    ]
+  },
+  "bootband0": {
+    "vertices": 672,
+    "triangles": 1344,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1457,
+      0.1636,
+      0.0396
+    ]
+  },
+  "hatband1": {
+    "vertices": 1972,
+    "triangles": 3688,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2441,
+      0.2801,
+      0.0477
+    ]
+  },
+  "bootband1": {
+    "vertices": 892,
+    "triangles": 1696,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1457,
+      0.1636,
+      0.0396
+    ]
+  },
+  "hatband2": {
+    "vertices": 1560,
+    "triangles": 2688,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2422,
+      0.2791,
+      0.0477
+    ]
+  },
+  "bootband2": {
+    "vertices": 1344,
+    "triangles": 2624,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1494,
+      0.1637,
+      0.0396
+    ]
+  },
+  "hatband3": {
+    "vertices": 2376,
+    "triangles": 4608,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2446,
+      0.2811,
+      0.0477
+    ]
+  },
+  "bootband3": {
+    "vertices": 1512,
+    "triangles": 3024,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1457,
+      0.1636,
+      0.0396
+    ]
+  },
+  "wool-basket": {
+    "vertices": 11896,
+    "triangles": 23588,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.4595,
+      0.3605,
+      0.3823
+    ]
+  },
+  "shear-l": {
+    "vertices": 747,
+    "triangles": 530,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0274,
+      0.0171,
+      0.2857
+    ]
+  },
+  "shear-r": {
+    "vertices": 747,
+    "triangles": 530,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.0274,
+      0.0171,
+      0.2859
+    ]
+  },
+  "sickle": {
+    "vertices": 753,
+    "triangles": 746,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2875,
+      0.0478,
+      0.4459
+    ]
+  },
+  "seed-pouch": {
+    "vertices": 1636,
+    "triangles": 2784,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.3557,
+      0.2479,
+      0.215
+    ]
+  },
+  "grain-sack": {
+    "vertices": 780,
+    "triangles": 1548,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.4395,
+      0.274,
+      0.445
+    ]
+  },
+  "bonnet": {
+    "vertices": 3572,
+    "triangles": 7124,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2734,
+      0.349,
+      0.3717
+    ]
+  },
+  "trousers": {
+    "vertices": 2076,
+    "triangles": 4140,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1997,
+      0.2153,
+      0.3372
+    ]
+  },
+  "wrap": {
+    "vertices": 4004,
+    "triangles": 7816,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.7866,
+      0.7333,
+      0.5648
+    ]
+  },
+  "strap-shoe": {
+    "vertices": 252,
+    "triangles": 456,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1276,
+      0.0863,
+      0.0445
+    ]
+  },
+  "binding": {
+    "vertices": 768,
+    "triangles": 1536,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1277,
+      0.1477,
+      0.0485
+    ]
+  },
+  "m-coat0-0": {
+    "vertices": 6684,
+    "triangles": 13156,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5128,
+      0.3521,
+      0.6177
+    ]
+  },
+  "m-coat0-1": {
+    "vertices": 11644,
+    "triangles": 22948,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5147,
+      0.3521,
+      0.6177
+    ]
+  },
+  "m-coat0-2": {
+    "vertices": 11204,
+    "triangles": 22132,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5148,
+      0.3521,
+      0.6177
+    ]
+  },
+  "m-coat0-3": {
+    "vertices": 8508,
+    "triangles": 16804,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5128,
+      0.3521,
+      0.6177
+    ]
+  },
+  "m-arm0": {
+    "vertices": 3040,
+    "triangles": 6068,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2012,
+      0.1937,
+      0.4468
+    ]
+  },
+  "m-coat1-0": {
+    "vertices": 10491,
+    "triangles": 20694,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5051,
+      0.3763,
+      0.6047
+    ]
+  },
+  "m-coat1-1": {
+    "vertices": 15451,
+    "triangles": 30486,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5091,
+      0.3763,
+      0.6047
+    ]
+  },
+  "m-coat1-2": {
+    "vertices": 15011,
+    "triangles": 29670,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5091,
+      0.377,
+      0.6047
+    ]
+  },
+  "m-coat1-3": {
+    "vertices": 12315,
+    "triangles": 24342,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.507,
+      0.3763,
+      0.6047
+    ]
+  },
+  "m-arm1": {
+    "vertices": 3352,
+    "triangles": 6692,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2036,
+      0.1937,
+      0.4468
+    ]
+  },
+  "m-cuff1": {
+    "vertices": 2274,
+    "triangles": 4524,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1589,
+      0.1645,
+      0.3064
+    ]
+  },
+  "m-coat2-0": {
+    "vertices": 9792,
+    "triangles": 18080,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5088,
+      0.3808,
+      0.6087
+    ]
+  },
+  "m-coat2-1": {
+    "vertices": 14752,
+    "triangles": 27872,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5106,
+      0.3821,
+      0.6087
+    ]
+  },
+  "m-coat2-2": {
+    "vertices": 14312,
+    "triangles": 27056,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5123,
+      0.3833,
+      0.6087
+    ]
+  },
+  "m-coat2-3": {
+    "vertices": 11616,
+    "triangles": 21728,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5088,
+      0.3808,
+      0.6087
+    ]
+  },
+  "m-arm2": {
+    "vertices": 3736,
+    "triangles": 7456,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2165,
+      0.2305,
+      0.4548
+    ]
+  },
+  "m-cuff2": {
+    "vertices": 2274,
+    "triangles": 4524,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1589,
+      0.1645,
+      0.3064
+    ]
+  },
+  "m-join": {
+    "vertices": 2312,
+    "triangles": 4612,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.3922,
+      0.3241,
+      0.2004
+    ]
+  },
+  "bycocket": {
+    "vertices": 3708,
+    "triangles": 7260,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2997,
+      0.4539,
+      0.185
+    ]
+  },
+  "f-work-braces": {
+    "vertices": 3575,
+    "triangles": 6832,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2984,
+      0.4295,
+      0.428
+    ]
+  },
+  "f-work-apron": {
+    "vertices": 8670,
+    "triangles": 16440,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.8408,
+      0.7096,
+      0.5959
+    ]
+  },
+  "f-work-arm": {
+    "vertices": 3590,
+    "triangles": 7068,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1783,
+      0.1872,
+      0.3702
+    ]
+  }
+}

@@ -5,6 +5,7 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
+constexpr int ledgerVersion=8;
 int bounded(Reader &r, int maximum) {
   auto x = r.integer();
   if (x > uint32_t(maximum))
@@ -22,6 +23,7 @@ int angle(float value) { return int(std::lround(std::remainder(value, 2 * pi) * 
 Writer snapshot(const World &w, const TownView &t, int player) {
   Writer s(Message::View);
   const auto &side = w.sides[player];
+  s.byte(ledgerVersion);
   s.integer(w.tick);
   s.byte(w.winner + 1);
   s.small(side.base);
@@ -31,30 +33,10 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   for (int value : {side.ore, side.population, side.trips, t.armour, t.foodPrice, t.births, t.adultsGrown,
                     t.raidTick + 1})
     s.integer(value);
-  for (int value : t.bonus)
-    s.byte(value);
-  s.small(int(t.families.size()));
-  for (auto &f : t.families) {
-    s.small(f.house);
-    s.integer(f.coins);
-    s.small(f.pantry);
-    s.byte(f.memory);
-    s.byte(f.hunger);
-    s.small(f.births);
-    s.byte(int(f.children.size()));
-    for (int child : f.children)
-      s.integer(child);
-  }
-  s.small(int(t.adults.size()));
-  for (auto &a : t.adults) {
-    s.small(a.id);
-    s.small(a.family);
-    s.byte(int(a.job));
-    s.byte(int(a.choice));
-    s.small(a.workplace);
-    s.integer(a.since);
-    s.integer(a.manualUntil);
-  }
+  for(int n:{side.earned,side.raised,side.trained,side.capacity,side.defeated+1})s.integer(n);
+  for(int n:side.collected)s.integer(n);
+  s.byte(int(side.formation));
+  writeLedger(s,t);
   auto &sight = w.sight[player];
   for (size_t i = 0; i < sight.tiles.size(); i += 4)
     s.byte(sight.tiles[i] | (sight.tiles[i + 1] << 2) | (sight.tiles[i + 2] << 4) |
@@ -72,7 +54,12 @@ Writer snapshot(const World &w, const TownView &t, int player) {
     s.small(o.hp);
     s.small(o.maxHp);
     s.integer(o.built);
-    s.small(o.amount);
+    s.small(own||o.owner<0?o.amount:0);
+    if(residence(o.kind))s.byte(o.housePlan);
+    if(o.kind==Kind::Farm){
+      s.byte(int(o.field.planted));s.integer(o.field.sown);s.integer(o.field.ready);
+      if(own){s.byte(int(o.field.plan));s.small(o.field.sower);s.integer(o.field.harvests);}
+    }
     if (!mobile(o.kind))
       return;
     if (remains) {
@@ -87,8 +74,10 @@ Writer snapshot(const World &w, const TownView &t, int player) {
                              (w.objects[target].inside || sight.at(w.objects[target].p) != 2)))
       target = 0;
     s.small(target);
-    s.byte(int(o.cargo));
-    s.small(o.load);
+    // Seeing a rival cart provides no access to its manifest or purse.
+    s.byte(own?int(o.cargo):0);
+    s.small(own?o.load:0);
+    for(auto& style:o.outfit.worn)writeStyle(s,style);
     s.integer(o.swing + 1);
     s.byte(int(o.strike));
     s.byte(o.checked);
@@ -104,6 +93,16 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   for (int key : w.remains)
     emit(key, true);
   s.small(0);
+  for(auto& animal:w.sheep){
+    bool own=animal.owner==player;
+    if(!own&&sight.at(animal.p)!=2)continue;
+    s.integer(animal.id);s.byte(animal.owner);s.point(animal.p);
+    s.small(angle(animal.facing));s.small(angle(animal.gait));
+    s.byte(own?animal.fleece:animal.fleece/25*25);
+    s.integer(own?w.tick-animal.born:std::min(Community::day,w.tick-animal.born));
+    s.small(own?animal.pen:0);s.small(own?animal.shearer:0);
+  }
+  s.integer(0);
   // A client needs the flight path and release time, never the planned damage.
   // Hide paths that would expose a shooter or destination behind the fog.
   for (auto &m : w.missiles) {
@@ -134,7 +133,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   return s;
 }
 void receiveView(Reader &r, World &w, TownView &t, int player) {
-  if (r.type != Message::View)
+  if (r.type != Message::View||r.byte()!=ledgerVersion||player<0||player>=players)
     throw Error{};
   auto &side = w.sides[player];
   int tick = bounded(r, 1000000000);
@@ -152,44 +151,13 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
                      &t.adultsGrown, &t.raidTick})
     *value = bounded(r, 1000000001);
   --t.raidTick;
-  for (auto &value : t.bonus) {
-    value = r.byte();
-    if (value > 5)
-      throw Error{};
-  }
-  int families = r.small();
-  if (families > 200)
-    throw Error{};
-  t.families.resize(families);
-  for (auto &f : t.families) {
-    f.house = id(r);
-    f.coins = bounded(r, 1000000000);
-    f.pantry = r.small();
-    f.memory = r.byte();
-    f.hunger = r.byte();
-    f.births = r.small();
-    auto count = r.byte();
-    if (count > 4)
-      throw Error{};
-    f.children.resize(count);
-    for (auto &child : f.children)
-      child = bounded(r, tick);
-  }
-  int adults = r.small();
-  if (adults > 200)
-    throw Error{};
-  t.adults.resize(adults);
-  for (auto &a : t.adults) {
-    a.id = id(r);
-    a.family = r.small();
-    a.job = Job(r.byte());
-    a.choice = Job(r.byte());
-    a.workplace = id(r);
-    if (!a.id || a.family >= families || a.job >= Job::Count || a.choice >= Job::Count)
-      throw Error{};
-    a.since = bounded(r, tick);
-    a.manualUntil = bounded(r, tick + Community::day);
-  }
+  for(auto* n:{&side.earned,&side.raised,&side.trained,&side.capacity,&side.defeated})
+    *n=bounded(r,1000000001);
+  --side.defeated;
+  for(auto& n:side.collected)n=bounded(r,1000000000);
+  side.formation=Formation(r.byte());
+  if(side.formation>Formation::Loose)throw Error{};
+  readLedger(r,t,tick,w.config.limit,w.config.skills);
   auto &tiles = w.sight[player].tiles;
   for (size_t i = 0; i < tiles.size(); i += 4) {
     int bits = r.byte();
@@ -231,6 +199,18 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     o.maxHp = r.small();
     o.built = bounded(r, 10000000);
     o.amount = r.small();
+    o.housePlan=residence(o.kind)?r.byte():0;
+    if(o.housePlan>=3)throw Error{};
+    o.field={};
+    if(o.kind==Kind::Farm){
+      auto& f=o.field;
+      f.planted=Resource(r.byte());f.sown=bounded(r,tick);f.ready=bounded(r,tick+Community::day);
+      if(o.owner==player){f.plan=Resource(r.byte());f.sower=id(r);f.harvests=bounded(r,tick);}
+      if((f.plan!=Resource::Count&&!crop(f.plan))||(!f.empty()&&!crop(f.planted))||
+         (f.empty()&&(f.ready||f.sown||o.amount))||(!f.empty()&&
+         (f.ready-f.sown!=tickRate*cropInfo(f.planted).seconds||f.sower))||
+         (o.amount&&!f.mature(tick)))throw Error{};
+    }
     if (!o.maxHp || o.hp > o.maxHp || (!o.hp && !mobile(o.kind)))
       throw Error{};
     if (mobile(o.kind)) {
@@ -246,12 +226,14 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       o.order.target = id(r);
       o.cargo = Resource(r.byte());
       o.load = r.small();
+      for(auto& style:o.outfit.worn)style=readStyle(r);
+      if(o.kind!=Kind::Ram&&!o.outfit.fits(people::bodyFor(w.config.seed+key)))throw Error{};
       o.swing = bounded(r, tick + 1) - 1;
       o.strike = Strike(r.byte());
       o.checked = r.byte() != 0;
       o.stagger = bounded(r, tick + 100) - 100;
       o.parrying = bounded(r, tick + 200) - 100;
-      if (o.order.task > Task::Garrison || o.cargo >= Resource::Count || o.strike > Strike::overhead)
+      if (o.order.task > Task::Sow || o.cargo >= Resource::Count || o.strike > Strike::overhead)
         throw Error{};
       if (o.hp)
         w.actors.push_back(key);
@@ -262,6 +244,55 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     else
       w.sources.push_back(key);
   }
+  for(auto& home:t.homes){
+    auto* owner=t.household(home.family);
+    if(!w.valid(home.house)||w.objects[home.house].owner!=player||!residence(w.objects[home.house].kind)||
+        !w.objects[home.house].complete()||home.used()+t.reservedSpace(home.house)>chestLimit(w.objects[home.house].kind)||
+        (home.family&&(!owner||owner->house!=home.house)))throw Error{};
+  }
+  for(auto& f:t.families)if(f.house){
+    auto* h=t.chest(f.house);
+    if(!h||h->family!=f.id)throw Error{};
+  }
+  for(auto& person:t.adults){
+    if(!w.valid(person.id)||w.objects[person.id].owner!=player||!mobile(w.objects[person.id].kind))
+      throw Error{};
+  }
+  for(auto& person:t.adults){
+    auto fit=people::bodyFor(w.config.seed+person.id);
+    if(!jobAllowed(person.job,w.config.seed+person.id)||!jobAllowed(person.choice,w.config.seed+person.id)||
+       (!people::canWearArmour(fit)&&(person.personalKit||person.agreement.kit||military(w.objects[person.id].kind))))throw Error{};
+    for(int i=0;i<people::garmentCount;i++){
+      auto& piece=person.clothes[i];
+      if(!piece.serial||!piece.style.fits(fit)||piece.style!=w.objects[person.id].outfit.worn[i])throw Error{};
+    }
+    for(auto& order:{person.preferenceOrder,person.want})if(order.active()&&!order.style.fits(fit))throw Error{};
+    auto& v=person.visit;
+    if(v.active()&&(!w.valid(v.destination)||w.objects[v.destination].owner!=player||
+       t.families[person.family].house!=v.house||!building(w.objects[v.destination].kind)||
+       (v.changing()&&!v.garment.style.fits(fit))||
+       (v.insideSince>=0&&w.objects[person.id].inside!=v.destination)))throw Error{};
+    if(person.deliverySince>=0&&(!w.objects[person.id].inside||!person.agreement.active()||
+       person.agreement.stage!=Delivery::Returning))throw Error{};
+    auto& craft=person.agreement.craft;
+    if(craft.wearer&&(!t.find(craft.wearer)||!craft.item.style.fits(people::bodyFor(w.config.seed+craft.wearer))))throw Error{};
+  }
+  std::vector<Sheep> next;
+  next.reserve(w.sheep.size());
+  for(int key;(key=bounded(r,1000000000))!=0;){
+    if(next.size()>=256||(!next.empty()&&next.back().id>=key))throw Error{};
+    auto& animal=next.emplace_back();
+    animal.id=key;animal.owner=r.byte();
+    animal.p=r.point();animal.prev=animal.p;
+    auto prior=std::ranges::lower_bound(w.sheep,key,{},&Sheep::id);
+    if(prior!=w.sheep.end()&&prior->id==key)animal.prev=prior->p;
+    animal.facing=(r.small()-32768)*pi/32767.f;
+    animal.gait=(r.small()-32768)*pi/32767.f;
+    animal.fleece=r.byte();animal.born=tick-bounded(r,tick+3*Community::day);
+    animal.pen=id(r);animal.shearer=id(r);
+    if(animal.owner>=players||animal.fleece>100)throw Error{};
+  }
+  w.sheep.swap(next);
   w.missiles.clear();
   for (int from; (from = id(r)) != 0;) {
     Missile m{};

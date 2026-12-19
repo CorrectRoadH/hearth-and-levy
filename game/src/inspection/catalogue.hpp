@@ -128,7 +128,7 @@ inline void submit(Actors &scene, const Clip &c, const Person &person, const Loa
                    float t) {
   auto root = shift({m.p.x, heightAt(m.p.x, m.p.z), m.p.z}) * yaw(m.facing);
   scene.submit(person, look, m, root, t, 3, colours[0]);
-  if (c.study == Study::Attack && look.gear.weapon == Weapon::Bow && m.phase >= contact) {
+  if (canUseTwoHandedWeapon(person.body) && c.study == Study::Attack && look.gear.weapon == Weapon::Bow && m.phase >= contact) {
     float elapsed = (m.phase - contact) * c.frames * step;
     if (elapsed < .5f)
       scene.flight(root, root.at({0, 1, 12}), .5f, elapsed * 2, m.scale());

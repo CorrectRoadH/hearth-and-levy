@@ -18,6 +18,11 @@ struct Attachments {
     std::copy_n(skeleton.tint,3,item.tint);
     writePose(item.transform,frame);
   }
+  void mount(uint32_t model,Basis frame,V dye)const{
+    mount(model,frame);
+    auto& item=pieces.back();
+    item.tint[0]=dye.x;item.tint[1]=dye.y;item.tint[2]=dye.z;
+  }
   void mount(uint32_t model,Joint j)const{mount(model,at(j));}
   void route(Joint j,Joint variant)const{
     if(j==variant)return;

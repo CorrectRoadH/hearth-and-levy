@@ -8,11 +8,14 @@
 [[vk::binding(36)]] Texture2D<float> landDepth;
 [[vk::binding(37)]] RWTexture2D<float4> result;
 [[vk::binding(38)]] RWTexture2D<float4> guide;
+[[vk::binding(39)]] RWTexture2D<float4> bounce;
+[[vk::binding(40)]] RWTexture2D<float4> response;
 [[vk::push_constant]] ConstantBuffer<uint4> settings;
 
 struct Surface {
   float3 p;
   float3 n;
+  float3 baseNormal;
   float3 colour;
   float metal;
   float roughness;
@@ -41,7 +44,7 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
   RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
   q.TraceRayInline(moving,RAY_FLAG_NONE,255,RayDesc(o,.001,d,limit));
   q.Proceed();
-  hit=Surface(float3(0),float3(0),float3(0),0,0);
+  hit=(Surface)0;
   if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT)return false;
   let i=q.CommittedInstanceID()+q.CommittedPrimitiveIndex()*3u;
   let a=13u*triangles[i]; let b=13u*triangles[i+1]; let c=13u*triangles[i+2];
@@ -58,11 +61,18 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
   let p=local+tint.w*3.71;
   let tex=asuint(geometryData[a+12]);
   let requested=geometryData[a+11];
-  let scale=saturate(view.pixelsPerMetre*.009);
-  let grain=grit(p*630.0);
-  let broad=noise3(p*15);
-  let chip=noise3(p*113.0);
-  let aged=.32*broad+.28*chip+.13*grain+.27*grit(p*38);
+  // Estimate the visible footprint of the finish in its own rest frame.
+  // When several texels share a pixel, random grain variance shrinks
+  // with its covered area. Keep long scratches directional and average
+  // periodic threads separately to avoid moire during movement.
+  let localAxes=(float3x3)q.CommittedWorldToObject3x4();
+  let area=length(cross(mul(localAxes,view.right),mul(localAxes,view.up)));
+  let density=view.pixelsPerMetre*sqrt(max(.08,abs(dot(n,d)))/max(.001,area));
+  let scale=saturate(density*.009);
+  let grain=lerp(.5,grit(p*630.),saturate(density/630.));
+  let broad=lerp(.5,noise3(p*15),saturate(density/13.));
+  let chip=lerp(.5,noise3(p*113.),saturate(density/113.));
+  let aged=.32*broad+.28*chip+.13*grain+.27*lerp(.5,grit(p*38),saturate(density/38.));
   let stain=smoothstep(.855,.94,aged+.36*wear.w+.09*sin(p.x*45+p.z*32)*cos(p.y*38))*saturate(wear.w*8);
   var albedo=triple(a+6)*select(metal<0,tint.rgb,float3(.76+tint.w*.35));
   var rough=requested>0.0?requested:lerp(.7,.31,saturate(metal));
@@ -74,10 +84,12 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
   float2 perturb=float2(0);
   if(tex==1){
     // Broad hammer marks, directional polishing and short, crossing scratches.
-    let lines=grit(float3(st*float2(14,860),0));
-    let scuff=smoothstep(.952,.993,grit(float3((st.x+st.y*.76)*760,(st.y-st.x*.76)*23,11)));
+    let polished=saturate(density/860.);
+    let lines=lerp(.5,grit(float3(st*float2(14,860),0)),polished);
+    let nick=grit(float3((st.x+st.y*.76)*760,(st.y-st.x*.76)*23,11));
+    let scuff=lerp(.0275,smoothstep(.952,.993,nick),polished);
     let dents=float2(noise3(p*43),noise3(p.zxy*31+12.7))-.5;
-    perturb=dents*.083+float2(grain-.5,lines-.5)*.055*scale;
+    perturb=dents*.083*saturate(density/43.)+float2(grain-.5,lines-.5)*.055*scale;
     rough+=.18*(broad-.48)+scale*(.07*(lines-.5)+.11*scuff)+.066*(chip-.5);
     albedo*=lerp(.58,1.04,smoothstep(.07,.62,broad))*(.92+grain*.16+scale*(lines*.12+scuff*.42));
     albedo=lerp(albedo,float3(.125,.059,.027),.59*(1-smoothstep(.12,.28,aged)));
@@ -88,16 +100,16 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
     r.x+=.30*r.y*select(frac(row*.5)<.4,1.,-1.);
     let radius=length(r*float2(1,1.08));
     let ridge=saturate(1-abs(radius-.35)*8.);
-    let detail=smoothstep(64.,320.,view.pixelsPerMetre);
+    let detail=smoothstep(124.,421.,density);
     perturb=detail*r*clamp((radius-.35)*18.,-1.,1.)*1.8;
     albedo*=lerp(.48,.06+1.6*ridge,detail);
-    rough+=.17*(1-ridge);
+    rough+=.17*lerp(.73,1-ridge,detail);
   }else if(tex==3){
-    let warp=sin(st.x*2130.)*sin(st.y*1970.);
+    let warp=sin(st.x*2130.)*sin(st.y*1970.)*smoothstep(270.,836.,density);
     albedo*=(.6+.55*broad+.22*grain+.11*warp*scale);
     perturb=float2(grain-.5,chip-.5)*.19*scale;
   }else if(tex==2 || tex==5){
-    let fibre=noise3(float3(st.x*300+1.3*sin(st.y*27),st.y*12,0));
+    let fibre=lerp(.5,noise3(float3(st.x*300+1.3*sin(st.y*27),st.y*12,0)),sqrt(saturate(density/300.)));
     let split=1.-smoothstep(.001,.003,abs(frac((u+.012)*10.2)-.5)*.098);
     let peel=smoothstep(.62,.74,.49*fibre+.34*broad+.17*grain);
     let oak=float3(.149,.075,.028)*(.55+fibre*.73);
@@ -131,6 +143,7 @@ bool figure(float3 o,float3 d,float limit,out Surface hit){
   let objectNormal=normalize(normal+float3(1e-6,0,0));
   let tangent=normalize(cross(objectNormal,select(abs(objectNormal.y)<.96,float3(0,1,0),float3(0,0,1))));
   let bump=tangent*perturb.x+cross(tangent,objectNormal)*perturb.y;
+  hit.baseNormal=n;
   n=normalize(n+mul(bump,(float3x3)q.CommittedWorldToObject3x4()));
   hit.p=o+d*q.CommittedRayT();
   hit.n=n;
@@ -147,10 +160,12 @@ bool blocked(float3 o,float3 d,float t){
   return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT;
 }
 
-float3 directSun(Surface h,float3 eye,float3 l){
+float3 sunResponse(Surface h,float3 eye,float3 l,out float visible){
   let cosine=saturate(dot(h.n,l));
   let origin=h.p+h.n*.003;
-  if(cosine<=0 || blocked(origin,l,36.0) || visibility(origin,l,40.0)==0)return float3(0);
+  visible=0;
+  if(cosine<=0)return float3(0);
+  visible=blocked(origin,l,36.0)||visibility(origin,l,40.0)==0 ? 0. : 1.;
   let halfVector=normalize(eye+l);
   let nh=saturate(dot(h.n,halfVector));
   let nv=max(.025,dot(h.n,eye));
@@ -179,23 +194,33 @@ float3 incoming(Surface a,float3 dir,float3 light){
     return m.albedo*(.29*view.horizon+direct*view.sunColour/PI);
   }
   if(!found)return sky(dir);
-  return min(float3(1.85),directSun(b,-dir,light))+b.colour*view.horizon*.22;
+  float visible;
+  let reflected=sunResponse(b,-dir,light,visible);
+  return min(float3(1.85),reflected*visible)+b.colour*view.horizon*.22;
 }
 
-float3 shade(Surface h,float3 eye,float3 l){
+// Lighting is averaged in linear space. Keep the unoccluded sun response,
+// reflectance and coverage separate from the two noisy quantities, visibility
+// and incident bounce light. showPaths reconstructs them before the display transform.
+float3 scatter(Surface h,float3 eye,float3 l,float lobe,float2 xi,out float3 reflectance){
   let diffuse=h.colour*(1-.87*h.metal);
   let f0=lerp(float3(.035),h.colour,h.metal);
   let f=lerp(f0,float3(.97),pow(1-saturate(dot(h.n,eye)),5.0));
-  let chance=clamp(luminance(f)/(luminance(diffuse+f)+.0001),.12,.88);
-  var colour=directSun(h,eye,l);
-  if(random()<chance){
+  reflectance=diffuse+f;
+  let chance=clamp(luminance(f)/(luminance(reflectance)+.0001),.12,.88);
+  if(lobe<chance){
     let r=reflect(-eye,h.n);
-    let dir=normalize(r+cosineDirection(r,random2())*1.8*h.roughness*h.roughness);
-    if(dot(dir,h.n)>0)colour+=incoming(h,dir,l)*f/chance;
-  }else{
-    colour+=incoming(h,cosineDirection(h.n,random2()),l)*diffuse/(1.0-chance);
+    let dir=normalize(r+cosineDirection(r,xi)*1.8*h.roughness*h.roughness);
+    if(dot(dir,h.n)>0)return incoming(h,dir,l)*f/chance;
+    return float3(0);
   }
-  return min(colour,float3(12));
+  return incoming(h,cosineDirection(h.n,xi),l)*diffuse/(1.0-chance);
+}
+
+// Jitter a different quarter of the sample interval in each 2x2 pixel
+// neighbourhood. Independent permutations keep lobe and direction unbiased.
+float stratified(uint pixel,uint tile){
+  return (float(pixel^(scramble(tile)&3u))+random())*.25;
 }
 
 // entry: crowdPaths compute
@@ -207,26 +232,65 @@ void crowdPaths(uint3 tid:SV_DispatchThreadID){
   let pixel=i+46;
   let ground=worldPosition(float2(pixel)+.5+view.jitter,landDepth[pixel]);
   let count=settings.z;
-  float4 sum=0;
-  float4 surface=0;
+  float3 sun=0,indirect=0,colour=0,normal=0;
+  float lit=0,height=0,hits=0,shadow=0,metal=0;
   seed=scramble(uint(i.x)*9161u+uint(i.y)*39133u);
+  let tile=uint(i.x/2)*3119u+uint(i.y/2)*239177u;
+  let quadrant=uint(i.x&1)+2u*uint(i.y&1);
   let rotation=random2();
+  let spread=.25+(random2()-.5)*.18;
+  // Exchange the two index bits for angle. Every 2x2 tile then
+  // covers each equal-area annulus and half-turn combination once.
+  let turn=(quadrant>>1u)|((quadrant&1u)<<1u);
+  let offset=stratified(quadrant^(quadrant>>1u),tile);
+  let sunTurn=float2(stratified(quadrant,tile+7),stratified(turn,tile+13));
+  let bounceTurn=float2(stratified(quadrant,tile+23),stratified(turn,tile+39));
   for(uint k=0;k<count;k++){
-    let j=frac(rotation+float2(float(k)/float(count),float(k)*.61803399))-.5;
+    let t=float(k)/float(count);
+    float2 j=frac(rotation+float2(t,float(k)*.61803399))-.5;
+    // Keep one ray near the pixel centre, or pair two rays about it so
+    // a narrow silhouette does not randomly drift by a whole pixel.
+    if(count==1)j*=.25;
+    if(count==2){
+      let signX=rotation.x>.5?1.:-1.;
+      j=spread*float2(signX,1.)*(k==0?1.:-1.);
+    }
     let p=ground+(view.right*j.x+view.up*j.y)/view.pixelsPerMetre;
-    let l=sunSample(random2());
+    let l=sunSample(frac(sunTurn+float2(t,count==2?t:float(k)*.41421356)));
     Surface h;
     if(figure(p+view.toEye*36.0,-view.toEye,36.075,h)){
-      surface+=float4(h.n,.15+h.metal*.55+luminance(h.colour));
+      hits+=1;
+      let depth=dot(h.p-view.focus,view.toEye);
       if(view.debugView==6u){
-        let depth=saturate(.5+dot(h.p-view.focus,view.toEye)/5.0);
-        sum+=float4(float3(depth),1.0);
-      }else sum+=float4(shade(h,view.toEye,l),1);
+        sun+=float3(saturate(.5+depth/5.0));
+        continue;
+      }
+      float visible;
+      let direct=min(float3(12),sunResponse(h,view.toEye,l,visible));
+      sun+=direct;
+      lit+=luminance(direct)*visible;
+      float3 material;
+      let direction=frac(bounceTurn+float2(t,count==2?t:float(k)*.61803399));
+      let lobe=frac(offset+(count>2?float(k)*.75487766:t));
+      indirect+=scatter(h,view.toEye,l,lobe,direction,material);
+      colour+=material;
+      height+=depth;
+      normal+=h.baseNormal;
+      metal+=h.metal;
     }else if(view.debugView!=6u && blocked(p+float3(0,.008,0),l,36.0)){
-      sum+=float4(float3(.011,.016,.022),.57);
+      shadow+=.57;
     }
   }
-  guide[i]=surface/count;
-  if(view.debugView==6u){ result[i]=float4(sum.rgb/max(sum.w,.01),sum.a/count);return; }
-  result[i]=float4(agx(sum.rgb*(view.exposure/max(sum.w,.01))),sum.a/count);
+  let coverage=hits/count;
+  if(view.debugView==6u){
+    result[i]=float4(sun/max(hits,1.),coverage);
+    return;
+  }
+  result[i]=float4(sun/count,coverage);
+  response[i]=float4(colour/count,shadow/count);
+  if(hits==0)return;
+  let n=normal*rsqrt(max(dot(normal,normal),1e-10));
+  let cameraNormal=float3(dot(n,view.right),-dot(n,view.up),dot(n,view.toEye));
+  guide[i]=float4(cameraNormal*(1.+metal/hits),height/hits);
+  bounce[i]=float4(indirect/max(colour,float3(.0001)),lit/max(luminance(sun),.0001));
 }

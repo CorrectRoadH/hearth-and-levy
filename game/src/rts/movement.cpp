@@ -1,19 +1,62 @@
 #include "world.hpp"
+#include "homes.hpp"
+#include "town/community.hpp"
 
 namespace battle::rts {
 using enum Kind;
 
+// The navigation obstacle encloses even recessed entrances. Route to a
+// clear landing first, then traverse the short private path to the door.
+bool World::walkToDoor(Object& u,const Object& house){
+  const auto door=homeDoor(house,config.slots[house.owner].faction);
+  Point front{std::sin(house.angle),std::cos(house.angle)};
+  if(u.doorway!=house.id){
+    auto arrival=door+front*(house.radius()+.817f-dot(door-house.p,front));
+    Point across{front.z,-front.x};
+    for(int step=0;step<15;++step){
+      Point p=arrival+across*(((step+1)/2)*(step%2?-.261f:.261f));
+      if(nav.clear(p)){arrival=p;break;}
+    }
+    if(distance(u.p,arrival)>.69f){
+      walk(u,arrival,.164f);
+      return false;
+    }
+    u.landing=arrival;u.doorway=house.id;
+    u.route.clear();
+  }
+  auto d=door-u.p;
+  if(d.sq()<sq(.106f)){u.doorway=0;u.velocity={};return true;}
+  u.angle=std::atan2(d.x,d.z);
+  u.velocity=d.unit()*std::min(2.12f,distance(door,u.p)*tickRate);
+  return false;
+}
 bool World::approach(Object& u,const Object& target,float reach){
   auto delta=u.p-target.p;
   if(delta.sq()<sq(reach+target.radius())){
     u.angle=std::atan2(-delta.x,-delta.z);
     return true;
   }
-  // A stable approach side stops groups switching sides of a building repeatedly.
+  // A blocked radial goal used to snap to a neighbouring building's
+  // outer wall. Pick a clear tile on the actual work perimeter instead.
+  // Retain that destination through turns, even on the far side of a site.
   Point goal=target.p+delta.unit()*(target.radius()+std::min(.69f,reach*.55f));
-  if(!mobile(target.kind) && u.route.revision==nav.revision() && !u.route.corners.empty() &&
-     (u.route.goal-target.p).sq()<sq(target.radius()+1.1f))goal=u.route.goal;
-  walk(u,goal,.13f);
+  if(!mobile(target.kind)){
+    bool onRoute=u.route.revision==nav.revision()&&!u.route.corners.empty()&&
+        (u.route.goal-target.p).sq()<sq(target.radius()+reach)&&nav.clear(u.route.goal);
+    if(onRoute)goal=u.route.goal;
+    else if(managed){
+      float angle=std::atan2(delta.x,delta.z);
+      if(u.stuck>13)angle+=((tick/19+u.id)%2?1.f:-1.f)*1.18f;
+      float radius=target.radius()+std::max(.16f,reach*.64f);
+      for(int n=0;n<32;++n){
+        float a=angle+(n%2?1.f:-1.f)*((n+1)/2)*(pi/16);
+        auto p=target.p+Point{std::sin(a),std::cos(a)}*radius;
+        if(!nav.clear(p))continue;
+        goal=p;break;
+      }
+    }
+  }
+  walk(u,goal,managed?std::min(.09f,.15f*reach):.13f);
   return false;
 }
 bool World::walk(Object& u,Point goal,float tolerance){
@@ -34,26 +77,42 @@ bool World::walk(Object& u,Point goal,float tolerance){
   Point target=route.corners.back();
   if(route.corners.size()==1){
     if((target-goal).sq()<2.f && nav.clear(goal))target=goal;
-    if((target-u.p).sq()<sq(tolerance+.1f)){
+    if((target-u.p).sq()<sq(tolerance+(managed?.005f:.1f))){
       route.clear();
       return true;
     }
   }
   Point to=target-u.p;
   float speed=spec(u.kind).speed*(u.kind==Worker && u.load?.91f:1.f);
+  speed*=1+.01f*u.travelBonus;
   if(u.stagger>tick-4)speed*=.52f;
   u.velocity=to.unit()*std::min(speed,distance(u.p,target)*tickRate);
   if(u.velocity.sq()>.16f)u.angle=std::atan2(to.x,to.z);
   return false;
 }
-void World::unit(Object& u){
+void World::unit(Object& u,Community* host){
   u.prev=u.p;u.lastAngle=u.angle;
   u.velocity={};
   if(u.delay>0)--u.delay;
+  if(u.doorway<0){
+    Point d=u.landing-u.p;
+    if(valid(-u.doorway)&&d.sq()>sq(.071f)){
+      u.angle=std::atan2(d.x,d.z);
+      u.velocity=d.unit()*std::min(2.19f,distance(u.landing,u.p)*tickRate);
+      return;
+    }
+    u.doorway=0;
+  }
   if(military(u.kind) || u.order.task==Task::Attack){
     if(attack(u))return;
   }
+  if(host && (u.order.task==Task::Gather || u.order.task==Task::Deposit ||
+              u.order.task==Task::Build || u.order.task==Task::Trade || u.order.task==Task::Sow || u.order.task==Task::Tend)){
+    host->work(u);
+    return;
+  }
   switch(u.order.task){
+    case Task::Sow:case Task::Tend:next(u);break;
     case Task::Idle:
       if((u.anchor-u.p).sq()>sq(6.f) && military(u.kind))walk(u,u.anchor,1);
       break;
@@ -67,11 +126,12 @@ void World::unit(Object& u){
       auto& b=objects[u.order.target];
       int places=garrisonLimit(b.kind);
       if(managed&&b.complete()&&b.owner==u.owner){
-        if(b.kind==House)places=4;
+        if(residence(b.kind))places=householdSize(b.kind);
+        if(b.kind==Weaver||b.kind==Tannery||b.kind==Tailor)places=2;
         if(b.kind==Forge||b.kind==Barracks||b.kind==Range||b.kind==Market)places=2;
       }
       if(int(b.sheltered.size())>=places){next(u);break;}
-      if(approach(u,b,1.25f)){
+      if(managed&&residence(b.kind)?walkToDoor(u,b):approach(u,b,1.25f)){
         u.inside=b.id;b.sheltered.push_back(u.id);
         issue(u,{});
       }
@@ -95,10 +155,11 @@ void World::motion(){
     if(!u.active())continue;
     Point push{};
     float speed=std::sqrt(u.velocity.sq());
-    space.around(u.prev,5.8f,[&](int other){
+    if(!u.doorway)space.around(u.prev,5.8f,[&](int other){
       if(other==id)return;
       auto& v=objects[other];
       if(!v.active())return;
+      if((v.kind==Pasture||(managed&&v.kind==Farm))&&v.complete())return;
       bool fixed=building(v.kind);
       Point delta=u.prev-(fixed?v.p:v.prev);
       float gap=u.radius()+v.radius()+(fixed?.03f:enemy(u.owner,v.owner)?.39f:.072f);
@@ -114,7 +175,7 @@ void World::motion(){
     if(push.sq()>.053f)push=push.unit()*.23f;
     Point move=u.velocity*tickSeconds;
     Point p=clampToMap(u.p+move+push,1.1f);
-    if(!nav.clear(p) && nav.clear(u.p)){
+    if(!u.doorway && !nav.clear(p) && nav.clear(u.p)){
       Point q=u.p+move;
       if(nav.clear(q))p=q;
       else if(nav.clear({p.x,u.p.z}))p={p.x,u.p.z};

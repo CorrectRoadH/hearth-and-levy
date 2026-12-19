@@ -10,7 +10,7 @@ constexpr V colours[]{{.018f,.112f,.31f},{.376f,.022f,.011f},{.03f,.235f,.125f},
 // and the layout of the settlement do not depend on the visible kit.
 class Actors {
  public:
-  Actors(const std::filesystem::path& directory,bool hardware);
+  Actors(const std::filesystem::path& directory,bool hardware,bool settlement=false);
   iso_crowd draw(const World&,int local,float alpha,const Screen&,std::span<const int> selection={});
   void reset();
   void begin(){pieces.clear();poses.clear();}
@@ -22,6 +22,7 @@ class Actors {
   iso_crowd finish()const;
   unsigned samples=2;
  private:
+  friend class Architecture;
   Assets art;
   people::Characters characters;
   struct Rig {Motion u{};people::Person person{};int tick=-1;};
