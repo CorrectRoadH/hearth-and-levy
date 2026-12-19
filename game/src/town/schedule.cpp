@@ -332,6 +332,8 @@ void Community::schedule(int player,TownView& t){
       (guards<t.watch.guards||archers<t.watch.archers)&&
       w.count(player,Farm)*14>=mouths;
   const auto& m=t.market;
+  const bool shelter=projectId&&!w.objects[projectId].complete()&&residence(w.objects[projectId].kind)&&
+                     std::ranges::any_of(t.families,[](const Family& f){return !f.house;});
   std::array<int,int(Job::Count)> assigned{};
   HarvestClaims claims(w.objects.size());
   for(const auto& r:t.adults){
@@ -457,6 +459,9 @@ void Community::schedule(int player,TownView& t){
                     (mouths<=24||frontage||w.objects[projectId].kind==Tower);
     const bool assist=support&&civicCrew>=2&&!wallCrew&&!bays.empty();
     int priorityBuild=lead?(builders?87:106):assist?92:72;
+    // Complete a paid roof for a waiting household even during a short
+    // dip in public food. Workers still bid for kitchen and harvest shifts.
+    if(shelter&&builders<2)priorityBuild=builders?95:106;
     bid(Job::Build,frontage||assist?buildingSite(u):projectId,projectId==camp?156:emergency?134:priorityBuild,
         projectId==camp?8:frontage?std::clamp(int(bays.size()),2,6):3);
     if(settled){

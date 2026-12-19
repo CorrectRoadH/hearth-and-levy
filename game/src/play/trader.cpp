@@ -12,33 +12,44 @@ void Council::trader() {
   heading("Trade office", Mark::Coin, 701);
   if (!candidate) {
     g.text(42, 200, "No residents available.", muted);
+    button({42, 221, 349, 33}, "Supply & trade", [this] { setPage(Page::Market); });
     return;
   }
   residentPicker(*candidate, 177);
   const bool chosen = candidate == trader;
-  const bool eligible = !military(world().objects[candidate->id].kind) && !candidate->agreement.kit &&
-                        (candidate->choice == Job::Auto || candidate->choice == Job::Trade);
-  button(
-      {42, 221, 170, 33},
-      chosen   ? "Locate trader"
-      : trader ? "Replace trader"
-               : "Appoint trader",
-      [this, chosen, id = candidate->id] {
-        if (chosen) {
-          pick(id);
-          centre(world().objects[id].p);
-          setPage(Page::Trader);
-        } else
-          command({Verb::TradeOffice, int(TradeOrder::Appoint), id});
-      },
-      chosen,
-      chosen     ? "Centre the map on the trader"
-      : eligible ? "The new trader finishes their current shift first."
-                 : "Release them from their current role first.",
-      eligible || chosen);
-  button(
-      {221, 221, 170, 33}, "Dismiss", [this] { command({Verb::TradeOffice, int(TradeOrder::Appoint), 0}); },
-      false, "Revert to ordinary trade after any current delivery.", trader != nullptr);
+  auto eligible = [this](const Resident &r) {
+    return world().valid(r.id) && !military(world().objects[r.id].kind) && !r.agreement.kit &&
+           (r.choice == Job::Auto || r.choice == Job::Trade);
+  };
+  Box action{42, 221, 170, 33};
+  if (chosen) {
+    button(action, "Locate trader", [this, id = candidate->id] {
+      if (world().valid(id)) {
+        follow = false;
+        centre(world().objects[id].p);
+      }
+    }, false, "Centre the map on the trader");
+  } else if (eligible(*candidate)) {
+    button(action, trader ? "Replace trader" : "Appoint trader",
+           [this, id = candidate->id] { command({Verb::TradeOffice, int(TradeOrder::Appoint), id}); },
+           !trader, "The new trader finishes their current shift first.");
+  } else {
+    // Inspect a free resident first. Only the appointment sends an order.
+    const auto &adults = town().adults;
+    auto available = std::ranges::find_if(adults, [&](const Resident &r) { return &r != trader && eligible(r); });
+    if (available != adults.end())
+      button(action, "Find candidate", [this, id = available->id] { pick(id); setPage(Page::Trader); },
+             false, "This resident has other duties. Show a resident who can trade.");
+    else
+      button(action, "Work orders", [this, id = candidate->id] { pick(id); workOrders = true; },
+             false, "Release a resident from another assignment first.");
+  }
+  if (trader)
+    button({221, 221, 170, 33}, "Dismiss", [this] { command({Verb::TradeOffice, int(TradeOrder::Appoint), 0}); },
+           false, "Revert to ordinary trade after any current delivery.");
+  else
+    g.text(391, 237, eligible(*candidate) ? "Available for trade" : "Assigned elsewhere",
+           eligible(*candidate) ? green : muted, Font::Tiny, Aln::Right);
   std::string status = "No appointment";
   if (trader) {
     const auto &u = world().objects[trader->id];
@@ -76,15 +87,35 @@ void Council::trader() {
   strategy(320, TradeOrder::Domestic, office.domestic);
   strategy(439, TradeOrder::Foreign, office.foreign);
   divider(549);
-  g.label(42, 570, "SETTLED TRADE");
-  g.portrait(int(Resource::Gold), {375, 570}, 30);
-  label(595, "Market tax", format("{} coins", office.collected), gold);
-  label(620, "Exports", format("{} coins", office.receipts), green);
-  label(645, "Imports", format("{} coins", office.spent), cream);
+  if (m.open || office.collected || office.receipts || office.spent) {
+    g.label(42, 570, "SETTLED TRADE");
+    g.portrait(int(Resource::Gold), {375, 570}, 30);
+    label(595, "Market tax", format("{} coins", office.collected), gold);
+    label(620, "Exports", format("{} coins", office.receipts), green);
+    label(645, "Imports", format("{} coins", office.spent), cream);
+  } else {
+    const bool underway = world().count(session.local, Kind::Market, false) > 0;
+    const bool planned = std::ranges::find(town().plans, Kind::Market, &Proposal::kind) != town().plans.end();
+    const auto cost = spec(Kind::Market).cost;
+    const bool funded = side().canPay(cost);
+    const bool full = !funded && town().plans.size() >= TownView::planLimit;
+    g.label(42, 570, underway ? "MARKET CONSTRUCTION" : planned ? "MARKET PLANNED" : "OPEN A MARKET");
+    if (underway || planned || full) {
+      g.text(42, 597, underway ? "Shipments begin when the stalls open." :
+             planned ? "The town has a market in its plans." : "The project queue is full.", cream);
+      button({42, 616, 349, 34}, full && !planned && !underway ? "Review projects" : "View market project",
+             [this, underway, planned] { setPage(underway || planned ? Page::Market : Page::Projects); });
+    } else {
+      g.text(42, 597, format("{} wood and {} stone", cost[1], cost[2]), cream);
+      button({42, 616, 349, 34}, funded ? "Place market" : "Plan market",
+             [this, funded] { startPlan(Kind::Market, !funded); }, trader != nullptr,
+             funded ? "Choose a site for the stalls." : "Choose a site and gather the missing materials.");
+    }
+  }
   divider(665);
   g.text(42, 688,
          !trader        ? "Appoint a resident to activate these policies."
-         : !m.open      ? "Build a market to begin trading."
+         : !m.open      ? "The trader will follow these priorities on opening."
          : !m.automatic ? "Only your orders will be dispatched."
                         : "Manual orders take priority over new deals.",
          muted, Font::Tiny);
@@ -92,13 +123,11 @@ void Council::trader() {
       {42, 710, 349, 33}, m.automatic ? "Automatic shipments   /   On" : "Automatic shipments   /   Off",
       [this] { command({Verb::TradePolicy, int(!town().market.automatic)}); }, m.automatic,
       "Agreed shipments keep their original terms.");
-  button({42, 751, 170, 31}, "Supply & trade", [this] { setPage(Page::Market); });
-  button(
-      {221, 751, 170, 31}, "Take over trader", [this, id = office.resident] { viewControl.request(id); },
-      false,
-      !trader                   ? "Appoint a trader first."
-      : viewControl.supported() ? "Walk their route and complete the shipment in person."
-                                : "First person requires hardware ray tracing.",
-      trader && viewControl.supported());
+  const bool takeOver = trader && viewControl.supported();
+  button({42, 751, takeOver ? 170.f : 349.f, 31}, "Supply & trade", [this] { setPage(Page::Market); },
+         false, "Set reserve targets, compare offers and order shipments.");
+  if (takeOver)
+    button({221, 751, 170, 31}, "Take over trader", [this, id = office.resident] { viewControl.request(id); },
+           false, "Walk their route and complete the shipment in person.");
 }
 } // namespace battle::rts

@@ -2,6 +2,10 @@
 
 On a new map, follow the cart tracks out of town to find the trade routes. On the way back, look for the gap in the defences, the market green and the narrow paths that turn off towards the houses. The playable ground is 512 m by 512 m. The wooded slope outside it marks the edge of the map.
 
+![Plains on day 35 with housing to the left, fields behind the keep and a timber gate across the main approach](screens/plains.webp)
+
+*Day 35 of a live 4× Quick game on Plains, seed 913. This town grew from eight adults to 83 adults in 41 households. The population counter also includes children.*
+
 ## How a town grows
 
 On Plains, Ridge and Crossroads eight founders arrive with supplies for a hall and two cottages. The first pickers, woodcutters and miners have nearby sources. Mining still requires a working mine. In [Frontier](frontier.md) the town already has a network of workshops, housing lanes and fields. A timber town and a mining town have different local supplies.

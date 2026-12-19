@@ -22,6 +22,8 @@ struct Options {
   bool mcp=false,smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
   std::string join,shot,review,panel="none",name="Player";
   int port=gamePort,samples=-1,from=0,frames=0;
+  float initialRate=0;
+  bool loopback=false;
   Faction faction=Faction::Medieval;
   bool zoomChosen=false,headingChosen=false,panelChosen=false;
   bool aim=false,first=false,look=false,depth=false;
@@ -138,6 +140,13 @@ struct Options {
         look=true;
       }
       else if(arg=="--host")host=true;
+      else if(arg=="--loopback")loopback=true;
+      else if(arg=="--speed"){
+        const auto value=next();
+        if(value=="0.5"||value==".5")initialRate=.5f;
+        else if(value=="1"||value=="2"||value=="4")initialRate=float(value[0]-'0');
+        else throw std::runtime_error("Choose 0.5, 1, 2 or 4 for --speed");
+      }
       else if(arg=="--port")port=std::stoi(next());
       else if(arg=="--join")join=next();
       else if(arg=="--name")name=next();
@@ -172,6 +181,8 @@ struct Options {
       throw std::runtime_error("--delegate needs a local game started with --screen town");
     if(sequence< -1||sequence>108||(sequence>=0&&review.empty()))
       throw std::runtime_error("--sequence needs --review and a start frame from 0 to 108");
+    if(!join.empty()&&initialRate)throw std::runtime_error("The host sets the match speed");
+    if(loopback&&!host)throw std::runtime_error("--loopback requires --host");
     if(depth&&!first)
       throw std::runtime_error("--depth requires the first-person camera");
     if(!review.empty()&&(!first||!smoke||!start||host||!join.empty()||paused))
@@ -265,7 +276,7 @@ int playTown(int argc,char** argv){
   World lobby(quiet,backdrop);
   if(o.host){
     session.settings.slots[1].seat=Seat::Open;
-    session.host(o.port,o.smoke);
+    session.host(o.port,o.smoke||o.loopback);
   }else if(!o.join.empty())session.join(o.join,o.name,o.faction);
   else if(o.start){
     if(!session.start())throw std::runtime_error(session.status);
@@ -345,6 +356,9 @@ int playTown(int argc,char** argv){
     int local=playing?session.local:0;
     if(previous!=&world){
       previous=&world;
+      // Advance the clock once, on the authority. Pre-roll and review tools
+      // still sample in simulation time and do not multiply a fixed tick.
+      if(playing&&session.authority()&&o.initialRate)session.rate(o.initialRate);
       wood.reset();scene.reset();council.enter(playing);
       Point focus=playing?world.sides[local].capital:Point{-1.45f,1.57f};
       const auto field=playing?council.fieldOpening(!o.panelChosen||o.panel=="none"):std::nullopt;

@@ -4,7 +4,8 @@ The Windows build reads [runtime](runtime) directly. Neither BlenderCLI nor Pyth
 
 | Directory | Contents |
 | --- | --- |
-| [blender](blender) | Editable meshes, organised in collections at metre scale. `company` contains bodies and base clothing, `atelier` garments, `equipment` weapons and cargo, `grips` hands, and `settlement` buildings, animals and props. |
+| [blender](blender) | Editable meshes, organised in collections at metre scale. `company` contains bodies and base clothing, `atelier` garments, `equipment` weapons and cargo, `grips` hands, and `settlement` buildings, animals and props. `crest` holds the shield, lights and camera. |
+| [brand](brand) | The Cycles render and seven-size Windows icon. The executable embeds the icon and displays it in the lobby. |
 | [manifests](manifests) | Mesh names used by the C++ loader, bounds and triangle counts for each scene. |
 | [motion](motion) | The four 60 Hz walk and run actions for the male and female rigs, without character meshes. |
 | [runtime](runtime) | Five compressed model packs and the inventory atlas. These are the only art files copied beside the executable. |
@@ -19,7 +20,7 @@ $cli = '.\BlenderCLI\blender.exe'
 .\game\tools\rebuild-art.ps1 -BlenderCLI $cli -Output .\build-art
 ```
 
-The script creates a fresh output folder, regenerates all five scenes, reopens each one and verifies identical pack bytes. It also renders and checks the inventory cells. Small changes in Cycles pixels can occur between devices. Use a new output path for each run. Add `-Apply` to replace tracked art after validation.
+The script creates a fresh output folder, regenerates the five model scenes, reopens each one and verifies identical pack bytes. It also renders the inventory cells and rebuilds the [crest](../tools/art/crest.py) from a separate, self-contained Blender scene. Use `-FromScenes` to render an edited crest alongside the edited models. Small changes in Cycles pixels can occur between devices. Use a new output path for each run. Add `-Apply` to replace tracked art after validation.
 
 To export hand-edited scenes, preserve existing mesh names, origins and metric scale. Materials carry the custom properties `iso_metal` and `iso_finish`. Export uses local mesh coordinates. Apply intended object rotations and scales in Blender. The collection display offsets do not move game pivots. Keep the generator in sync if a change should survive procedural regeneration.
 

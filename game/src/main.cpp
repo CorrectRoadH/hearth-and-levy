@@ -94,6 +94,7 @@ HWND windowFor(Screen& s, bool smoke) {
   WNDCLASSW kind{};
   kind.lpfnWndProc = onEvent;
   kind.hInstance = GetModuleHandleW(nullptr);
+  kind.hIcon = LoadIconW(kind.hInstance, MAKEINTRESOURCEW(101));
   kind.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
   kind.lpszClassName = L"HearthAndLevy";
   RegisterClassW(&kind);

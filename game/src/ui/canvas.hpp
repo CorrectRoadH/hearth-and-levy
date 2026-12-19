@@ -35,6 +35,7 @@ class Canvas {
   void ring(Point p,float rx,float ry,Colour colour,float alpha=1);
   void mark(Mark,Point p,float size,Colour c=ink::gold,float opacity=1);
   void portrait(int tile,Point p,float size,float alpha=1);
+  void crest(Point centre,float size);
   float length(std::string_view text,Font f=Font::Body,float spacing=0)const;
   void text(float x,float y,std::string_view text,Colour colour=ink::white,Font f=Font::Body,
             Aln align=Aln::Left,float spacing=0,float alpha=1);
@@ -47,6 +48,9 @@ class Canvas {
   static constexpr int sheetWidth=tileSize*sheetColumns,sheetHeight=tileSize*sheetRows;
   static constexpr int atlasWidth=2048,atlasHeight=2048;
   static constexpr float dpi=1.45f;
+  // Last tile before the first clothing row is reserved for the app icon.
+  static constexpr int crestTile=2*sheetColumns-1;
+  bool hasCrest=false;
   std::vector<uint8_t> atlas,sheet,fogRows,fogMask;
   std::vector<iso_sprite> sprites;
   Box glyphs[int(Font::Count)][128]{},marks[int(Mark::Count)]{};

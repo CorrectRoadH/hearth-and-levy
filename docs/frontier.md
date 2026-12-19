@@ -2,7 +2,7 @@
 
 In the lobby choose **Frontier** for a town with 64 adults, 32 households, farms, markets, a forge, barracks and an archery range. Pick a town limit of 80, 120 or 200. The woodland and mining towns start with different supplies. Watch who needs timber or ore before committing your labour to the army.
 
-The host runs the town clock, votes, contracts, combat and deliveries. Everyone in a multiplayer match needs the same build. Each player controls their own town. Guests receive their own household records and the part of the battlefield they can see. See the [LAN instructions and controls](../README.md#town-systems).
+The host runs the town clock, votes, contracts, combat and deliveries. Everyone in a multiplayer match needs the same build. Each player controls their own town. Guests receive their own household records and the part of the battlefield they can see. See the [LAN instructions and controls](play.md#town-controls).
 
 See [Towns and roads](streets.md) for the effect of leader goals on new districts and the way residents use the town's paths.
 

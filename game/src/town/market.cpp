@@ -272,7 +272,29 @@ void Community::marketDay(int player, TownView &t) {
            r.manualUntil <= w.tick && r.freeUntil <= w.tick && !r.fitting && !r.visit.active() &&
            !r.agreement.active();
   };
-  auto market = [&](const Resident &r) { return w.nearest(player, w.objects[r.id].p, Kind::Market); };
+  // A runner works both legs of the route. A stall a little farther from
+  // the worker can still save a long walk with a full basket.
+  std::vector<int> stalls;
+  for (int id : w.structures) {
+    const auto &b = w.objects[id];
+    if (b.owner == player && b.kind == Kind::Market && b.active() && b.complete())
+      stalls.push_back(id);
+  }
+  auto travel = [&](Point from, int via, int home) {
+    auto p = w.objects[via].p;
+    return distance(from, p) + (home ? 1.2f * distance(p, w.objects[home].p) : 0.f);
+  };
+  auto closest = [&](const Resident &r, int home) {
+    const auto p = w.objects[r.id].p;
+    int best = 0;
+    float cost = 1e9f;
+    for (int id : stalls) {
+      float trip = travel(p, id, home);
+      if (trip < cost) {cost = trip; best = id;}
+    }
+    return best;
+  };
+  auto market = [&](const Resident &r) { return closest(r, t.families[r.family].house); };
   // A family sends at most one shopper at a time. Work, an explicit field
   // order and a visit already underway always take precedence.
   std::vector<int> runner(t.families.size(), -1);
@@ -285,12 +307,12 @@ void Community::marketDay(int player, TownView &t) {
     if (r.visit.automatic)
       choice = -2;
     else if (choice != -2 && available(r)) {
-      auto journey = [&](const Resident& person){
-        auto p=w.objects[person.id].p;
-        int stall=m.open?market(person):side.base;
-        return distance(w.objects[stall].p,p);
+      auto journey = [&](const Resident &person) {
+        int stall = m.open ? market(person) : side.base;
+        return stall ? travel(w.objects[person.id].p, stall, t.families[person.family].house) : 1e9f;
       };
-      if(choice<0||journey(r)<journey(next(choice)))choice=i;
+      if (choice < 0 || journey(r) < journey(next(choice)))
+        choice = i;
     }
   }
   auto offer = [&](Resident &seller, Resource g) {
@@ -320,9 +342,10 @@ void Community::marketDay(int player, TownView &t) {
       int need = stock.need();
       if (!need || stock.incoming)
         continue;
-      if (g == Food && need <= home.people && stock.stored >= home.people * 2 && hourNow < 16)
+      if (g == Food && need <= home.people && stock.stored >= home.people * 2 && hourNow < 15)
         continue;
-      if(g==Wood&&(hourNow>=15||home.meals.stored<2*home.people))continue;
+      if (g == Wood && (hourNow >= 14 || home.meals.stored < std::min(home.meals.goal, 3 * home.people)))
+        continue;
       int pack = std::min(need, 12);
       if (f.house && stock.personal && runner[i] != -2) {
         auto *chest = t.chest(f.house);
@@ -347,9 +370,10 @@ void Community::marketDay(int player, TownView &t) {
         continue;
       bool food = g == Food;
       bool urgent = food && stock.stored < home.people;
-      // Keep one meal per person before buying nonessential goods. Emergency
-      // purchases can use the savings floor for food only.
-      int reserve = urgent ? 0 : f.policy.savings;
+      // Protect food money before buying fuel. Food can draw on savings
+      // when there is less than half a day at home or night is near.
+      int reserve = food && (stock.stored < 2 * home.people || (hourNow >= 15 && stock.stored < 3 * home.people))
+                      ? 0 : f.policy.savings;
       if (!food)
         reserve = std::max(reserve, home.people * t.foodPrice);
       int budget = std::max(0, f.coins - reserve);
@@ -363,7 +387,7 @@ void Community::marketDay(int player, TownView &t) {
           int units = std::min(paid, offer(seller, g));
           if (!units)
             continue;
-          int stall = market(seller);
+          int stall = closest(seller, f.house);
           if (!stall)
             continue;
           if (food && side.stock[0] >= paid && runner[i] >= 0 &&
@@ -391,11 +415,13 @@ void Community::marketDay(int player, TownView &t) {
       int carrier = runner[i];
       const bool assisted = carrier < 0;
       if (assisted) {
-        // Orphans and households entirely on watch cannot send a shopper.
-        // Hire a neighbour for one coin, payable only at the buyer's door.
-        if (!food || civilian[i] || !f.house || !m.open || !side.stock[0] ||
+        // A household on watch can hire a neighbour. When everyone is
+        // working, hire only for an urgent meal and choose a household
+        // that can spare a runner. The coin is earned at the buyer's door.
+        if (!food || (civilian[i] && !urgent) || !f.house || !m.open || !side.stock[0] ||
             stock.stored >= 2 * home.people || budget < price + 1)
           continue;
+        float best = 1e9f;
         for (int j = 0; j < n; ++j) {
           const auto &r = next(j);
           int family = r.family;
@@ -403,19 +429,28 @@ void Community::marketDay(int player, TownView &t) {
               t.families[family].policy.trade != Shopping::Open ||
               lookup[family].meals.stored < lookup[family].people)
             continue;
-          carrier = j;
-          break;
+          if (civilian[i] && lookup[family].meals.stored < 2 * lookup[family].people) continue;
+          int stall = closest(r, f.house);
+          if (!stall) continue;
+          float trip = travel(w.objects[r.id].p, stall, f.house);
+          if (trip < best) {best = trip; carrier = j;}
         }
         if (carrier < 0)
           continue;
         paid = std::min(pack, (budget - 1) / price);
       }
       auto &shopper = next(carrier);
-      int shop = m.open ? market(shopper) : side.base;
-      if (!assisted && shop && m.open && food && f.house && (stock.stored<home.people*2 || hourNow>=16)) {
-        Point startPoint=w.objects[shopper.id].p,goal=w.objects[f.house].p;
-        auto trip=[&](int through){auto p=w.objects[through].p;return distance(startPoint,p)+distance(goal,p);};
-        if(trip(side.base)+3<trip(shop))shop=side.base;
+      int shop = m.open ? closest(shopper, f.house) : side.base;
+      // Households collecting their own rations can take the shorter
+      // route via the hall. A paid courier must honour the agreed stall.
+      if (!assisted && shop && m.open && food && f.house && (stock.stored < home.people * 2 || hourNow >= 16)) {
+        const Point startPoint = w.objects[shopper.id].p, goal = w.objects[f.house].p;
+        auto trip = [&](int through) {
+          auto p = w.objects[through].p;
+          return distance(startPoint, p) + distance(goal, p);
+        };
+        if (trip(side.base) + 3 < trip(shop))
+          shop = side.base;
       }
       if (!shop)
         continue;

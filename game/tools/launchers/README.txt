@@ -12,7 +12,14 @@ Windows requirements
   The portable build includes the C++ runtime. No art tools are needed.
   The game is silent.
 
-Two quick starts
+First steps
+
+  Choose Quick game for eight adults in four households. Keep the
+  workers building the town centre. Check the household list with U
+  and use Projects to place homes and a farm beside the first lanes.
+  Press 9 for a short guide to the controls.
+
+Two other ways to start
 
   Frontier.cmd starts a town facing three rivals. Your leader chooses
   goals, persuades residents and can offer bonuses. The 15% wage tax
@@ -54,10 +61,19 @@ Town controls
   J   Town errand              G   Watch       Shift+G   War council
   9   Controls               Esc   Back            Tab   Hide interface
 
+  Use WASD or middle drag to pan. Scroll to zoom and press Q or E
+  to rotate. Scroll over the map to switch between Local, Region and
+  World. Click the map to move the camera. Home returns to town.
+
+  Time starts at 1x. The host can press Space to pause and resume.
+  Minus and plus change speed. Press 0 for normal time.
+
   Right-click a stack in Inventory to allocate items. Choose an adult
   and press V to take over. In first person, use WASD to move, hold E
-  to work for the town or F to gather for yourself. Left click attacks,
-  right click guards and V returns to the town view.
+  to work for the town or F to gather for yourself. Face a building and
+  press R at its entrance to see what you can do there. Use the wheel
+  or arrow keys to browse. J volunteers for a town errand. Left click
+  attacks, right click guards and V returns to the town view.
 
 Sources and licences
 

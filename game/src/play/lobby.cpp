@@ -114,11 +114,11 @@ void Council::lobby(){
   };
   g.fade({0,0,860,g.height},0x071217,.83f);
   panel({78,y,543,740});
-  g.mark(own.faction==Faction::Medieval?Mark::Castle:own.faction==Faction::Rome?Mark::Eagle:Mark::Helmet,{140,y+75},60,gold);
-  g.label(191,y+46,"HEARTH & LEVY");
+  g.crest({140,y+73},83);
   auto headingText=mode==Mode::Local?(s.muster?"Lead an army":s.map==Map::Frontier?"Lead a town":"Found a town"):
              mode==Mode::Connecting?"Connecting":"Town lobby";
-  g.text(188,y+89,headingText,cream,Font::Large);
+  g.label(191,y+46,headingText);
+  g.text(188,y+88,"Hearth & Levy",cream,Font::Large);
   g.rect({117,y+139,465,1},line);
   if(session.restoring()){
     const int percent=session.restorePercent();
@@ -275,32 +275,57 @@ void Council::lobby(){
   },true);
 }
 void Council::help(){
-  heading("Controls",Mark::Eye,693);
-  const bool frontier=world().config.map==Map::Frontier;
-  if(frontier){
-    g.label(42,184,"FRONTIER");
-    g.text(42,206,"Every town starts with civilians who train for duty.",cream,Font::Tiny);
-    g.text(42,226,"Wood and ore vary by town. Check the market.",muted,Font::Tiny);
-    g.text(42,246,"Public offers reveal no troop positions.",muted,Font::Tiny);
-    divider(262);
+  struct Help {const char* input;const char* action;};
+  struct Section {const char* name;const char* title;std::span<const Help> rows;};
+  static constexpr Help view[]{
+    {"W A S D or middle drag","Move the camera"},{"Scroll","Zoom at the pointer"},
+    {"Q / E","Rotate the view"},{"Home","Find the town centre"},
+    {"Click the map","Go to a place"},{"Scroll over the map","Change map scale"},
+    {"Space","Pause or resume"},{"- / + / 0","Slower / faster / 1x"},
+    {"Tab","Show or hide the HUD"},{"Escape","Back or match menu"}};
+  static constexpr Help townKeys[]{
+    {"1 / 2 / 3","Town / People / Work"},{"4 / 5 / 6","Trade / Build / Accounts"},
+    {"7 or I","Inventory"},{"8 / L","Clothing / Life skills"},
+    {"U / T","Homes / Trade office"},{"Right-click an item","Allocate or trade"},
+    {"J","Volunteer for an errand"},{"V","Take over a resident"},
+    {"Click a building","Inspect the site"},{"9","Show controls"}};
+  static constexpr Help orders[]{
+    {"Click or drag","Select residents"},{"Shift + click","Change selection"},
+    {"Right-click","Move, work or attack"},{"Ctrl + right-click","Advance and engage"},
+    {"P then click / H","Patrol / Hold"},{"X / R","Recall / Release"},
+    {"F","Follow a resident"},{"G / Shift + G","Watch / War council"},
+    {"Ctrl / Alt + 1 to 4","Save / Recall group"},{"F1 through F4","Roster formation"}};
+  static constexpr Help eyes[]{
+    {"W A S D / Shift","Walk / Sprint"},{"Hold E at a site","Work for the town"},
+    {"Hold F by a resource","Gather for yourself"},{"R at a door","Browse the counter"},
+    {"Scroll / arrows","Change item"},{"E / F / Q","Choose a listed action"},
+    {"Left mouse","Strike or draw bow"},{"Hold left, release","Power attack or shoot"},
+    {"Right mouse","Guard or cancel draw"},{"V","Return to town"}};
+  static constexpr Section subjects[]{
+    {"View","CAMERA & TIME",view},{"Town","PEOPLE & STORES",townKeys},
+    {"Orders","SELECT & COMMAND",orders},{"First person","WORK & FIGHT",eyes}};
+  heading("Controls",Mark::Eye,574);
+  float x=42;
+  for(int i=0;i<4;++i){
+    float width=i==3?109.f:i==2?84.f:73.f;
+    button({x,179,width,31},subjects[i].name,[this,i]{helpCategory=i;},helpCategory==i);
+    x+=width+3;
   }
-  struct Help {const char* key;const char* action;};
-  int n=0;
-  for(auto item:std::initializer_list<Help>{{"Click or drag","Select residents"},{"Shift + click","Change selection"},
-          {"Right click land","Move selection"},{"Right click resource","Public contract"},
-          {"Right click building","Build, repair or shelter"},{"Right click enemy","Attack"},
-          {"Ctrl + right click","Advance and engage"},{"X   /   R","Recall   /   Release"},
-          {"H   /   F","Hold   /   Follow"},{"Mouse wheel","Zoom"},{"WASD or middle drag","Pan"},
-          {"Q   /   E","Turn camera"},{"Home","Town centre"},{"Space","Pause as host"},
-          {"1 through 9","Open council panels"},{"I   /   L","Inventory   /   Life Skills"},
-          {"J   /   V","Town errand   /   First person"},
-          {"G   /   U","Watch   /   Households"},{"Shift + G   /   T","War council   /   Trade office"},
-          {"F1 through F4","Formation in roster"},
-          {"Ctrl / Alt + 1 to 4","Save / select a group"},
-          {"P   /   drag wall","Patrol   /   Fortify"},
-          {"Right click item","Allocate or trade"},{"Click home or field","Chest or planting"},{"Tab   /   Escape","Hide interface   /   Close"}}){
-    label((frontier?282.f:191.f)+(frontier?20.f:24.f)*n++,item.key,item.action);
+  auto& section=subjects[helpCategory];
+  g.label(42,237,section.title);
+  int i=0;
+  for(auto row:section.rows){
+    if(i%2==0)g.rect({38,250+i*32.f,357,32},blue,.33f);
+    label(266+i++*32.f,row.input,row.action);
   }
+  divider(581);
+  constexpr std::string_view hints[]{
+    "Only the host can change the shared clock.",
+    "Your bag, home and town hold separate goods.",
+    "Drag a wall plan to connect several sections.",
+    "Stand still and face the work to see the prompt."};
+  g.text(42,605,hints[helpCategory],muted,Font::Tiny);
+  button({42,625,349,30},"Back to town",[this]{setPage(Page::None);});
 }
 void Council::menu(){
   const bool canSave=session.authority()&&!world().finished();

@@ -23,11 +23,15 @@ void process(bool host, int port) {
   } else
     check(s.join("127.0.0.1:" + std::to_string(port), "Guest", Faction::Rome), "join");
   bool requested = false, ready = false,allocated=false,inside=false;
-  int collector=0;
+  // Thirty seconds of personal work may end on the way home. A load only
+  // becomes property in the bag when the resident reaches the door.
+  constexpr int finish = 45 * tickRate;
+  const Resource gathering = host ? Resource::Wood : Resource::Stone;
+  int collector=0, carrying=0, deliveredAt=0;
   battle::people::Style style;
   auto until = std::chrono::steady_clock::now() + 20s;
   while (std::chrono::steady_clock::now() < until) {
-    s.update(host && s.world && s.world->tick < 600 ? .05 : 0.);
+    s.update(host && s.world && s.world->tick < finish ? .05 : 0.);
     check(s.online(), "lost connection");
     if (host && !s.world && s.settings.slots[1].seat == Seat::Human && s.settings.slots[1].ready)
       check(s.start(), "town start");
@@ -64,14 +68,24 @@ void process(bool host, int port) {
         allocated=true;
       }
       if(allocated&&s.world->objects[collector].inside==s.world->sides[s.local].base)inside=true;
-      if (s.world->tick == 600) {
+      const auto& r=s.ledger()->adults.front();
+      const auto& u=s.world->objects[r.id];
+      if (!deliveredAt && r.agreement.personal() && r.agreement.stage==Delivery::Returning &&
+          u.cargo==gathering && u.load) {
+        check(!r.possessions[gathering]&&!r.earned,"private load credited before arrival");
+        carrying=u.load;
+      }
+      if (!deliveredAt && r.outings && r.possessions[gathering]) {
+        check(carrying>0&&r.possessions[gathering]==carrying&&!r.earned,"private delivery quantity or pay");
+        deliveredAt=s.world->tick;
+      }
+      if (s.world->tick == finish) {
         check(s.ledger()->adults.back().preferenceOrder==Request{battle::people::Slot::Shirt,style},
           "garment preference did not reach the host or guest");
         check(allocated&&inside&&s.ledger()->find(collector)->possessions[Resource::Hide]==1&&
           s.ledger()->textiles.stock[Resource::Hide]==1,"private allocation at town centre");
-        auto& r=s.ledger()->adults.front();
-        check(r.outings>=1&&r.possessions[host?Resource::Wood:Resource::Stone]>0,"private foraging");
-        check(!r.earned&&!s.ledger()->market.automatic&&!s.ledger()->history.empty(),"unpaid free time and private journal");
+        check(deliveredAt>0,"private foraging did not complete");
+        check(!s.ledger()->market.automatic&&!s.ledger()->history.empty(),"automatic shipments or empty journal");
         auto& office=s.ledger()->market.office;
         check(office.resident==s.ledger()->adults[3].id&&office.domestic==(host?TradePolicy::Tax:TradePolicy::Economy)&&
               office.foreign==(host?TradePolicy::Defence:TradePolicy::Tax),"trade policy isolation");
@@ -86,13 +100,13 @@ void process(bool host, int port) {
         check(s.ledger()->adults.size() == 8 && s.world->sides[s.local].trained == 0, "spawn bypass");
         check(s.world->count(s.local, Kind::Town) == 1, "construction");
         if (!host) {
-          check(s.verified == 601, "missing snapshots");
+          check(s.verified == finish+1, "missing snapshots");
           check(!s.world->sides[0].base && !s.world->count(0, Kind::Worker), "leaked rival");
         }
         std::printf("tick %d slot %d, %u received snapshots, %zu households, %zu adults\n", s.world->tick,
                     s.local, s.verified, s.ledger()->families.size(), s.ledger()->adults.size());
-        std::printf("Own stock %d, charter %d, reserve %d, journal %zu, held %d coins %d meals\n",
-          r.possessions[host?Resource::Wood:Resource::Stone],int(s.ledger()->charter),
+        std::printf("Private load %d returned at tick %d, charter %d, reserve %d, journal %zu, held %d coins %d meals\n",
+          carrying,deliveredAt,int(s.ledger()->charter),
           s.ledger()->market.goal[Resource::Wood],s.ledger()->history.size(),wages,meals);
         std::printf("Resident %d collected one hide inside the town centre, garment preference confirmed.\n",collector);
         if (host)
@@ -162,6 +176,25 @@ int main(int argc, char **argv) {
   host.update(4);
   guest.update(4);
   check(guest.world->tick == 2 && host.world->tick == 2, "pause");
+  // A host changes one shared clock. Guests may not change either the
+  // presentation speed or the authoritative tick rate, including in a pause.
+  check(!guest.rate(4)&&!host.rate(8)&&host.speed==1,"clock authority");
+  check(host.rate(4),"set test rate");
+  pump(25);
+  check(host.paused&&guest.paused&&guest.speed==4,"paused rate did not reach guest");
+  guest.pause(false);
+  check(guest.paused,"guest resumed time");
+  host.pause(false);
+  host.update(.05);
+  pump(30);
+  check(guest.world->tick==6&&host.world->tick==6&&guest.speed==4,"4x at fixed tick");
+  check(host.rate(.5f),"slow motion");
+  host.update(.1);
+  pump(30);
+  check(guest.world->tick==7&&host.world->tick==7&&guest.speed==.5f,"half speed at fixed tick");
+  host.cycleRate();
+  pump(20);
+  check(guest.speed==1&&host.speed==1,"normal speed");
   host.lobby();
   pump(20);
   check(!host.ledger() && !guest.ledger(), "stale town view");

@@ -7,7 +7,7 @@ Path to the BlenderCLI distribution's blender.exe.
 .PARAMETER FromScenes
 Export the existing editable files instead of generating scenes from code.
 .PARAMETER Apply
-Replace tracked output only after all five scenes and the atlas pass.
+Replace tracked output only after verifying the model packs, inventory and crest.
 #>
 [CmdletBinding()]
 param(
@@ -49,7 +49,19 @@ foreach ($name in $names) {
 if ($LASTEXITCODE) { throw 'Inventory rendering failed.' }
 $atlas = Join-Path $target 'runtime\inventory.rgba'
 if ((Get-Item -LiteralPath $atlas).Length -ne 15095808) { throw 'Unexpected inventory atlas dimensions.' }
+$crestArgs = @('--output', $target)
+if ($FromScenes) { $crestArgs += @('--source', (Join-Path $scenes 'crest.blend')) }
+& $cli (Join-Path $tools 'crest.py') @crestArgs
+if ($LASTEXITCODE) { throw 'Crest rendering failed.' }
+$crestFiles = 'blender\crest.blend', 'brand\crest.png', 'brand\crest.ico'
+foreach ($path in $crestFiles) {
+    if ((Get-Item -LiteralPath (Join-Path $target $path)).Length -lt 16) { throw "Empty file $path" }
+}
 if ($Apply) {
+    foreach ($path in $crestFiles) {
+        if ($FromScenes -and $path.StartsWith('blender')) { continue }
+        Copy-Item -LiteralPath (Join-Path $target $path) -Destination (Join-Path $source $path) -Force
+    }
     foreach ($name in $names) {
         foreach ($path in "runtime\$name.pack", "manifests\$name.json", "blender\$name.blend") {
             if ($FromScenes -and $path.StartsWith('blender')) { continue }
@@ -58,4 +70,4 @@ if ($Apply) {
     }
     Copy-Item -LiteralPath $atlas -Destination (Join-Path $source 'runtime') -Force
 }
-Write-Output "Verified five scenes, runtime packs and the inventory atlas in $target"
+Write-Output "Verified five model packs, the inventory atlas and the crest in $target"

@@ -29,6 +29,7 @@ TOWN_VERBS = {name: n for n, name in enumerate(VERBS)
               if name not in {"build", "train", "research", "rally", "drop", "evacuate", "demolish", "give", "direct"}}
 JOBS = "auto build food timber stone ore smith watch trade archer shepherd weave tan tailor sow cook explore".split()
 GOODS = "food wood stone gold ore kit wool cloth hide leather dye wheat barley peas hat shirt legwear boots".split()
+RECALL = {f"alt+{n}": n for n in range(1, 5)}
 KEYS = {"space": 32, "esc": 27, "tab": 9, "home": 36, "shift": 16, "ctrl": 17, "enter": 13,
         "plus": 187, "minus": 189, "left": 37, "up": 38, "right": 39, "down": 40,
         **{str(n): ord(str(n)) for n in range(10)}, **{chr(n).lower(): n for n in range(65, 91)},
@@ -55,15 +56,22 @@ def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "m
 def game_lan(mode: Literal["host", "join"], address: str = "", port: int = 27770, name: str = "Player",
              faction: Literal["medieval", "rome", "greek"] = "medieval",
              map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster"] = "plains",
-             seed: int = 913) -> dict[str, Any]:
+             seed: int = 913, speed: float = 4, loopback: bool = False) -> dict[str, Any]:
     """Open a visible LAN lobby. Host listens on the chosen game port. Join takes the host IPv4.
-    Run a separate MCP server per player. Use controls and pointer for ready/start and game_clock on the host."""
+    Run a separate MCP server per player. Hosts default to 4x for testing. Use loopback for one-PC tests.
+    Use controls and pointer for ready/start and game_clock on the host."""
     if not 1 <= port <= 65535 or seed not in range(2**32) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,17}", name):
         raise ValueError("Set a valid game port, unsigned 32-bit seed and a player name of 1 to 18 characters")
     args = ["--name", name, "--faction", faction]
     if mode == "host":
-        args.extend(["--host", "--port", str(port), "--map", map_name, "--seed", str(seed)])
+        if speed not in (.5, 1, 2, 4):
+            raise ValueError("Use speed 0.5, 1, 2 or 4")
+        args.extend(["--host", "--port", str(port), "--map", map_name, "--seed", str(seed), "--speed", f"{speed:g}"])
+        if loopback:
+            args.append("--loopback")
     else:
+        if loopback:
+            raise ValueError("Use loopback on the host and join 127.0.0.1")
         host = ipaddress.IPv4Address(address)
         if host.is_unspecified or host.is_multicast or host.is_reserved:
             raise ValueError("Use the host's IPv4 address")
@@ -154,8 +162,23 @@ def pointer(action: Literal["hover", "click", "right", "extend", "drag", "scroll
 
 @server.tool()
 def key(name: str, action: Literal["tap", "down", "up"] = "tap") -> dict[str, Any]:
-    """Game input only. Use down then up for movement, Shift or Ctrl. Esc, Tab, Space, Home and F1..F4 work."""
-    return game.command("key", KEYS[name.lower()], ["tap", "down", "up"].index(action))
+    """Game input only. Use down then up for movement, Shift or Ctrl. Tap Alt+1 to Alt+4 to recall groups."""
+    name = name.lower()
+    if name in RECALL:
+        if action != "tap":
+            raise ValueError("Use tap to recall a group")
+        return game.command("recall", RECALL[name])
+    if name not in KEYS:
+        raise ValueError("Choose a key from catalogue")
+    return game.command("key", KEYS[name], ["tap", "down", "up"].index(action))
+
+
+@server.tool()
+def lobby_text(text: str) -> dict[str, Any]:
+    """Replace the name or IPv4 address field clicked in the local lobby. No desktop input or clipboard."""
+    if not text.isascii() or not text.isprintable() or text != text.strip() or not 1 <= len(text) <= 33:
+        raise ValueError("Use 1 to 33 printable ASCII characters with no leading or trailing spaces")
+    return game.command("lobby_text", text)
 
 
 @server.tool()
@@ -167,7 +190,7 @@ def look(yaw_degrees: float, pitch_degrees: float = 0) -> dict[str, Any]:
 @server.tool()
 def catalogue() -> dict[str, Any]:
     """Discover names and numeric IDs for orders, projects and panels. Lists are indexed from zero."""
-    return dict(pages=PAGES, buildings=BUILDINGS, objects=OBJECTS, verbs=TOWN_VERBS, jobs=JOBS, goods=GOODS, keys=list(KEYS),
+    return dict(pages=PAGES, buildings=BUILDINGS, objects=OBJECTS, verbs=TOWN_VERBS, jobs=JOBS, goods=GOODS, keys=[*KEYS, *RECALL],
                 seats=["open", "human", "easy", "normal", "hard", "closed"],
                 factions=["medieval", "rome", "greek", "barbarian"],
                 charters=["reciprocal", "wages", "commons"],

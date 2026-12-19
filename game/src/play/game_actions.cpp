@@ -202,7 +202,29 @@ class GameActions {
       if(event!=1)c.input({WM_KEYUP,v,{}});
       return state();
     }
+    if(op=="lobby_text"){
+      if(c.playing()||s.mode!=Mode::Local||c.focus==Council::Field::None)
+        throw std::runtime_error("Click the name or address field in the lobby first");
+      std::string text;
+      std::getline(r.stream>>std::ws,text);
+      r.finish();
+      const bool address=c.focus==Council::Field::Address;
+      if(text.empty()||text.size()>(address?33u:18u)||
+         std::any_of(text.begin(),text.end(),[](unsigned char ch){return ch<32||ch>126;}))
+        throw std::runtime_error("Use a printable player name up to 18 characters or an address up to 33");
+      c.replace=true;
+      for(unsigned char ch:text)c.input({WM_CHAR,ch,{}});
+      c.input({WM_CHAR,VK_RETURN,{}});
+      return state();
+    }
     if(!c.playing())throw std::runtime_error("A running town is required");
+    if(op=="recall"){
+      WPARAM v='0'+r.number(1,4);r.finish();
+      if(screen.subject||!c.hud)throw std::runtime_error("Return to command view with the HUD visible");
+      c.input({WM_SYSKEYDOWN,v,{}});
+      c.input({WM_SYSKEYUP,v,{}});
+      return state();
+    }
     if(op=="objects")return objects();
     if(op=="council"){r.finish();return report::council(c.world(),c.town(),s.local);}
     if(op=="market"){r.finish();return report::market(c.side(),c.town());}

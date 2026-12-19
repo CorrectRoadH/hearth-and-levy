@@ -1,6 +1,6 @@
 # Stream native RGBA frames to FFmpeg. No temporary uncompressed footage on disk.
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $out = Join-Path $root 'captures'
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 function Start-CaptureProcess([string] $file, [string] $arguments, [bool] $encode) {

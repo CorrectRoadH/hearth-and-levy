@@ -90,7 +90,7 @@ class Council {
   int index=0,inspected=0,site=0,ledgerPage=0,partner=0;
   Job job=Job::Timber;
   bool workOrders=false;
-  int workCategory=0;
+  int workCategory=0,helpCategory=0;
   Resource good=Resource::Wood;
   int amount=8,ask=2;
   Kind plan=Kind::Count;

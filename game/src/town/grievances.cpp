@@ -34,7 +34,7 @@ void Community::deliberate(int player, TownView &t, Kind project, const Inventor
   const auto watch = t.watchReport(w, player);
   if (watch.eligible) {
     if (w.count(player, Kind::Range))
-      need[Wood] += 6 * std::min(watch.eligible, watch.archers.vacancies());
+      need[Wood] += bowTimber * std::min(watch.eligible, watch.archers.vacancies());
     if (w.count(player, Kind::Forge)) {
       int kits = std::max(0, std::min(watch.vacancies(), watch.eligible) - t.armour - arriving[Kit]);
       need[Wood] += kits * 2;

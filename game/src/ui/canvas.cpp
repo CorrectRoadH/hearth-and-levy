@@ -112,6 +112,27 @@ void Canvas::masks(){
   if(!bitmap)throw std::runtime_error("Could not create the interface atlas.");
   auto prev=SelectObject(dc,bitmap);
   std::memset(buf,0,atlas.size()*4);
+  if(!sheet.empty()){
+    // Use the same embedded Blender render in the taskbar and lobby.
+    // Windows draws premultiplied BGRA. The item sheet uses straight RGBA.
+    constexpr int size=64;
+    auto icon=static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),
+                                          IMAGE_ICON,size,size,LR_DEFAULTCOLOR));
+    if(icon){
+      hasCrest=DrawIconEx(dc,0,0,icon,size,size,0,nullptr,DI_NORMAL)!=0;
+      GdiFlush();
+      constexpr int left=(crestTile%sheetColumns)*tileSize+(tileSize-size)/2;
+      constexpr int top=(crestTile/sheetColumns)*tileSize+(tileSize-size)/2;
+      for(int j=0;j<size;++j)for(int i=0;i<size;++i){
+        auto* src=static_cast<uint8_t*>(buf)+4*(j*atlasWidth+i);
+        auto* dst=sheet.data()+4*((top+j)*sheetWidth+left+i);
+        dst[3]=src[3];
+        for(int k=0;k<3;++k)dst[k]=src[3]?uint8_t(std::min(255,src[2-k]*255/src[3])):0;
+      }
+      DestroyIcon(icon);
+      std::memset(buf,0,atlasWidth*size*4);
+    }
+  }
   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
   int y=3,x=2;
   constexpr int sizes[]{13,14,16,16,20,26,39,54};
@@ -205,6 +226,10 @@ void Canvas::disc(Point p,float r,Colour c,float a,bool soft){stamp({p.x-r,p.z-r
 void Canvas::ring(Point p,float rx,float ry,Colour c,float a){stamp({p.x-rx,p.z-ry,2*rx,2*ry},oval,c,a);}
 void Canvas::mark(Mark m,Point p,float size,Colour c,float opacity){
   stamp({p.x-size/2,p.z-size/2,size,size},marks[int(m)],c,opacity);
+}
+void Canvas::crest(Point centre,float size){
+  if(hasCrest)portrait(crestTile,centre,size);
+  else mark(Mark::Castle,centre,size*.78f,ink::gold);
 }
 void Canvas::portrait(int tile,Point p,float size,float alpha){
   if(sheet.empty()||tile<0||tile>=sheetColumns*sheetRows)return;

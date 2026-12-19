@@ -293,27 +293,28 @@ void Council::war(const WatchReport &watchReport) {
   const auto &t = town();
   const auto &c = t.war;
   const int issue = warIssue();
-  g.label(42, 298, "ESSENTIAL SUPPLIES");
-  g.text(391, 298, "Excludes reserve goals", muted, Font::Tiny, Aln::Right);
+  g.label(42, 298, "TOWN STORES");
+  g.text(391, 298, "Select a good to trade", muted, Font::Tiny, Aln::Right);
   for (int i = 0; i < int(warGoods.size()); ++i) {
     const auto item = warGoods[i];
     const auto &d = c.demand[i];
-    const bool chosen = i == issue;
     const int gap = d.shortage();
+    const bool chosen = i == issue && (gap || c.active());
+    const auto held = t.balance(side(), item);
     Box tile{42 + 179.f * (i % 2), 314 + 55.f * (i / 2), 170, 49};
     g.rect(tile, tile.has(mouse) ? light : chosen ? blue : 0x1a2b30, .94f);
     if (chosen || tile.has(mouse))
       g.border(tile, gold, .8f);
     g.portrait(int(item), {tile.x + 24, tile.y + 24}, 41);
     g.text(tile.x + 50, tile.y + 15, name(item), chosen ? gold : cream, Font::Bold);
-    g.text(tile.x + 50, tile.y + 34,
-           gap                        ? format("{} short", gap)
-           : !d.required              ? "No current need"
-           : d.available < d.required ? "On the way"
-                                      : "Covered",
+    const auto balance = gap                        ? format("{} short", gap)
+                         : d.available < d.required ? format("{} due", d.arriving)
+                                                    : format("{} in stores", held);
+    g.text(tile.x + 50, tile.y + 34, fit(balance, 114, Font::Tiny),
            gap                        ? red
            : d.available < d.required ? gold
-                                      : green,
+           : d.required               ? green
+                                      : muted,
            Font::Tiny);
     if (d.pressure)
       g.text(tile.x + 160, tile.y + 16, format("{}%", d.pressure), gold, Font::Tiny, Aln::Right);
@@ -323,7 +324,7 @@ void Council::war(const WatchReport &watchReport) {
           good = item;
           setPage(Page::Market);
         },
-        format("{} needed, {} held, {} due. Household pressure {}%. Open market.", d.required, d.available,
+        format("{} needed, {} held, {} due. Household pressure {}%. Open market.", d.required, held,
                d.arriving, d.pressure));
   }
   if (!raidTerms())
@@ -421,9 +422,20 @@ void Council::householdVotes(int issue) {
   const bool vote = cause && cause->shortage();
   const int support = vote ? cause->support : 0;
   const int majority = families / 2 + 1;
+  if (!vote && families > 10) {
+    const Box homes{42, 429, 349, 65};
+    if (homes.has(mouse))
+      g.rect(homes, blue, .8f);
+    g.mark(Mark::House, {59, 460}, 29, gold);
+    g.text(84, 447, format("{} households", families), cream, Font::Bold);
+    g.text(388, 447, "View homes", gold, Font::Tiny, Aln::Right);
+    g.text(84, 473, format("{} must back a petition for war.", majority), muted, Font::Tiny);
+    hit(homes, [this] { openFamily(0); }, "See what each household needs");
+    return;
+  }
   g.text(42, 437,
-         vote ? format("{} of {} families back war over {}", support, families, commodity(warGoods[issue]))
-              : "Essential needs covered",
+         vote ? format("{} of {} back war over {}", support, families, commodity(warGoods[issue]))
+              : "Household votes",
          vote && cause->majority(families) ? gold : cream, Font::Bold);
   hit({42, 424, 349, 75}, [this] { openFamily(0); }, "Inspect household supplies and support for war");
   // Give each early household its own vote and direct link. Switch to a
@@ -450,15 +462,13 @@ void Council::householdVotes(int issue) {
   }
   if (families) {
     const bool passed = vote && cause->majority(families);
-    const auto tally = !vote    ? format("{} {}", families, families == 1 ? "family" : "families")
-                       : passed ? std::string("Vote passed")
-                                : format("{} to pass", majority);
+    const auto tally = passed ? std::string("Vote passed") : format("{} to pass", majority);
     g.text(391, 461, tally, passed ? green : muted, Font::Tiny, Aln::Right);
   }
   g.text(42, 486,
          vote ? format("{} held    {} on the way    {} needed", cause->available, cause->arriving,
                        cause->required)
-              : "Food, heat and work shortages influence votes.",
+              : "Select a home to see what the family needs.",
          muted, Font::Tiny);
 }
 
@@ -501,15 +511,19 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
   } else if (c.stage == WarStage::Recover && c.until > world().tick)
     g.text(391, 525, format("{} s to regroup", (c.until - world().tick + tickRate - 1) / tickRate), muted,
            Font::Tiny, Aln::Right);
+  const int ready = std::max(0, c.ready - c.reserve);
+  const int training = watchReport.guards.training + watchReport.archers.training;
   const std::string strength =
       envoys ? format("{} {}    /    {} ready at home", c.away, c.away == 1 ? "envoy" : "envoys", c.ready)
       : c.active() ? format("{} of {} out    /    {} ready at home", c.away, c.sent, c.ready)
       : c.threatened()
           ? format("{} serving    /    {} responding", watchReport.soldiers(), watchReport.responders)
-      : c.ready ? format("{} ready    /    {} needed at home", c.ready, c.reserve)
-                : "No soldiers ready to march";
+      : c.ready                ? format("{} can march    /    {} on home duty", ready, c.reserve)
+      : training               ? format("{} in training", training)
+      : watchReport.soldiers() ? "No soldiers ready to march"
+                               : "No soldiers on duty";
   g.mark(envoys ? Mark::Laurel : Mark::Helmet, {54, 550}, 24);
-  g.text(77, 550, strength, cream, Font::Bold);
+  g.text(77, 550, fit(strength, 314), cream, Font::Bold);
   hit(
       {42, 538, 349, 25},
       [this] {
@@ -522,6 +536,26 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
   const bool report = c.rival >= 0 && c.observed >= 0 && !c.threatened() && c.stage >= WarStage::Petition &&
                       c.stage <= WarStage::March;
   const auto hintColour = c.block == WarBlock::None ? muted : gold;
+  std::string guidance = advice(c);
+  if (!c.active() && !c.threatened()) {
+    if (c.block == WarBlock::Funds) {
+      const int funded = side().stock[0] + side().stock[3] / WarCouncil::marchPay;
+      guidance = format("Supplies cover {} of {} soldiers.", std::min(funded, c.minimum), c.minimum);
+    } else if (c.block == WarBlock::Troops && c.rival >= 0 && ready < c.minimum)
+      guidance = format("Need {} more to march after guarding home.", c.minimum - ready);
+    else if (c.block == WarBlock::None && c.stage == WarStage::Peace) {
+      if (watchReport.overdue)
+        guidance = format("{} unpaid. Settle wages before marching.", watchReport.overdue);
+      else if (training && c.ready)
+        guidance = format("{} in training at home.", training);
+      else if (training)
+        guidance = "Recruits must finish training before marching.";
+      else if (!watchReport.soldiers())
+        guidance = "Set a minimum in Orders to recruit a watch.";
+      else if (c.ready && !ready)
+        guidance = "Recruit more soldiers before sending a scout.";
+    }
+  }
   if (offer.attacker >= 0)
     g.text(42, 576, "If collection fails, the goods return to stores.", muted, Font::Tiny);
   else if (report)
@@ -530,7 +564,7 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
                   c.observed == 1 ? "defender" : "defenders", c.minimum),
            muted, Font::Tiny);
   else
-    g.text(42, 576, advice(c), hintColour, Font::Tiny);
+    g.text(42, 576, fit(guidance, 349, Font::Tiny), hintColour, Font::Tiny);
   divider(596);
   g.label(42, 618, "WAR POLICY");
   g.text(391, 618, "Shift + G", muted, Font::Tiny, Aln::Right);
@@ -548,7 +582,7 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
         },
         int(c.policy) == i, hints[i]);
   if (report)
-    g.text(42, 689, advice(c), hintColour, Font::Tiny);
+    g.text(42, 689, fit(guidance, 349, Font::Tiny), hintColour, Font::Tiny);
   else
     g.text(42, 689, hints[int(c.policy)], cream, Font::Tiny);
 
@@ -559,20 +593,24 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
   const bool defend =
       (c.threatened() || t.watch.alert(world().tick) || c.block == WarBlock::HomeThreat) && !recall;
   const Box action{42, 711, 170, 40};
-  if (defend) {
+  if (defend || (!approve && !recall)) {
+    const bool selectWatch =
+        !defend && c.stage == WarStage::Peace &&
+        std::ranges::any_of(t.adults, [this](const Resident &r) { return canCommand(r.id); });
     button(
-        action, "Watch orders",
-        [this] {
-          roster = false;
+        action, selectWatch ? "Select watch" : "Watch orders",
+        [this, selectWatch] {
+          if (selectWatch)
+            muster(Job::Auto);
+          roster = selectWatch;
           setPage(Page::Watch);
         },
-        true, "Set guard strength and protect a priority building");
+        true,
+        selectWatch ? "Select guards and archers who can take orders"
+                    : "Set guard strength and protect a priority building");
   } else {
-    const auto rival = approve && !scout ? townName(world(), c.rival) : std::string{};
-    std::string caption = recall    ? "Recall"
-                          : scout   ? "Send scout"
-                          : approve ? "Attack " + rival
-                                    : "Approve campaign";
+    const auto rival = !recall && !scout ? townName(world(), c.rival) : std::string{};
+    std::string caption = recall ? "Recall" : scout ? "Send scout" : "Attack " + rival;
     if (g.length(caption, Font::Bold) > action.w - 10)
       caption = "Approve war";
     button(
@@ -582,13 +620,11 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
           order.serial = serial;
           command(order);
         },
-        approve || recall,
-        recall    ? "End this expedition and bring the watch home."
-        : scout   ? "Send one soldier to look for supplies. You decide whether to declare war."
-        : approve ? format("Authorise war against {} over {} when the force is ready.", rival,
-                           commodity(c.reason))
-                  : "Requires a petition and the Ask me policy.",
-        approve || recall);
+        true,
+        recall  ? "End this expedition and bring the watch home."
+        : scout ? "Send one soldier to look for supplies. You decide whether to declare war."
+                : format("Authorise war against {} over {} when the force is ready.", rival,
+                         commodity(c.reason)));
   }
   button(
       {221, 711, 170, 40}, "Supply & trade",

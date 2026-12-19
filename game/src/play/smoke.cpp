@@ -196,7 +196,15 @@ void Council::smoke(HWND window,int frame){
         key('2');break;
       case 176:
         require(page==Page::Residents&&person()&&person()->id==smokeActor,"Lost resident selection");
-        if(hud)click(198,467);else key('V');
+        if(hud){
+          // Exercise the visible control through Win32 even if its row moves.
+          const auto b=std::ranges::find_if(hits,[](const Hit& h){
+            return h.action&&h.label.starts_with("First person");
+          });
+          require(b!=hits.end(),"First-person button missing from resident page");
+          const auto at=b->box.centre();
+          click(at.x,at.z);
+        }else key('V');
         break;
       case 182:
         require(screen.subject==smokeActor,"Resident button");

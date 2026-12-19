@@ -25,17 +25,36 @@ constexpr Project militaryPlans[]{
   {Kind::Wall,"Stone holds longer. Drag a line to extend a wall."},
   {Kind::Palisade,"Quick timber defence. Drag to build up to 16 sections."},
   {Kind::Gate,"Spans two sections. Opens for traffic and closes under threat."}};
+
+// Resolve the household only on click. The book can change between
+// drawing the shortage and opening the normal allocation menu.
+int recipient(const TownView& t,const World& w,Resource good){
+  auto supplies=t.provisions(w);
+  int id=0,largest=0;
+  for(const auto& r:t.adults){
+    if(r.visit.active()||r.fitting||!w.valid(r.id)||t.families[r.family].policy.trade==Shopping::Closed)continue;
+    int missing=supplies[r.family].forGood(good).shortage();
+    if(missing>largest){id=r.id;largest=missing;}
+  }
+  return id;
+}
 }
 void Council::market(){
-  auto& t=town();auto& m=t.market;
-  heading("Supply & trade",Mark::Coin,701);
-  int market=world().nearest(session.local,side().capital,Kind::Market);
+  const auto& t=town();
+  const auto& m=t.market;
+  const auto& w=world();
+  const int market=w.nearest(session.local,side().capital,Kind::Market);
+  std::array<int,players> sellers{};
+  int offers=0;
+  for(int i=0;i<players;++i)
+    if(i!=session.local&&m.listings[i].serial)sellers[offers++]=i;
+  heading("Supply & trade",Mark::Coin,market||offers?701.f:586.f);
   int category=good<=Resource::Kit?0:good<=Resource::Dye?1:2;
   for(int i=0;i<3;++i)button({42+i*118.f,175,113,32},std::array{"Supplies","Textiles","Crops"}[i],
     [this,i]{good=std::array{Resource::Wood,Resource::Wool,Resource::Wheat}[i];},category==i);
   g.label(42,226,"GOOD");
-  for(int i=0;i<3;i++)
-    g.label(225+i*69.f,226,std::array{"NEED","OFFER","PRICE"}[i],brass,Aln::Middle);
+  for(int i=0;i<4;++i)
+    g.label(178+i*61.f,226,std::array{"STOCK","NEED","OFFER","PRICE"}[i],brass,Aln::Middle);
   for(int i=0;i<(category==2?3:5);i++){
     Resource item=goods[category*5+i];float y=252+i*28.f;
     Box row{37,y-13,358,27};
@@ -44,11 +63,13 @@ void Council::market(){
     g.portrait(int(item),{58,y},29);
     g.text(81,y,name(item),item==good?gold:cream,Font::Bold);
     int shortage=m.wanted[item]+m.household[item];
-    g.text(225,y,std::to_string(shortage),shortage?red:dim,Font::Bold,Aln::Middle);
-    g.text(294,y,std::to_string(m.offered[item]),m.offered[item]?green:dim,Font::Bold,Aln::Middle);
-    g.text(363,y,std::to_string(m.price[item]),gold,Font::Bold,Aln::Middle);
-    hit(row,[this,item]{good=item;},format("{} needed by town, {} by families. Price in coins per unit.",
-        m.wanted[item],m.household[item]));
+    int stock=t.balance(side(),item);
+    g.text(178,y,std::to_string(stock),stock?cream:dim,Font::Bold,Aln::Middle);
+    g.text(239,y,shortage?std::to_string(shortage):"-",shortage?red:dim,Font::Bold,Aln::Middle);
+    g.text(300,y,m.offered[item]?std::to_string(m.offered[item]):"-",m.offered[item]?green:dim,Font::Bold,Aln::Middle);
+    g.text(361,y,std::to_string(m.price[item]),gold,Font::Bold,Aln::Middle);
+    hit(row,[this,item]{good=item;},format("{} in town stores. Town needs {}, families need {}. Offers include private goods. Local price in coins.",
+        stock,m.wanted[item],m.household[item]));
   }
   if(category==2)button({42,331,349,36},"Manage fields",[this]{setPage(Page::Fields);});
   divider(386);
@@ -64,60 +85,148 @@ void Council::market(){
           [target]{target(Resource::Gold,5);});
   divider(479);
   button({42,489,208,32},m.office.resident?format("Trader   /   {}",residentName(m.office.resident)):"Appoint trader",
-    [this]{setPage(Page::Trader);},false,"Set home and foreign trade policies   T");
-  button({260,489,131,32},m.automatic?"Auto trading":"Manual trade",
-    [this]{command({Verb::TradePolicy,!town().market.automatic});},m.automatic,"Allow automatic surplus exports");
-  g.text(42,542,"Load",muted);
-  stepper({95,527,112,30},std::to_string(amount),[this]{amount=std::max(1,amount-1);},
-          [this]{amount=std::min(18,amount+1);});
-  g.text(222,542,"Ask",muted);
-  stepper({267,527,124,30},std::to_string(ask),[this]{ask=std::max(1,ask-1);},[this]{ask=std::min(25,ask+1);});
-  if(m.request.quantity){
-    g.text(42,590,format("Waiting for {} {} {}",m.request.buy?"purchase of":"sale of",m.request.quantity,
-      name(m.request.good)),cream,Font::Tiny);
-    button({307,572,84,35},"Cancel",[this,market]{command({Verb::Cancel,0,0,{},{market}});},false,"Cancel a waiting shipment",market>0);
+    [this]{setPage(Page::Trader);},false,"Choose a resident and set trade priorities   T");
+  button({260,489,131,32},m.automatic?"Auto trade on":"Auto trade off",
+    [this]{command({Verb::TradePolicy,!town().market.automatic});},m.automatic&&market,
+    m.automatic?"Switch to manual shipments. Orders already agreed keep their terms.":
+                "Let traders cover shortages and sell surplus stock at an open market.");
+
+  // Household sellers keep their goods. A public shipment can only use
+  // physical town stock. A suggested load changes the stepper, never an order.
+  const int held=t.balance(side(),good);
+  const int need=m.wanted[good];
+  const int purse=std::max(0,side().stock[3]-m.goal[Resource::Gold]);
+  const int spare=std::min(m.offered[good],std::max(0,held-m.goal[good]));
+  const int load=need?std::min({18,need,purse/std::max(1,m.postBuy[good])}):
+                 m.household[good]?0:std::min(18,spare);
+  std::string outlook=need?format("Town needs {} {}",need,name(good)):
+    m.household[good]?format("Families need {} {}",m.household[good],name(good)):
+    m.offered[good]?format("{} {} on offer",m.offered[good],name(good)):format("{} target met",name(good));
+  auto advice=[&](float y){
+    const bool local=!need&&m.household[good]&&(good==Resource::Food||good==Resource::Wood);
+    const bool supply=local&&held&&w.valid(side().base)&&w.objects[side().base].complete();
+    const auto quote=need||local?format("Post asks {} each",m.postBuy[good]):format("Post pays {} each",m.postSell[good]);
+    const bool suggest=market&&load&&load!=amount&&!m.request.quantity;
+    const auto action=supply?"Supply family":suggest?format("Set load to {}",load):quote;
+    const float width=g.length(action,Font::Tiny);
+    g.text(42,y,fit(outlook,338-width,Font::Tiny),need||m.household[good]?cream:muted,Font::Tiny);
+    Box note{375-width,y-10,width+16,20};
+    if(suggest||supply){
+      g.rect(note,note.has(mouse)?light:blue,.85f);
+      g.border(note,brass,.7f);
+      if(supply)hit(note,[this,item=good]{
+        int id=recipient(town(),world(),item);
+        auto* r=town().find(id);
+        if(!r){openFamily(0);return;}
+        pick(id);
+        stores(Store::Town);
+        bag.menu={item,id,town().families[r->family].house,1,0,403.f};
+      },"Review a grant from town stores to a household in need. Nothing moves until you choose an allocation.");
+      else hit(note,[this,load]{amount=load;},need?"Select a load using coins above the reserve. Review before buying.":
+               "Set a sale from town stock above the target. Review the quote before selling.");
+      g.text(383,y,action,gold,Font::Tiny,Aln::Right);
+    }else{
+      g.text(391,y,action,muted,Font::Tiny,Aln::Right);
+    }
+  };
+
+  if(!market){
+    int siteId=0;
+    for(int id:w.structures){
+      const auto& b=w.objects[id];
+      if(b.alive()&&b.owner==session.local&&b.kind==Kind::Market){siteId=id;break;}
+    }
+    auto waiting=std::ranges::find(t.plans,Kind::Market,&Proposal::kind);
+    const auto cost=spec(Kind::Market).cost;
+    bool ready=side().canPay(cost);
+    g.label(42,548,siteId?"MARKET CONSTRUCTION":waiting!=t.plans.end()?"MARKET PLANNED":"OPEN A MARKET");
+    if(siteId){
+      const auto progress=w.objects[siteId].progress();
+      g.text(391,548,format("{}%",int(progress*100)),cream,Font::Bold,Aln::Right);
+      g.rect({42,566,349,5},blue);
+      g.rect({42,566,349*progress,5},gold);
+      g.text(42,593,"Shipments can leave once the stalls open.",muted);
+      button({42,609,349,36},"Show construction",[this,siteId]{
+        if(world().valid(siteId)){centre(world().objects[siteId].p);focusObject(siteId);}
+      },true);
+    }else{
+      for(int i:{1,2}){
+        const float x=42+(i-1)*179.f;
+        g.portrait(i,{x+14,576},31);
+        g.text(x+37,576,format("{} {}",cost[i],i==1?"wood":"stone"),side().stock[i]>=cost[i]?cream:red,Font::Bold);
+      }
+      if(waiting!=t.plans.end()){
+        g.text(42,599,"Workers will start when this plan is funded.",muted,Font::Tiny);
+        button({42,612,349,34},"Show market plan",[this,p=waiting->site]{centre(p);projectGroup=0;setPage(Page::Projects);},true);
+      }else if(!ready&&t.plans.size()>=TownView::planLimit){
+        g.text(42,599,"Make room for a market in the project queue.",muted,Font::Tiny);
+        button({42,612,349,34},"Review projects",[this]{setPage(Page::Projects);},true);
+      }else{
+        g.text(42,599,ready?"Let families trade and send carts to other towns.":"Workers will gather the missing materials.",muted,Font::Tiny);
+        button({42,612,349,34},ready?"Place market":"Plan market",
+          [this,ready]{startPlan(Kind::Market,!ready);},true,
+          ready?"Choose a clear site to fund construction from town stores.":"Choose a site and add the market to the project queue.");
+      }
+    }
+    advice(663);
+    if(!offers)return;
   }else{
-    button({42,572,169,36},format("Buy for {}",amount*m.postBuy[good]),
-      [this,market]{command({Verb::Buy,int(good),amount,{},{market}});},false,
-      "Pay at the trading post. The trader brings the goods home.",market>0);
-    button({222,572,169,36},format("Sell for {}",amount*m.postSell[good]),
-      [this,market]{command({Verb::Sell,int(good),amount,{},{market}});},false,
-      "Send goods to the trading post. The buyer's payment travels back.",market>0);
+    g.text(42,542,"Load",muted);
+    stepper({95,527,112,30},std::to_string(amount),[this]{amount=std::max(1,amount-1);},
+            [this]{amount=std::min(18,amount+1);});
+    auto own=m.listings[session.local];
+    if(!own.serial&&held){
+      g.text(222,542,"Ask",muted);
+      stepper({267,527,124,30},std::to_string(ask),[this]{ask=std::max(1,ask-1);},[this]{ask=std::min(25,ask+1);});
+    }else g.text(391,542,own.serial?"Lot listed":"No stock to list",muted,Font::Tiny,Aln::Right);
+    advice(569);
+    if(m.request.quantity){
+      g.text(42,596,format("Waiting to {} {} {}",m.request.buy?"buy":"sell",m.request.quantity,
+        name(m.request.good)),cream,Font::Tiny);
+      button({307,580,84,33},"Cancel",[this,market]{command({Verb::Cancel,0,0,{},{market}});},false,"Cancel a waiting shipment");
+    }else{
+      auto quote=[this](int price){return format("{} coin{}",amount*price,amount*price==1?"":"s");};
+      button({42,580,169,33},"Buy for "+quote(m.postBuy[good]),
+        [this,market]{command({Verb::Buy,int(good),amount,{},{market}});},need&&load>=amount,
+        "Request a purchase at the trading post. The final price is set when the cart leaves.");
+      button({222,580,169,33},"Sell for "+quote(m.postSell[good]),
+        [this,market]{command({Verb::Sell,int(good),amount,{},{market}});},!need&&load>=amount,
+        "Send town stock to the trading post. Payment arrives when the cart returns.");
+    }
+    if(own.serial)button({42,621,349,34},format("Withdraw {} {} at {} each",own.quantity,name(own.good),own.price),
+      [this,market,own]{command({Verb::Withdraw,0,own.serial,{},{market}});},false,"Return the listed goods to town stores.");
+    else if(held>=amount)button({42,621,349,34},format("List {} {} at {} each",amount,name(good),ask),
+      [this,market]{command({Verb::Offer,int(good),amount,{},{market},false,ask});},false,
+      "Set aside town stock at your asking price. Towns at war cannot trade with each other.");
+    else if(held)button({42,621,349,34},format("Reduce load to {} in stock",held),[this,held]{amount=held;});
+    else button({42,621,349,34},"View town stores",[this]{stores(Store::Town);});
   }
-  const bool frontier=world().config.map==Map::Frontier;
-  auto own=m.listings[session.local];
-  button({42,619,349,36},own.serial?format("Withdraw {} {} at {} each",own.quantity,name(own.good),own.price):
-    format("List {} {} at {} each",amount,name(good),ask),
-    [this,market,own]{
-      if(own.serial)command({Verb::Withdraw,0,own.serial,{},{market}});
-      else command({Verb::Offer,int(good),amount,{},{market},false,ask});
-    },false,own.serial?"Return the listed goods to town stores.":
-            frontier?"Post a public offer. Towns at war cannot trade with each other.":
-                     "Reserve public goods for players who have discovered this market",market>0);
+  const bool frontier=w.config.map==Map::Frontier;
   g.label(42,682,frontier?"EXCHANGE BOARD":"OTHER TOWNS");
   const bool atWar=t.war.declared()||t.war.threatened();
   if(frontier||atWar)g.text(42,702,atWar?"Trade with towns at war with us is suspended.":
     "Public offers reveal no troop positions.",atWar?gold:muted,Font::Tiny);
-  std::vector<int> slots;
-  for(int i=0;i<players;i++)if(i!=session.local&&m.listings[i].serial)slots.push_back(i);
-  if(slots.empty()){
+  if(!offers){
     g.text(42,frontier||atWar?729.f:716.f,frontier?"No offers available.":"No offers from discovered markets.",muted);
-    g.text(42,753,!market?"Complete a market to send traders.":
-      frontier?"List goods or buy from the trading post.":"Scout to meet more trading partners.",gold);
+    g.text(42,753,frontier?"List goods or buy from the trading post.":"Scout to meet more trading partners.",gold);
   }else{
-    int i=slots[partner%slots.size()];
+    int i=sellers[partner%offers];
     auto lot=m.listings[i];
-    auto text=world().config.slots[i].name;
-    if(text.empty())text=name(world().config.slots[i].faction);
+    auto text=w.config.slots[i].name;
+    if(text.empty())text=name(w.config.slots[i].faction);
     const auto units=format("   /   {} {}",lot.quantity,name(lot.good));
     const auto seller=fit(text,349-g.length(units,Font::Bold));
     const float y=frontier||atWar?724.f:717.f;
     g.text(42,y,seller+units,cream,Font::Bold);
     if(seller!=text)hit({42,y-11,349,22},{},text);
-    button({42,741,109,33},"Next offer",[this]{++partner;},false,{},slots.size()>1);
-    button({160,741,231,33},format("Collect for {} coins",lot.quantity*lot.price),
+    if(offers>1)button({42,741,109,33},"Next offer",[this]{++partner;});
+    const int price=lot.quantity*lot.price;
+    if(!market||m.request.quantity||price>side().stock[3]){
+      const auto state=!market?"Market needed":m.request.quantity?"Order pending":"Short of coins";
+      g.text(391,758,format("{}   /   {} coins",state,price),muted,Font::Tiny,Aln::Right);
+    }else button({offers>1?160.f:42.f,741,offers>1?231.f:349.f,33},format("Collect for {} coins",price),
       [this,i,market,lot]{command({Verb::TakeOffer,i,lot.serial,{},{market}});},true,
-      "Dispatch a trader to the seller's market",market&&!m.request.quantity);
+      "Dispatch a trader to the seller's market");
   }
 }
 void Council::projects(){

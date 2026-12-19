@@ -3,12 +3,14 @@
 /captures/
 /play/
 .vs/
+.venv/
 __pycache__/
 *.pyc
 *.user
 *.blend[0-9]*
 *.log
 *.sav
+*.town
 *.tmp
 Thumbs.db
 .DS_Store
