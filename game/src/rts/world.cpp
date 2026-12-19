@@ -59,7 +59,8 @@ int World::spawn(Kind k,int owner,Point p,bool finished){
   o.angle=o.lastAngle=building(k)?0.f:owner>=0?(o.p.x<0?pi*.5f:-pi*.5f):random(id+config.seed)*2*pi;
   o.gait=random(id+config.seed)*2*pi;
   if(mobile(k)){
-    for(auto& style:o.outfit.worn)style.fit=people::bodyFor(id+config.seed);
+    o.appearance=config.seed+id;
+    for(auto& style:o.outfit.worn)style.fit=people::bodyFor(o.appearance);
     actors.push_back(id);
     sides[owner].population+=population(k);
   }else{
@@ -126,8 +127,20 @@ void World::generate(){
       spawn(Tree,-1,at(2.7f+2.68f*col+.56f*random(n+35),13.f+2.64f*row+random(n+85)*.61f));
     }
     std::array<int,8> goals{berry,berry,oak,oak+3,oak+6,stone,gold,0};
+    // Founding households start with the same recruitment and growth
+    // opportunities on every seat. Later generations retain random fits.
+    std::array<int,2> founders{};
     for(int n=0;n<int(goals.size());n++){
       auto& worker=objects[spawn(Worker,i,at(-3.4f+n,.48f*std::sin(float(n))+5.21f))];
+      if(managed){
+        auto fit=people::bodyFor(worker.appearance);
+        while(founders[int(fit)]>=4){
+          worker.appearance=hash(worker.appearance+0x9e3779b9u);
+          fit=people::bodyFor(worker.appearance);
+        }
+        ++founders[int(fit)];
+        for(auto& item:worker.outfit.worn)item.fit=fit;
+      }
       if(!managed&&goals[n])issue(worker,{Task::Gather,goals[n]});
     }
     if(managed)continue;
@@ -173,7 +186,13 @@ void World::rebuild(){
   for(int id:structures)if(valid(id))space.add(id,objects[id].p);
   if(!changed)return;
   nav.rebuild();
-  for(auto& o:objects)if(o.id && !mobile(o.kind) && o.alive()&&!((o.kind==Pasture||(managed&&o.kind==Farm))&&o.complete()))nav.obstacle(o.p,o.kind==Kind::Tree?.39f:o.radius());
+  hasWalls=false;
+  for(auto& o:objects)if(o.id&&!mobile(o.kind)&&o.alive()){
+    if((o.kind==Pasture||(managed&&o.kind==Farm))&&o.complete())continue;
+    if(managed&&o.kind==Wall&&!o.raisedWall())continue;
+    hasWalls|=o.kind==Kind::Wall;
+    nav.obstacle(o.p,o.kind==Kind::Tree?.39f:o.radius());
+  }
   changed=false;
 }
 int World::count(int player,Kind k,bool ready)const{

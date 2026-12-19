@@ -9,9 +9,9 @@ target_link_libraries(tactics PUBLIC motion)
 add_library(strategy STATIC
   src/town/community.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
   src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
-  src/town/orders.cpp src/town/schedule.cpp
+  src/town/orders.cpp src/town/schedule.cpp src/town/watch.cpp src/town/walls.cpp
   src/rts/rules.cpp src/rts/navigation.cpp src/rts/world.cpp src/rts/orders.cpp
-  src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/director.cpp src/rts/digest.cpp)
+  src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/ballistics.cpp src/rts/director.cpp src/rts/digest.cpp)
 target_link_libraries(strategy PUBLIC tactics)
 
 add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp)
@@ -23,7 +23,7 @@ add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woo
 target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
 add_executable(battle src/main.cpp
   src/play/town_app.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
-  src/play/households.cpp src/play/commerce.cpp src/play/inventory.cpp
+  src/play/households.cpp src/play/watch.cpp src/play/families.cpp src/play/commerce.cpp src/play/inventory.cpp
   src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
 add_custom_target(battle_assets
@@ -83,6 +83,19 @@ if(BUILD_TESTING)
   add_executable(test_market tests/test_market.cpp)
   target_link_libraries(test_market PRIVATE multiplayer)
   add_test(NAME market COMMAND test_market)
+
+  add_executable(test_walls tests/test_walls.cpp)
+  target_link_libraries(test_walls PRIVATE multiplayer)
+  add_test(NAME walls COMMAND test_walls)
+
+  add_executable(test_watch tests/test_watch.cpp)
+  target_link_libraries(test_watch PRIVATE multiplayer)
+  add_test(NAME watch COMMAND test_watch)
+
+  add_executable(test_raid tests/test_raid.cpp)
+  target_link_libraries(test_raid PRIVATE multiplayer)
+  add_test(NAME raid COMMAND test_raid)
+  set_tests_properties(raid PROPERTIES TIMEOUT 90)
 
   add_executable(test_town_network tests/test_town_network.cpp)
   target_link_libraries(test_town_network PRIVATE multiplayer)

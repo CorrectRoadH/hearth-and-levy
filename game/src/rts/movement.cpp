@@ -161,6 +161,7 @@ void World::motion(){
       auto& v=objects[other];
       if(!v.active())return;
       if((v.kind==Pasture||(managed&&v.kind==Farm))&&v.complete())return;
+      if(managed&&v.kind==Kind::Wall&&!v.raisedWall())return;
       bool fixed=building(v.kind);
       Point delta=u.prev-(fixed?v.p:v.prev);
       float gap=u.radius()+v.radius()+(fixed?.03f:enemy(u.owner,v.owner)?.39f:.072f);

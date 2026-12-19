@@ -71,13 +71,18 @@ void Community::prices(int player, TownView &t, Kind next) {
   if (next != Kind::Count) {
     auto &cost = spec(next).cost;
     target[Wood] = std::max(target[Wood], cost[1] + 18);
-    target[Stone] = std::max(target[Stone], cost[2]);
+    int stone = t.plans.empty() ? cost[2] : t.plans.front().stone();
+    target[Stone] = std::max(target[Stone], stone);
   }
   target[Food] = std::max(target[Food], mouths * 3 + empty * 3);
   for (auto g : crops)
     target[g] = std::max(target[g], 4 + std::max(0, target[Food] - side.stock[0]) / 6);
-  target[Kit] =
-      std::max(target[Kit], std::min(24, alarm + t.bonus[int(Job::Watch)] + t.bonus[int(Job::Archer)]));
+  const auto duty = t.watchReport(w, player);
+  // A minimum complement requires one kit per vacant post. A kit already
+  // issued for training is not ordered a second time.
+  target[Kit] = std::max({target[Kit], duty.vacancies(),
+                          std::min(24, alarm + t.bonus[int(Job::Watch)] + t.bonus[int(Job::Archer)])});
+  target[Wood] = std::max(target[Wood], 6 * duty.archers.vacancies());
   int kits = std::max(0, target[Kit] - t.armour - arriving[Kit]);
   target[Ore] = std::max(target[Ore], kits * 4);
   target[Wood] += kits * 2;
@@ -121,7 +126,7 @@ void Community::marketDay(int player, TownView &t) {
   auto next = [&](int i) -> Resident & { return t.adults[(i + start) % n]; };
   auto available = [&](const Resident &r) {
     const auto &u = w.objects[r.id];
-    return u.kind == Kind::Worker && !u.enemy && !u.load && r.choice == Job::Auto &&
+    return u.kind == Kind::Worker && r.post.duty!=Duty::Shelter && !u.enemy && !u.load && r.choice == Job::Auto &&
            r.manualUntil <= w.tick && r.freeUntil <= w.tick && !r.fitting && !r.visit.active() &&
            !r.agreement.active();
   };
@@ -260,6 +265,7 @@ void Community::marketDay(int player, TownView &t) {
   if (!m.open)
     return;
   Inventory outstanding = m.wanted;
+  int staffing = t.watchReport(w, player).vacancies();
   for (int i = 0; i < n; ++i) {
     auto &r = next(i);
     if (!available(r) || runner[r.family] == -2)
@@ -268,7 +274,7 @@ void Community::marketDay(int player, TownView &t) {
     if (f.policy.trade == Shopping::Closed)
       continue;
     if (f.memory > 25 && !r.personalKit && !r.possessions[Kit] &&
-        t.armour > std::max(1, t.bonus[int(Job::Watch)] + t.bonus[int(Job::Archer)]) &&
+        t.armour > std::max({1, staffing, t.bonus[int(Job::Watch)] + t.bonus[int(Job::Archer)]}) &&
         f.coins - m.price[Kit] >= f.policy.savings) {
       auto *box = t.chest(f.house);
       if (!box || !box->stock[Kit]) {

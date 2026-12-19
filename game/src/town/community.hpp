@@ -40,6 +40,11 @@ private:
   void removeDead(int,TownView&);
 
   void schedule(int,TownView&);
+  void watch(int,TownView&);
+  void patrol(TownView&,Resident&,Object&);
+  void shelter(TownView&,Resident&,Object&,const Object*);
+  void payWatch(TownView&,Resident&,Object&);
+  std::string watchPlan(int,const Command&);
   void growFamilies(TownView&);
   void needs(int,TownView&);
   void housing(int,TownView&);
@@ -49,6 +54,8 @@ private:
   void finishVisit(Resident&,Object&,bool);
   bool suitable(int player,Kind,Point)const;
   int project(int player,Kind,Point);
+  int wallSection(int player,const Proposal& line,int i);
+  std::string fortify(int player,const Command&);
   Kind nextProject(int,const TownView&)const;
   int plannedSite(int,TownView&,Kind);
   bool outing(Resident&,Object&,bool roam);

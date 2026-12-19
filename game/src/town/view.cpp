@@ -5,7 +5,7 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=9;
+constexpr int ledgerVersion=10;
 int bounded(Reader &r, int maximum) {
   auto x = r.integer();
   if (x > uint32_t(maximum))
@@ -67,6 +67,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
       s.byte(o.lost);
       s.point(o.impact);
     }
+    s.integer(o.appearance);
     s.small(own ? o.inside : 0);
     s.byte(int(o.order.task));
     int target = o.order.target;
@@ -221,13 +222,14 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
         if (o.lost != 0 && o.lost != 4 && o.lost != 7 && o.lost != 10 && o.lost != 12)
           throw Error{};
       }
+      o.appearance=r.integer();
       o.inside = id(r);
       o.order.task = Task(r.byte());
       o.order.target = id(r);
       o.cargo = Resource(r.byte());
       o.load = r.small();
       for(auto& style:o.outfit.worn)style=readStyle(r);
-      if(o.kind!=Kind::Ram&&!o.outfit.fits(people::bodyFor(w.config.seed+key)))throw Error{};
+      if(o.kind!=Kind::Ram&&!o.outfit.fits(people::bodyFor(w.personSeed(key))))throw Error{};
       o.swing = bounded(r, tick + 1) - 1;
       o.strike = Strike(r.byte());
       o.checked = r.byte() != 0;
@@ -259,8 +261,8 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       throw Error{};
   }
   for(auto& person:t.adults){
-    auto fit=people::bodyFor(w.config.seed+person.id);
-    if(!jobAllowed(person.job,w.config.seed+person.id)||!jobAllowed(person.choice,w.config.seed+person.id)||
+    auto fit=people::bodyFor(w.personSeed(person.id));
+    if(!jobAllowed(person.job,w.personSeed(person.id))||!jobAllowed(person.choice,w.personSeed(person.id))||
        (!people::canWearArmour(fit)&&(person.personalKit||person.agreement.kit||military(w.objects[person.id].kind))))throw Error{};
     for(int i=0;i<people::garmentCount;i++){
       auto& piece=person.clothes[i];
@@ -275,7 +277,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     if(person.deliverySince>=0&&(!w.objects[person.id].inside||!person.agreement.active()||
        person.agreement.stage!=Delivery::Returning))throw Error{};
     auto& craft=person.agreement.craft;
-    if(craft.wearer&&(!t.find(craft.wearer)||!craft.item.style.fits(people::bodyFor(w.config.seed+craft.wearer))))throw Error{};
+    if(craft.wearer&&(!t.find(craft.wearer)||!craft.item.style.fits(people::bodyFor(w.personSeed(craft.wearer)))))throw Error{};
   }
   std::vector<Sheep> next;
   next.reserve(w.sheep.size());

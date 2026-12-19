@@ -1,4 +1,5 @@
 #pragma once
+#include "terrain.hpp"
 #include <iso/iso.h>
 #include <functional>
 #include <cmath>
@@ -7,10 +8,6 @@
 #include <vector>
 
 namespace battle {
-inline float heightAt(float x, float z) {
-  return .24f * std::sin(x * .124f + z * .055f) + .18f * std::cos(z * .203f - x * .041f) +
-         .045f * std::sin(x * .7f + z * .48f);
-}
 // TreeGen recipes are loaded once. A match can repopulate the terrain or
 // remove a single stand without growing the forest again.
 enum class FloraKind {

@@ -9,7 +9,7 @@ using people::Pattern;
 using people::Quality;
 using people::Style;
 
-Style taste(int seed,Wear slot){
+Style taste(uint32_t seed,Wear slot){
   bool woman=people::femaleBody(seed);
   auto rnd=hash(seed*3149u+int(slot)*97u);
   auto cut=uint8_t((rnd>>4)%people::cutCount);
@@ -58,7 +58,7 @@ int priceOf(const TownView& t,const Request& order){
   return total;
 }
 void Community::equip(TownView& t,Resident& r,Object& u){
-  int seed=u.id+w.config.seed;
+  uint32_t seed=w.personSeed(u.id);
   for(int i=0;i<people::garmentCount;++i){
     auto slot=Wear(i);
     auto& item=r.clothes[i];
@@ -97,7 +97,7 @@ void Community::clothingNeeds(int,TownView& t){
         wear=std::max(1,wear-int(item.style.tier));
         item.condition=std::max(0,item.condition-wear);
       }
-      auto target=taste(r.id+w.config.seed,slot);
+      auto target=taste(w.personSeed(r.id),slot);
       target.tier=budget>=36?Quality::Fine:budget>=15?Quality::Sturdy:Quality::Plain;
       bool need=item.condition<=32;
       bool better=target.tier>item.style.tier&&item.condition<76&&f.house&&!f.hunger;
@@ -158,7 +158,7 @@ bool Community::prepare(Resident&,Object& u,Job j,int site,Agreement& a){
     if(!m.open)return false;
     int score=-1;
     for(auto& buyer:t.adults){
-      if(!buyer.want.active()||buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.config.seed+buyer.id)))continue;
+      if(!buyer.want.active()||buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.personSeed(buyer.id))))continue;
       auto& f=t.families[buyer.family];
       int price=priceOf(t,buyer.want);
       if(f.coins<price||price>buyer.budget||f.hunger>1)continue;

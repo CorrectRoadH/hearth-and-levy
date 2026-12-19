@@ -47,7 +47,7 @@ void process(bool host, int port) {
         auto& customer=s.ledger()->adults.back();
         style={battle::people::Quality::Fine,battle::people::Pattern::Embroidery,
           host?battle::people::Dye::Madder:battle::people::Dye::Sage,2,
-          battle::people::bodyFor(s.world->config.seed+customer.id)};
+          battle::people::bodyFor(s.world->personSeed(customer.id))};
         s.command({Verb::Commission,int(battle::people::Slot::Shirt),0,{},{customer.id},false,0,style});
         s.command({Verb::Pledge, int(Job::Ore), host ? 2 : 4});
         s.command({Verb::Train, int(Kind::Worker), 0, {}, {s.world->sides[s.local].base}});

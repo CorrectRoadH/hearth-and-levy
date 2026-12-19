@@ -17,6 +17,39 @@ void Council::smoke(HWND window,int frame){
     SendMessageW(window,WM_RBUTTONUP,0,at);
   };
   auto require=[](bool ok,const char* error){if(!ok)throw std::runtime_error(error);};
+  if(playing()&&page==Page::Projects&&(frame==0||smokeBefore<0)){
+    auto event=[&](UINT type,Point p){
+      SendMessageW(window,type,type==WM_LBUTTONUP?0:MK_LBUTTON,MAKELPARAM(int(p.x*g.scale),int(p.z*g.scale)));
+    };
+    if(frame==0){smokeBefore=-1;click(331,190);return;}
+    if(frame==1){require(projectGroup==2,"Defence projects");click(94,350);return;}
+    if(frame==2){
+      require(plan==Kind::Wall,"Wall tool");
+      for(float z=255;z<g.height-185;z+=21)for(float x=481;x<g.width-371;x+=28){
+        Point a{x,z},b{x+g.height/screen.cam.view_height*3.68f,z};
+        auto line=town().wallLine(world(),session.local,ground(a),ground(b));
+        bool clear=line.sections==3;
+        for(int i=0;i<line.sections;++i)clear&=world().canPlace(session.local,Kind::Wall,line.at(i));
+        if(!clear)continue;
+        event(WM_LBUTTONDOWN,a);event(WM_MOUSEMOVE,b);return;
+      }
+      require(false,"No visible site for a short wall");
+    }
+    if(frame==3){require(drag,"Wall drag");event(WM_LBUTTONUP,mouse);return;}
+    require(!town().plans.empty()&&town().plans.front().kind==Kind::Wall&&town().plans.front().sections==3,"Wall line input");
+    smokeComplete=true;return;
+  }
+  if(playing()&&page==Page::Households&&(frame==0||smokeBefore<0)){
+    if(frame==0){smokeBefore=-1;if(!familyId)click(90,254);return;}
+    auto* family=town().household(familyId);
+    require(family&&family->house,"Family settings");
+    if(frame==1){click(374,496);return;}
+    if(frame==2){require(family->policy.meals==4,"Family food setting");click(377,539);return;}
+    if(frame==3){require(family->policy.fuel==2,"Family fuel setting");click(377,582);return;}
+    if(frame==4){require(family->policy.savings==5,"Family savings setting");click(210,657);return;}
+    require(family->policy.trade==Shopping::BuyOnly,"Family market setting");
+    smokeComplete=true;return;
+  }
   // A second path starts in a running town with housing, a market and stores.
   if(frame==0&&playing()&&world().tick>0){
     session.speed=4;
@@ -93,7 +126,14 @@ void Council::smoke(HWND window,int frame){
     case 27:click(91,193);break;
     case 28:context(172,402);break;
     case 29:require(bag.menu.good==Resource::Food,"Town stores");break;
-    case 30:smokeComplete=true;break;
+    case 30:key(VK_ESCAPE);key('G');break;
+    case 31:require(page==Page::Watch&&!roster,"Open town watch");click(376,339);break;
+    case 32:require(town().watch.guards==1,"Guard staffing");click(376,390);break;
+    case 33:require(town().watch.archers==1,"Archer staffing");click(308,258);break;
+    case 34:require(roster,"Check roster");key('U');break;
+    case 35:require(page==Page::Households&&!familyId,"Household directory");click(89,265);break;
+    case 36:require(familyId&&town().household(familyId),"Inspect a family");key('1');break;
+    case 37:smokeComplete=true;break;
   }
 }
 } // namespace battle::rts

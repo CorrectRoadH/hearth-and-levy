@@ -146,20 +146,25 @@ void World::kill(Object& v,int from,bool sever){
   v.pending.clear();v.route.clear();
   remains.push_back(v.id);
 }
-void World::hurt(){
-  for(auto& arrow:missiles)if(arrow.arrive==tick && valid(arrow.target)){
-    auto& victim=objects[arrow.target];
-    if(victim.active() && (victim.p-arrow.b).sq()<sq(victim.radius()+1.15f))
-      hits.push_back({arrow.from,arrow.target,arrow.damage,false});
+bool World::nearTown(int player,Point p)const{
+  if((p-sides[player].capital).sq()<sq(29.f))return true;
+  for(int id:structures){
+    const auto& b=objects[id];
+    if(b.owner==player&&b.alive()&&(p-b.p).sq()<sq(16.f+b.radius()))return true;
   }
-  std::erase_if(missiles,[&](auto& arrow){return arrow.arrive<=tick;});
+  return false;
+}
+void World::hurt(){
+  impacts();
   for(const auto& h:hits){
     auto& v=objects[h.to];
     if(!v.active())continue;
     auto& a=objects[h.from];
     v.hurt=tick;
     Realm& side=sides[v.owner];
-    if(side.warning+tickRate*11<tick || v.kind==Town){
+    // A soldier fighting on an expedition is not a raid on their own town.
+    if((side.warning<0||side.warning+tickRate*11<tick||v.kind==Town)&&
+       (!managed||!military(v.kind)||nearTown(v.owner,v.p))){
       if(side.warning+tickRate*7<tick)notify(v.owner,"Under attack",v.p);
       side.warning=tick;side.alarm=v.p;
     }
@@ -169,7 +174,7 @@ void World::hurt(){
       if(mobile(v.kind)&&v.kind!=Ram&&v.kind!=Trader){
         v.stagger=tick;
         effect(Effect::Wound,v,0,(v.p-a.p).unit());
-        if(v.kind==Worker && v.order.task!=Task::Attack && v.order.task!=Task::Move && side.base){
+        if(!managed && v.kind==Worker && v.order.task!=Task::Attack && v.order.task!=Task::Move && side.base){
           auto& hall=objects[side.base];
           if(int(hall.sheltered.size())<garrisonLimit(Town))issue(v,{Task::Garrison,side.base,hall.p});
           else issue(v,{Task::Move,0,nearby(hall.p,5,v.id)});

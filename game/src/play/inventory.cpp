@@ -70,7 +70,7 @@ void Council::inventory() {
         label(384, "Storage", format("{} goods", chestLimit(b.kind)));
       } else
         g.text(42, 274, "This home is no longer standing.", muted);
-      button({42, 422, 349, 37}, "View households", [this] { setPage(Page::Residents); });
+      button({42, 422, 349, 37}, "View households", [this] { openFamily(0); });
       return;
     }
     if (!r || t.families[r->family].house != bag.building) {
@@ -117,10 +117,8 @@ void Council::inventory() {
           }
         },
         false, "Centre on the family home");
-    g.text(42, 313,
-           format("{} meals    /    {} firewood    /    {} coins", family.pantry, family.firewood,
-                  family.coins),
-           cream);
+    g.text(42,313,format("{} meals    {} fuel    {} coins",family.pantry,family.firewood,family.coins),cream,Font::Tiny);
+    button({290,301,101,27},"Household",[this,id=family.id]{openFamily(id);},false,"Manage food, fuel and spending");
   } else {
     g.portrait(int(Resource::Gold), {59, 286}, 35);
     int money = own ? family.coins : side().stock[3];
@@ -282,7 +280,7 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
     auto slot = Garment(int(item) - int(Resource::Hat));
     auto style = garment->style;
     bool stored = bag.store == Store::Home;
-    bool fits = style.fits(people::bodyFor(w.config.seed + r.id));
+    bool fits = style.fits(people::bodyFor(w.personSeed(r.id)));
     g.portrait(portraits::garment(slot, style), {473, y + 51}, 72);
     g.text(520, y + 34, people::cutName(slot, style), cream, Font::Button);
     g.text(520, y + 59, format("{}  /  {}", people::name(style.fit), people::name(style.tier)), gold,

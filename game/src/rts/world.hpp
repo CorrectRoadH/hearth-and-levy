@@ -17,6 +17,7 @@ struct Command {
   int rate=0; // Optional per-unit price for a town's public offer.
   people::Style style{};
   int serial=0; // Stable garment or household ID shown to the client.
+  Point end{}; // WallLine only. The host derives all intermediate sections.
 };
 struct Issued {int slot; Command cmd;};
 struct Order {
@@ -60,6 +61,7 @@ struct Object {
   bool hasRally=false;
   std::vector<Product> queue;
   std::vector<int> sheltered;
+  uint32_t appearance=0; // Independent of the job, clothing and combat role.
   people::Outfit outfit; // Public appearance, without prices, wear or household information.
   Resource cargo=Resource::Food;
   int load=0;
@@ -75,6 +77,7 @@ struct Object {
   float progress()const{return complete()?1.f:float(built)/(spec(kind).seconds*tickRate*100.f);}
   float radius()const{return spec(kind).radius;}
   bool active() const{return alive()&&!inside;}
+  bool raisedWall()const{return kind==Kind::Wall&&progress()>.41f;}
   bool idleWorker() const{return active()&&kind==Kind::Worker&&order.task==Task::Idle&&!enemy;}
 };
 struct Sheep {
@@ -102,6 +105,9 @@ struct Realm {
   void refund(Stock amount,int percent=100){for(int i=0;i<4;i++)stock[i]+=amount[i]*percent/100;}
 };
 struct Missile {
+  // Both the renderer and the host use the same vertical drop coefficient.
+  static float arc(float length,float duration){return std::min(length*.12f,4.905f*duration*duration);}
+  static constexpr float towerHeight=4.87f;
   int owner,from,target,start,arrive,damage;
   Point a,b;
   bool tower;
@@ -139,6 +145,10 @@ class World {
   int nearest(int owner,Point p,Kind k,int skip=0)const;
   int nearestStore(int owner,Point p)const;
   bool visible(int player,const Object& o) const;
+  bool nearTown(int player,Point p)const;
+  uint32_t personSeed(int id) const{
+    return id>0&&id<int(objects.size())&&objects[id].id==id?objects[id].appearance:config.seed+uint32_t(id);
+  }
   bool allied(int a,int b)const{
     return a>=0 && b>=0 && config.slots[a].team==config.slots[b].team;
   }
@@ -170,7 +180,7 @@ class World {
  private:
   friend class Community;
   Neighbours space;
-  bool changed=true;
+  bool changed=true,hasWalls=false;
   struct Hit{int from,to,amount;bool sever;};
   std::vector<Hit> hits;
   void generate();
@@ -188,6 +198,8 @@ class World {
   void trade(Object& u);
   void construct(Object& u,int bonus=0);
   bool attack(Object& u);
+  int intercept(const Missile&,float begin,float end)const;
+  void impacts();
   void hurt();
   void advance(Community* host);
   void unit(Object& u,Community* host);

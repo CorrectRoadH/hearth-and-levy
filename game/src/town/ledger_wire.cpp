@@ -56,6 +56,9 @@ void writeLedger(Writer& s,const TownView& t){
   for(int n:{shop.nextItem,shop.made,shop.shorn,shop.births})s.integer(n);
   for(int n:{t.heldCoins,t.heldMeals,t.nextFamily,t.nextTicket})s.integer(n);
   s.byte(int(t.charter));
+  auto& watch=t.watch;
+  s.byte(watch.guards);s.byte(watch.archers);s.small(watch.focus);
+  s.integer(watch.contact+1);s.small(watch.hostiles);s.point(watch.lastSeen);
   for(int n:t.bonus)s.byte(n);
   const auto& m=t.market;
   for(auto* inventory:{&m.goal,&m.wanted,&m.offered,&m.price,&m.postBuy,&m.postSell,&m.household})bag(*inventory);
@@ -66,7 +69,10 @@ void writeLedger(Writer& s,const TownView& t){
     s.byte(int(lot.good));s.small(lot.serial);s.small(lot.market);s.byte(lot.quantity);s.byte(lot.price);
   }
   s.byte(int(t.plans.size()));
-  for(auto& plan:t.plans){s.byte(int(plan.kind));s.point(plan.site);}
+  for(auto& plan:t.plans){
+    s.byte(int(plan.kind));s.point(plan.site);
+    if(plan.kind==Kind::Wall){s.byte(plan.sections);s.point(plan.along);}
+  }
   s.small(int(t.homes.size()));
   for(auto& home:t.homes){s.small(home.house);s.integer(home.family);bag(home.stock);}
   s.small(int(t.families.size()));
@@ -86,6 +92,7 @@ void writeLedger(Writer& s,const TownView& t){
   s.small(int(t.adults.size()));
   for(auto& r:t.adults){
     s.small(r.id);s.small(r.family);
+    s.byte(int(r.post.duty));s.small(r.post.site);s.integer(r.post.until);s.integer(r.nextPay);s.integer(r.unpaidSince);
     s.byte(int(r.job));s.byte(int(r.choice));s.byte(int(r.preference));s.byte(r.personalKit);
     s.small(r.workplace);
     for(int n:{r.since,r.manualUntil,r.freeUntil,r.services,r.outings,r.lastOuting+1,r.earned,r.credit})s.integer(n);
@@ -164,6 +171,10 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   };
   t.heldCoins=count();t.heldMeals=count();t.nextFamily=count();t.nextTicket=count();
   t.charter=Charter(r.byte());
+  auto& watch=t.watch;
+  watch.guards=r.byte();watch.archers=r.byte();watch.focus=id(r);
+  watch.contact=bounded(r,tick+1)-1;watch.hostiles=r.small();watch.lastSeen=r.point();
+  if(watch.guards+watch.archers>limit||watch.hostiles>players*limit)throw Error{};
   if(!t.nextFamily||!t.nextTicket||t.charter>=Charter::Count)throw Error{};
   for(auto& n:t.bonus){n=r.byte();if(n>5)throw Error{};}
   auto& m=t.market;
@@ -184,9 +195,15 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   if(plans>t.planLimit)throw Error{};
   t.plans.resize(plans);
   for(auto& plan:t.plans){
-    plan.kind=Kind(r.byte());
+    plan={};plan.kind=Kind(r.byte());
     if(!building(plan.kind))throw Error{};
     plan.site=r.point();
+    if(plan.kind==Kind::Wall){
+      plan.sections=r.byte();plan.along=r.point();
+      if(plan.sections<1||plan.sections>Proposal::maximum||std::abs(plan.along.sq()-1.f)>.0001f)throw Error{};
+      auto end=plan.at(plan.sections-1);
+      if(std::abs(end.x)>edge||std::abs(end.z)>edge)throw Error{};
+    }
   }
   int homes=r.small();
   if(homes>=maxObjects)throw Error{};
@@ -234,6 +251,9 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   previous=0;
   for(auto& person:t.adults){
     person.id=id(r);person.family=r.small();
+    person.post.duty=Duty(r.byte());person.post.site=id(r);
+    person.post.until=bounded(r,tick+Community::day);person.nextPay=bounded(r,tick+Community::day);person.unpaidSince=bounded(r,tick);
+    if(person.post.duty>=Duty::Count)throw Error{};
     person.job=Job(r.byte());person.choice=Job(r.byte());person.preference=Job(r.byte());person.personalKit=flag();
     person.workplace=id(r);
     if(person.id<=previous||person.family>=families||person.job>=Job::Count||

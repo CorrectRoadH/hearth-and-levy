@@ -28,7 +28,7 @@ void Community::construct(Resident& r,Object& u){
   w.construct(u,r.skills.rate(r.job)-100);
   if(repair?hp<site.hp:before<site.built)a.progress+=repair?10:1;
   if(u.order.task!=Task::Build||a.progress>=a.quota){
-    if(a.progress>0)towns[u.owner].log(w.tick,r,repair?Entry::Repaired:Entry::Built,Resource::Wood,a.progress);
+    if(a.progress>0)towns[u.owner].log(w.tick,r,repair?Entry::Repaired:Entry::Built,a.good,a.progress);
     settle(r,u,a.progress>0);
   }
 }

@@ -124,6 +124,11 @@ Run one of these commands from the repository root. For a LAN game, run the firs
 | I or 7 | Inventory. Choose town stores, personal items or a family chest. Right-click a stack to set a quantity and destination. |
 | 8 | Clothing. Choose a garment, cut, pattern and dye for a resident. |
 | L | Life Skills, including inherited ranks and remaining capacity |
+| U or the population counter | Household supplies, shopping preferences and savings |
+| G or the armour counter | Watch orders, patrol priorities and the roster |
+| Ctrl + right click | Advance and engage, including from the minimap |
+| P then click, H, X | Patrol, hold, or end field orders and resume town duty |
+| R | Release from a role and return issued equipment |
 | Click a house or farm | The house chest or the farm's next planting |
 | 9 or Escape | Help or cancel the current action |
 
@@ -133,13 +138,26 @@ Houses have beds and limited storage. A delivery from town reserves goods until 
 
 Farms grow wheat, barley and peas. Cooks reserve seed for another crop. Sheep supply wool for cloth. Prices and demand reflect stock, production, household needs and orders. Each garment keeps its fit, condition, pattern and dye. The inventory uses portraits rendered from the clothing models. TreeGen grows the plants around homes and in fields.
 
+### Households and the town watch
+
+Open Households to see food and firewood already at home. Green additions are deliveries on the way. Choose a family to set its target meals per person, nights of fuel, savings and permission to trade. A family can use savings for an urgent meal. Family purses, town funds, public supplies, carried goods and private chests are accounted for separately.
+
+Open Town watch and set a minimum for guards or archers. Auto lets residents respond to danger and pay. A watch shift costs two coins plus the council bonus every 30 seconds. Shared duty can supply a meal when the treasury runs short. An unpaid volunteer can stand down after a day in safety. Trained residents still belong to a household. They eat and leave a civilian job vacant. A guard needs a barracks and a kit. An archer needs a range, a kit and six wood. Each town starts with four men and four women. Use Work & pay to adjust bonuses or Residents to assign a particular person.
+
+Patrols favour busy or exposed workplaces. Right-click a completed building in Watch orders to give it priority. Sentries respond to visible attackers and can check the last sighting. Civilians carrying goods seek shelter and retain their original delivery terms. In Roster, select the watch, guards or archers and choose Advance, Patrol or Hold.
+
+In Projects, choose Defence and Stone wall. Drag a line of up to 16 sections on clear visible land, starting on an existing section to extend it. Each section costs 12 stone. Fund now checks the entire cost first. Submit plan reserves the route as one project and lets builders work one section at a time. Leave an opening for your workers. Foundations are passable until masonry rises. Raised sections block paths and intercept low arrows. Towers can shoot over nearby walls.
+
 ### Native checks and art tools
 
-The two input checks use a hidden game window. The first exercises the lobby and town controls. The second orders two stone for a house and checks both visits and the final chest balance. The last command shows three house variants.
+The input checks use a hidden game window. They exercise lobby and council controls, a delivery to a family chest, household preferences and a wall drag. The raid test starts a host and guest over loopback, trains soldiers from residents and attacks the unaided host. For separate processes run `test_raid.exe host 0` and then `test_raid.exe guest PORT` using the port printed by the host.
 
 ```powershell
 .\build\bin\Release\battle.exe --screen lobby --smoke --spp 1 --size 1460 900
 .\build\bin\Release\battle.exe --screen town --time 145 --smoke --spp 2 --size 1460 900
+.\build\bin\Release\battle.exe --screen town --time 145 --panel family --smoke --size 1460 900
+.\build\bin\Release\battle.exe --screen town --panel projects --smoke --size 1460 900
+.\build\bin\Release\test_raid.exe
 .\build\bin\Release\battle.exe --screen architecture --model house --variants
 ```
 

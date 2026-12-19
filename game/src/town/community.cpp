@@ -20,7 +20,7 @@ Community::Community(World &world) : w(world) {
     for(auto& candidate:t.adults){
       if(candidate.family>=0)continue;
       if(!mate)mate=&candidate;
-      if(people::bodyFor(adult.id+w.config.seed)!=people::bodyFor(candidate.id+w.config.seed)){
+      if(people::bodyFor(w.personSeed(adult.id))!=people::bodyFor(w.personSeed(candidate.id))){
         mate=&candidate;break;
       }
     }
@@ -127,8 +127,8 @@ void Community::removeDead(int,TownView& t){
 }
 
 namespace {
-bool canStartFamily(const Resident& a,const Resident& b,uint32_t seed){
-  if(people::bodyFor(seed+a.id)==people::bodyFor(seed+b.id))return false;
+bool canStartFamily(const Resident& a,const Resident& b,const World& world){
+  if(people::bodyFor(world.personSeed(a.id))==people::bodyFor(world.personSeed(b.id)))return false;
   for(int parent:a.parents)if(parent&&(parent==b.id||parent==b.parents[0]||parent==b.parents[1]))return false;
   return a.id!=b.parents[0]&&a.id!=b.parents[1];
 }
@@ -147,7 +147,7 @@ void Community::growFamilies(TownView &t) {
       first = &a;
       continue;
     }
-    if (first->family == a.family||!canStartFamily(*first,a,w.config.seed))
+    if (first->family == a.family||!canStartFamily(*first,a,w))
       continue;
     Family next;
     next.id = t.nextFamily++;
@@ -212,7 +212,7 @@ void Community::needs(int player, TownView &t) {
       const Resident* parents[2]{};
       for(auto& adult:t.adults)if(adult.family==i){
         if(!parents[0])parents[0]=&adult;
-        else if(canStartFamily(*parents[0],adult,w.config.seed)){parents[1]=&adult;break;}
+        else if(canStartFamily(*parents[0],adult,w)){parents[1]=&adult;break;}
       }
       if(!parents[1])continue;
       Child child;
@@ -245,10 +245,11 @@ void Community::step() {
     for(auto& f:t.families)if(f.house&&!w.valid(f.house))salvage(t,f);
     std::erase_if(t.homes,[&](const HouseChest& home){return !w.valid(home.house);});
     if(w.sides[player].defeated>=0||w.finished())continue;
+    watch(player,t);
     for(auto& r:t.adults){
       auto& u=w.objects[r.id];
       if(u.inside&&!w.valid(u.inside))leave(u);
-      if(r.agreement.active()&&u.inside){
+      if(r.agreement.active()&&u.inside&&r.post.duty!=Duty::Shelter){
         if(r.deliverySince>=0)deliver(r,u);
         else if(u.inside==r.workplace)finishStation(r,u);
       }

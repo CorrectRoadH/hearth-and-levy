@@ -33,13 +33,14 @@ void Community::demobilise(Resident& r,Object& u){
     t.log(w.tick,r,Entry::Returned,Resource::Kit,1);
     r.personalKit=false;
   }
+  r.post={};r.nextPay=r.unpaidSince=0;
   role(u,Worker);
   u.home=0;
   r.job=Job::Auto;
   w.issue(u,{});
 }
 bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int customer){
-  if(r.visit.active()||!jobAllowed(job,u.id+w.config.seed)||!w.valid(u.id)||u.load||r.agreement.active()||u.kind!=Worker||u.inside)return false;
+  if(r.visit.active()||!jobAllowed(job,w.personSeed(u.id))||!w.valid(u.id)||u.load||r.agreement.active()||u.kind!=Worker||u.inside)return false;
   auto& t=towns[u.owner];
   auto& side=w.sides[u.owner];
   Agreement a;
@@ -65,7 +66,7 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
       if(personal||b.owner!=u.owner||!building(b.kind))return false;
       if(job==Job::Build){
         if(b.complete()&&b.hp>=b.maxHp)return false;
-        a.good=Resource::Wood;
+        a.good=b.kind==Wall?Resource::Stone:Resource::Wood;
         a.quota=5*tickRate;
       }else{
         Kind required=job==Job::Smith?Forge:job==Job::Watch?Barracks:job==Job::Archer?Range:
@@ -238,7 +239,13 @@ void Community::returnLoad(Resident& r,Object& u){
   if(a.personal())home=t.families[r.family].house;
   else if(a.client){
     if(auto* client=t.household(a.client))home=client->house;
-  }else if(r.job==Job::Trade)home=u.home;
+  }else if(r.job==Job::Trade){
+    home=u.home;
+    // A returning cart can unload at the hall if the market is under fire.
+    if(t.watch.alert(w.tick)&&w.valid(home)&&distance(w.objects[home].p,t.watch.lastSeen)<17.f&&
+       distance(w.sides[u.owner].capital,t.watch.lastSeen)>distance(w.objects[home].p,t.watch.lastSeen))
+      home=w.sides[u.owner].base;
+  }
   if(!w.valid(home))home=w.nearestStore(u.owner,u.p);
   if(!home)home=w.sides[u.owner].base;
   if(w.valid(home))w.issue(u,{Task::Deposit,home,w.objects[home].p});
@@ -304,8 +311,9 @@ void Community::finishStation(Resident& r,Object& u){
     complete=true;
   }
   bool bow=r.job==Job::Archer;
-  if((r.job==Job::Watch||bow)&&a.kit&&jobAllowed(r.job,r.id+w.config.seed)){
+  if((r.job==Job::Watch||bow)&&a.kit&&jobAllowed(r.job,w.personSeed(r.id))){
     r.personalKit=a.ownKit;
+    r.nextPay=w.tick+day/4;r.post={};
     role(u,bow?Bowman:Guard);
     t.log(w.tick,r,Entry::Equipped,Resource::Kit,1);
     complete=true;

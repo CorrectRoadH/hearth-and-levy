@@ -2,6 +2,7 @@
 
 namespace battle::rts {
 void Council::setPage(Page next){
+  manoeuvre=Verb::Go;
   if(next!=Page::Inventory){bag.menu={};bag.building=0;}
   if(next!=Page::Projects)plan=Kind::Count;
   page=next;
@@ -72,10 +73,19 @@ void Council::mapMove(Point p){
   centre({edge*(2*(p.x-map.x)/map.w-1),edge*(2*(p.z-map.y)/map.h-1)});
   follow=false;
 }
+void Council::direct(Point p){
+  if(!selected.empty())command({manoeuvre,0,0,clampToMap(p),selected});
+  manoeuvre=Verb::Go;
+}
 void Council::select(Point p,bool extend){
+  if(manoeuvre!=Verb::Go){direct(ground(p));return;}
   if(plan!=Kind::Count){
     auto where=ground(p);
-    command({queue?Verb::Plan:Verb::Project,int(plan),0,where});
+    if(plan==Kind::Wall){
+      Command order{Verb::WallLine,int(queue),0,planStart};
+      order.end=where;
+      command(order);
+    }else command({queue?Verb::Plan:Verb::Project,int(plan),0,where});
     if(!extend)plan=Kind::Count;
     return;
   }
@@ -118,18 +128,28 @@ void Council::rightClick(Point p){
     if(bag.menu.active()){bag.menu={};return;}
   }
   if(plan!=Kind::Count){plan=Kind::Count;return;}
+  if(page==Page::Watch&&!roster&&!covered(p)){
+    int id=under(p);
+    if(world().valid(id)&&world().objects[id].owner==session.local&&building(world().objects[id].kind)){
+      command({Verb::WatchPlan,int(WatchRule::Protect),id});
+      return;
+    }
+  }
   if(selected.empty())return;
   if(map.has(p)){
-    command({Verb::Go,0,0,clampToMap({edge*(2*(p.x-map.x)/map.w-1),edge*(2*(p.z-map.y)/map.h-1)}),selected});
+    if(keys[VK_CONTROL])manoeuvre=Verb::AttackMove;
+    direct({edge*(2*(p.x-map.x)/map.w-1),edge*(2*(p.z-map.y)/map.h-1)});
     return;
   }
   if(covered(p))return;
+  if(manoeuvre!=Verb::Go){direct(ground(p));return;}
   int id=under(p);
   command({id?Verb::Target:keys[VK_CONTROL]?Verb::AttackMove:Verb::Go,0,id,
       id?world().objects[id].p:clampToMap(ground(p)),selected});
 }
 void Council::key(int v){
   if(v==VK_ESCAPE){
+    if(manoeuvre!=Verb::Go){manoeuvre=Verb::Go;return;}
     if(bag.menu.active()){bag.menu={};return;}
     if(focus!=Field::None){focus=Field::None;return;}
     if(!playing()){
@@ -146,6 +166,9 @@ void Council::key(int v){
   if(v>='1'&&v<='9')setPage(Page(v-'0'));
   if(v=='I')setPage(page==Page::Inventory?Page::None:Page::Inventory);
   if(v=='L')setPage(Page::Skills);
+  if(v=='U')openFamily(0);
+  if(v=='G'){roster=false;setPage(Page::Watch);}
+  if(v=='P'&&!selected.empty()){setPage(Page::None);manoeuvre=Verb::Patrol;follow=false;}
   if(v==VK_HOME){follow=false;centre(side().capital);}
   if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
   if(v=='F'&&person()){setPage(Page::Residents);follow=!follow;}
@@ -205,12 +228,18 @@ void Council::input(const Input& e){
       return;
     }
     if(!playing())return;
-    if(map.has(mouse)){mapDrag=true;mapMove(mouse);return;}
-    if(!covered(mouse))drag=true;
+    if(map.has(mouse)){
+      if(manoeuvre!=Verb::Go)direct({edge*(2*(mouse.x-map.x)/map.w-1),edge*(2*(mouse.z-map.y)/map.h-1)});
+      else{mapDrag=true;mapMove(mouse);}
+      return;
+    }
+    if(!covered(mouse)){
+      planStart=ground(mouse);drag=true;
+    }
   }
   if(!playing())return;
   if(e.event==WM_LBUTTONUP){
-    if(drag)select(mouse,(e.key&MK_SHIFT)!=0);
+    if(drag&&(plan==Kind::Count||(!covered(mouse)&&!map.has(mouse))))select(mouse,(e.key&MK_SHIFT)!=0);
     mapDrag=drag=false;
   }
   if(e.event==WM_RBUTTONDOWN)rightClick(mouse);

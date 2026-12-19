@@ -40,13 +40,13 @@ std::string Community::request(int player, const Command &c) {
   auto& t=towns[player];
   auto& m=t.market;
   switch(c.verb){
+    case Verb::WallLine:return fortify(player,c);
     case Verb::Project:
     case Verb::Plan:{
       if(!c.ids.empty()||c.value>=kinds||!suitable(player,Kind(c.value),c.p))
         return "Choose visible, clear ground. A mine needs a nearby ore seam.";
       auto k=Kind(c.value);
-      for(auto& plan:t.plans)
-        if(distance(plan.site,c.p)<spec(k).radius+spec(plan.kind).radius+.59f)return "Site already reserved.";
+      if(t.reserved(k,c.p))return "Site already reserved.";
       if(c.verb==Verb::Project){
         if(!project(player,k,c.p))return "Insufficient public supplies. Submit a plan to gather them.";
       }else{
@@ -91,6 +91,7 @@ std::string Community::request(int player, const Command &c) {
       return error;
     }
     case Verb::Formation:return w.apply(player,c);
+    case Verb::WatchPlan:return watchPlan(player,c);
     case Verb::Household:return houseRule(player,c);
     case Verb::Allocate:case Verb::SwapGarment:return allocate(player,c);
     case Verb::CropPlan:{
@@ -109,7 +110,7 @@ std::string Community::request(int player, const Command &c) {
       if(it->fitting||it->visit.changing())return "The tailor is already making this garment.";
       if(c.verb==Verb::ClearCommission){it->want=it->preferenceOrder={};return {};}
       if(c.value>=people::garmentCount||!c.style.valid())return "Unknown garment or style.";
-      if(!c.style.fits(people::bodyFor(w.config.seed+it->id)))return "Choose a cut made for this resident.";
+      if(!c.style.fits(people::bodyFor(w.personSeed(it->id))))return "Choose a cut made for this resident.";
       it->preferenceOrder={people::Slot(c.value),c.style};it->want=it->preferenceOrder;
       return {};
     }
@@ -136,7 +137,7 @@ std::string Community::request(int player, const Command &c) {
     if(it==t.adults.end()||it->id!=id||!w.valid(id)||w.objects[id].owner!=player)
       return "Choose your own residents.";
     auto& u=w.objects[id];
-    if(c.verb==Verb::Assign&&!jobAllowed(Job(c.value),w.config.seed+id))
+    if(c.verb==Verb::Assign&&!jobAllowed(Job(c.value),w.personSeed(id)))
       return "Only men can serve on the armoured watch or train as archers.";
     if(it->visit.active()&&!assign&&c.verb!=Verb::Stop)return "Stop the current errand first.";
     if(u.load&&!assign&&c.verb!=Verb::Stop)return "Recall or finish the delivery first.";
@@ -176,6 +177,7 @@ std::string Community::request(int player, const Command &c) {
   for(auto* person:group){
     auto& r=*person;
     auto& u=w.objects[r.id];
+    if(!assign||military(u.kind))r.post={};
     if(c.verb==Verb::Stop){
       r.freeUntil=0;r.preference=Job::Auto;
       if(r.visit.active())finishVisit(r,u,false);
@@ -204,7 +206,10 @@ std::string Community::request(int player, const Command &c) {
     if(directed!=Job::Auto){
       r.manualUntil=0;
       if(!accept(r,u,directed,c.target))return "No funds for that contract.";
-    }else r.manualUntil=w.tick+day/4;
+    }else{
+      r.manualUntil=w.tick+day/4;
+      if(military(u.kind))r.post={Duty::Field};
+    }
   }
   if(assign||directed!=Job::Auto||c.verb==Verb::Stop)return {};
   return w.apply(player,c);

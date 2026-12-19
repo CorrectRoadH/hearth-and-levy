@@ -19,6 +19,8 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
   else if(start=="clothing")page=Page::Clothing;
   else if(start=="skills")page=Page::Skills;
   else if(start=="fields")page=Page::Fields;
+  else if(start=="watch"||start=="roster"){page=Page::Watch;roster=start=="roster";}
+  else if(start=="households"||start=="family"){page=Page::Households;familyId=start=="family"?-1:0;}
   else if(start=="help")page=Page::Help;
   else if(start=="none")page=Page::None;
 }
@@ -26,6 +28,9 @@ bool Council::playing()const{return session.world&&session.ledger()&&(session.au
 void Council::enter(bool match){
   selected.clear();inspected=site=index=ledgerPage=0;plan=Kind::Count;
   focus=Field::None;
+  manoeuvre=Verb::Go;
+  familyPage=rosterPage=0;
+  if(!match)familyId=0;
   hits.clear();surfaces.clear();map={};follow=drag=pan=mapDrag=false;
   keys.fill(false);
   bag.menu={};bag.building=bag.offset=plot=fittingResident=0;
@@ -42,7 +47,7 @@ std::string Council::residentName(int id)const{
     "Iris","Joan","Klara","Livia","Mira","Nora","Olive","Petra","Rosa","Sara","Tessa","Vera"};
   static constexpr const char* men[]={"Aldo","Bram","Cato","Dario","Edwin","Felix","Giles","Hugo",
     "Ivo","Jonas","Karl","Lucan","Marcus","Nico","Odo","Peter","Rufus","Simon","Tomas","Victor"};
-  unsigned seed=world().config.seed+id;
+  unsigned seed=world().personSeed(id);
   bool female=people::Person::generate(seed).body==people::Body::Female;
   return (female?women:men)[hash(seed+3)%std::size(men)];
 }
@@ -61,6 +66,7 @@ void Council::hit(Box b,Action cb,std::string_view hint,Action context){
   hits.push_back({b,std::move(cb),std::string(hint),std::move(context)});
 }
 void Council::button(Box b,std::string_view txt,Action cb,bool active,std::string_view hint,bool enabled){
+  active=active&&enabled;
   bool over=b.has(mouse)&&enabled;
   g.rect(b,active?gold:over?0x405a60:0x1c2b30,.99f);
   g.fade(b,active?0xbf823f:0x445955,enabled?.29f:.1f,true);
@@ -112,9 +118,10 @@ void Council::top(){
            !pop&&t.market.wanted[item]?gold:cream,Font::Button);
     if(!pop&&t.market.wanted[item])g.text(x+stride-14,57,format("-{}",t.market.wanted[item]),red,Font::Tiny,Aln::Right);
     hit({x,21,stride,54},[this,pop,item]{
-      if(pop)setPage(Page::Residents);
+      if(pop)openFamily(0);
+      else if(item==Resource::Kit)setPage(Page::Watch);
       else{good=item==Resource::Gold?Resource::Wood:item;setPage(item==Resource::Gold?Page::Accounts:Page::Market);}
-    },pop?"Adults and children   View households":item==Resource::Gold?"Spendable treasury after wages and trade   View accounts":
+    },pop?"Adults and children   View households":item==Resource::Kit?"Watch strength, patrols and armour   G":item==Resource::Gold?"Spendable treasury after wages and trade   View accounts":
         "Public stock and outstanding demand   View market");
   }
   int minutes=(360+(w.tick%Community::day)*1440/Community::day)%1440;
@@ -159,10 +166,12 @@ void Council::status(){
   if(session.notice>0)text=session.status;
   if(playing()&&text.empty()){
     if(world().finished())text=world().winner==world().config.slots[session.local].team?"Victory":"Defeat";
+    else if(manoeuvre!=Verb::Go)text=manoeuvre==Verb::Patrol?"Choose a patrol point     /     Esc to cancel":"Choose where to advance     /     Esc to cancel";
+    else if(plan==Kind::Wall)text="Drag a wall   /   Shift to continue   /   Right click to cancel";
     else if(plan!=Kind::Count)text=format("{}   /   Left click to place   /   Right click to cancel",objectName(plan));
     else if(side().defeated>=0)text="Your town has fallen";
     else if(session.paused)text="Paused by host";
-    else if(town().raidTick>=0&&world().tick-town().raidTick<12*tickRate)text="Under attack   /   Families are seeking protection";
+    else if(town().watch.alert(world().tick))text=town().watch.hostiles?"Enemies sighted   /   G to inspect the watch":"Watch on alert   /   G to inspect";
   }
   if(text.empty())return;
   float mid=g.width*.5f,width=g.length(text,Font::Bold)+46;
@@ -188,6 +197,8 @@ iso_overlay Council::draw(){
         case Page::Clothing:clothing();break;
         case Page::Skills:skills();break;
         case Page::Fields:fields();break;
+        case Page::Households:households();break;
+        case Page::Watch:watch();break;
         case Page::Help:help();break;
         case Page::Menu:menu();break;
         default:break;

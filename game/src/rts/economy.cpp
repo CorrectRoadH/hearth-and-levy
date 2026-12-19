@@ -83,14 +83,17 @@ void World::construct(Object& u,int bonus){
   if(!b.complete()){
     float before=b.progress();
     b.built+=(config.slots[u.owner].faction==Faction::Rome?120:100)+bonus;
+    if(managed&&before<=.41f&&b.raisedWall())changed=true;
     int total=spec(b.kind).hp-spec(b.kind).hp/9;
     b.hp=std::min(b.maxHp,b.hp+int(total*b.progress())-int(total*before));
     if(b.complete())complete(b);
   }else if(b.hp<b.maxHp){
     if(!(++u.work%10)){
-      if(!side.stock[1]){next(u);return;}
-      side.stock[1]--;
-      b.hp=std::min(b.maxHp,b.hp+13);
+      bool masonry=managed&&b.kind==Wall;
+      int& material=side.stock[masonry?2:1];
+      if(!material){next(u);return;}
+      --material;
+      b.hp=std::min(b.maxHp,b.hp+(masonry?39:13));
     }
   }
   if(b.complete()&&b.hp==b.maxHp){

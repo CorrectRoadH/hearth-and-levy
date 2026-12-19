@@ -23,6 +23,7 @@ void Writer::command(const Command& c){
   byte(int(c.verb));small(c.value);small(c.target);point(c.p);byte(c.append);
   byte(int(c.ids.size()));
   for(int id:c.ids)small(id);
+  if(c.verb==Verb::WallLine)point(c.end);
   if(c.verb==Verb::Offer||c.verb==Verb::Allocate)small(c.rate);
   if(c.verb==Verb::SwapGarment||c.verb==Verb::Household)integer(c.serial);
   if(c.verb==Verb::Commission){
@@ -68,8 +69,9 @@ Command Reader::command(){
   Command c;
   c.verb=Verb(byte());c.value=small();c.target=small();c.p=point();c.append=byte()!=0;
   auto n=byte();
-  if(n>maxSelection||c.verb>Verb::Household)throw Error{};
+  if(n>maxSelection||c.verb>Verb::WallLine)throw Error{};
   c.ids.reserve(n);for(int i=0;i<n;i++)c.ids.push_back(small());
+  if(c.verb==Verb::WallLine)c.end=point();
   if(c.verb==Verb::Offer||c.verb==Verb::Allocate)c.rate=small();
   if(c.verb==Verb::SwapGarment||c.verb==Verb::Household){auto serial=integer();if(serial>1000000000)throw Error{};c.serial=int(serial);}
   if(c.verb==Verb::Commission){

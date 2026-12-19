@@ -27,7 +27,7 @@ void Actors::add(uint32_t part,Basis b,V colour){
 void Actors::human(const World& w,const Object& o,float a,float time,Basis root){
   auto& saved=rigs[o.id];
   auto& u=saved.u;
-  if(saved.tick<0)saved.person=people::Person::generate(o.id+w.config.seed);
+  if(saved.tick<0)saved.person=people::Person::generate(w.personSeed(o.id));
   saved.person.fit(u);
   if(o.kind==Trader && saved.tick!=w.tick)
     u.gait=std::fmod(u.gait+std::sqrt((o.p-o.prev).sq())/(.36f*u.scale()),2*pi);
@@ -124,7 +124,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root)
 }
 
 void Actors::flight(Basis launch,V end,float duration,float progress,float stature,bool tower){
-  V start=launch.at({0,4.87f,0});
+  V start=launch.at({0,Missile::towerHeight,0});
   if(!tower){
     // Arrow meshes pivot at the point. Start at the tip of the nocked
     // shaft and align the head with the tangent of the ballistic arc.
@@ -133,7 +133,7 @@ void Actors::flight(Basis launch,V end,float duration,float progress,float statu
     start=launch.at(tip);
   }
   V offset=end-start;
-  float arc=std::min(std::sqrt(offset.dot(offset))*.12f,4.905f*duration*duration);
+  float arc=Missile::arc(std::sqrt(offset.dot(offset)),duration);
   V position=start+offset*progress;
   position.y+=arc*progress*(1-progress);
   V tangent=offset+V{0,arc*(1-2*progress),0};
@@ -152,7 +152,7 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
     Basis launch=ground(shot.a,std::atan2(delta.x,delta.z));
     V end={shot.b.x,heightAt(shot.b.x,shot.b.z)+1.f,shot.b.z};
     Motion m;
-    people::Person::generate(shot.from+w.config.seed).fit(m);
+    people::Person::generate(w.personSeed(shot.from)).fit(m);
     flight(launch,end,(shot.arrive-shot.start)*tickSeconds,t,m.scale(),shot.tower);
   }
   for(auto& fx:w.effects){

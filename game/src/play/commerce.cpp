@@ -22,7 +22,7 @@ constexpr Project militaryPlans[]{
   {Kind::Barracks,"Prepare a resident with armour for the town watch."},
   {Kind::Range,"Train a resident as an archer with a kit and six wood."},
   {Kind::Tower,"Guard nearby streets and increase sight."},
-  {Kind::Wall,"Close a gap in the town's defences."}};
+  {Kind::Wall,"Drag up to 16 sections. Start on a wall to extend it."}};
 }
 void Council::market(){
   auto& t=town();auto& m=t.market;
@@ -124,6 +124,10 @@ void Council::projects(){
     }
   };
   if(!projectGroup)show(townPlans);else if(projectGroup==1)show(crafts);else show(militaryPlans);
+  if(projectGroup==2){
+    g.text(42,400,"Drag a line on clear ground. Leave a gap",muted,Font::Tiny);
+    g.text(42,421,"for workers and trade carts to pass.",muted,Font::Tiny);
+  }
   divider(458);
   if(!projectGroup){
     button({42,479,169,41},"Family chest",[this]{stores(Store::Home);});
@@ -133,7 +137,7 @@ void Council::projects(){
     button({222,479,169,41},"Materials",[this]{good=Resource::Cloth;setPage(Page::Market);});
   }else{
     button({42,479,169,41},"Reserves",[this]{good=Resource::Kit;setPage(Page::Market);});
-    button({222,479,169,41},"Watch pay",[this]{workGroup=0;setPage(Page::Contracts);});
+    button({222,479,169,41},"Town watch",[this]{roster=false;setPage(Page::Watch);},true,"Manage guards, archers and patrols   G");
   }
   divider(542);
   button({42,560,170,37},"Submit plan",[this]{queue=true;},queue,"Collect missing materials before breaking ground");
@@ -148,7 +152,9 @@ void Council::projects(){
     for(int i=0;i<int(plans.size());i++){
       int col=i/3;float x=42+col*177.f,y=644+38.f*(i%3);
       auto pending=plans[i];
-      button({x,y,133,32},objectName(pending.kind),[this,pending]{centre(pending.site);},false,"Show planned site");
+      auto title=pending.kind==Kind::Wall?format("Wall   x{}",pending.sections):objectName(pending.kind);
+      button({x,y,133,32},title,[this,pending]{centre(pending.site);},false,
+             pending.kind==Kind::Wall?format("{} stone still required",pending.stone()):"Show planned site");
       button({x+136,y,33,32},"x",[this,i]{command({Verb::CancelPlan,i});},false,"Remove this plan");
     }
   }
@@ -157,9 +163,12 @@ void Council::accounts(){
   auto& t=town();
   heading("Accounts",Mark::Laurel,692);
   label(192,"Available treasury",format("{} coins",side().stock[3]),gold);
-  label(222,"Promised payments",format("{} coins   /   {} meals",t.heldCoins,t.heldMeals));
+  int townHeld=t.heldCoins;
+  for(auto& r:t.adults)if(r.visit.action==Allocation::Sell)townHeld+=r.visit.payment;
+  label(222,"Promised payments",format("{} coins   /   {} meals",townHeld,t.heldMeals));
   int purses=0,held=0;
-  for(auto& f:t.families){purses+=f.coins;held+=f.held;}
+  for(auto& f:t.families)purses+=f.coins;
+  for(auto& supply:t.provisions(world()))held+=supply.held;
   label(252,"Private purses",format("{} coins   /   {} held",purses,held),green);
   label(282,"Trade receipts",format("{} coins   /   {} trips",side().earned,side().trips));
   divider(308);

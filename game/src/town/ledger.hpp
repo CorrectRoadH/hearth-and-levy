@@ -163,6 +163,33 @@ struct Agreement {
   bool publicWork()const{return pact==Pact::Wage||pact==Pact::Service;}
   bool operator==(const Agreement&)const=default;
 };
+enum class Duty : uint8_t { None, Patrol, Respond, Shelter, Field, Count };
+enum class WatchRule : uint8_t { Guards, Archers, Protect, Count };
+struct WatchOrders {
+  int guards=0,archers=0,focus=0;
+  int contact=-1,hostiles=0;
+  Point lastSeen{};
+  bool alert(int tick) const {return contact>=0&&tick-contact<tickRate*12;}
+  bool operator==(const WatchOrders&)const=default;
+};
+struct WatchStrength {
+  int serving=0,training=0,target=0;
+  int vacancies()const{return std::max(0,target-serving-training);}
+};
+struct WatchReport {
+  WatchStrength guards,archers;
+  int eligible=0,patrols=0,responders=0,field=0,sheltered=0;
+  int payroll=0,overdue=0;
+  int soldiers()const{return guards.serving+archers.serving;}
+  int vacancies()const{return guards.vacancies()+archers.vacancies();}
+};
+bool sentrySite(Kind);
+std::string_view name(Duty);
+struct Posting {
+  Duty duty=Duty::None;
+  int site=0,until=0;
+  bool operator==(const Posting&)const=default;
+};
 struct Resident {
   int id=0,family=0;
   Job job=Job::Auto,choice=Job::Auto;
@@ -176,6 +203,8 @@ struct Resident {
   int deliverySince=-1, tradeAfter=0; // Time to use a grant or inheritance before offering surplus.
   int freeUntil=0,services=0, outings=0, lastOuting=-1;
   Job preference=Job::Auto;
+  Posting post;
+  int nextPay=0,unpaidSince=0;
   bool personalKit=false;
   std::array<Item,people::garmentCount> clothes{};
   Request preferenceOrder,want;
@@ -221,10 +250,21 @@ struct Exchange {
 struct Proposal {
   Kind kind=Kind::Count;
   Point site{};
+  // The stone course in the mesh is 1.846 units wide. A slight overlap
+  // closes joints at oblique angles and on sloping terrain.
+  static constexpr float spacing=1.84f;
+  static constexpr int maximum=16;
+  Point along{1,0};
+  int sections=1;
+  Point at(int i) const {return site+along*(spacing*i);}
+  int stone()const{return spec(kind).cost[2]*sections;}
+  bool operator==(const Proposal&)const=default;
 };
 struct TownView {
   std::vector<Proposal> plans;
   static constexpr int planLimit=6;
+  bool reserved(Kind k,Point p) const;
+  Proposal wallLine(const World&,int player,Point start,Point finish)const;
   std::vector<HouseChest> homes;
   int reservedSpace(int house)const;
   std::vector<HouseholdStock> provisions(const World&)const;
@@ -237,6 +277,8 @@ struct TownView {
   int heldCoins=0,heldMeals=0;
   int nextFamily=1,nextTicket=1;
   Charter charter=Charter::Reciprocal;
+  WatchOrders watch;
+  WatchReport watchReport(const World&,int player)const;
   MarketBook market;
   Tailoring textiles;
   Inventory granary;

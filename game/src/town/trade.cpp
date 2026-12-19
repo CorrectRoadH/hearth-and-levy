@@ -24,6 +24,17 @@ TradeRequest Community::shipment(int player,const TownView& t)const{
   // town's own reserve and the post's real inventory. Do not buy and
   // resell the same shipment or send two carts for one shortfall.
   int purse=std::max(0,side.stock[3]-m.goal[Gold]-18);
+  // A trader can bring emergency equipment before the ore chain is
+  // operational. The same post stock, cart journey and treasury apply.
+  if(t.raidTick>=0&&w.tick-t.raidTick<2*day&&m.wanted[Kit]){
+    int ready=t.armour+w.count(player,Kind::Guard)+w.count(player,Kind::Bowman);
+    for(auto& r:t.adults){
+      if(r.agreement.kit)++ready;
+      if(r.job==Job::Trade&&r.agreement.good==Kit)ready+=r.agreement.quota;
+    }
+    int amount=std::min({3-ready,post.stock[Kit],purse/post.quote(Kit,true)});
+    if(amount>0)return {Kit,amount,true};
+  }
   for(auto g:{Food,Wood,Stone}){
     int stock=t.balance(side,g);
     int need=m.wanted[g];
@@ -35,6 +46,13 @@ TradeRequest Community::shipment(int player,const TownView& t)const{
     }))continue;
     int load=std::min({need,18,post.stock[g],purse/post.quote(g,true)});
     if(load>=8)return {g,load,true};
+  }
+  // Stock the council's requested reserve before a road is cut. Buy only
+  // surplus-funded kits when there is no smithy, with meals and timber covered.
+  if(m.wanted[Kit]&&m.goal[Kit]>t.armour&&!w.count(player,Kind::Forge,false)&&
+      side.stock[0]>=2*int(t.adults.size())&&side.stock[1]>=m.goal[Wood]){
+    int amount=std::min({m.wanted[Kit],m.goal[Kit]-t.armour,3,post.stock[Kit],purse/post.quote(Kit,true)});
+    if(amount>0)return {Kit,amount,true};
   }
   TradeRequest best;
   int score=0;

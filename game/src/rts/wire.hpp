@@ -3,7 +3,7 @@
 
 namespace battle::rts::wire {
 using Bytes=std::vector<uint8_t>;
-constexpr uint32_t protocol=0x4254540c;
+constexpr uint32_t protocol=0x4254540d;
 constexpr uint32_t frameLimit=64000;
 enum class Message : uint8_t { Hello, Lobby, Profile, Chat, Begin, Order, Turn, Pause, Reject, ChatLine, Return, Save, Found, View, Fragment, Notice };
 struct Error {};

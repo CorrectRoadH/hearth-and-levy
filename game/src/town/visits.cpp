@@ -28,7 +28,7 @@ void Community::visit(Resident &r, Object &u) {
     finishVisit(r, u, false);
     return;
   }
-  if (r.agreement.active() || u.enemy)
+  if (r.agreement.active() || u.enemy || r.post.duty==Duty::Shelter)
     return;
   // The physical load projects the reservation. Never credit it a second
   // time through the harvest/deposit path.
@@ -79,7 +79,7 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
   if (v.reservesRoom() && !h)
     success = false;
   if (v.changing()) {
-    if (success && v.garment.style.fits(people::bodyFor(w.config.seed + r.id))) {
+    if (success && v.garment.style.fits(people::bodyFor(w.personSeed(r.id)))) {
       auto &worn = r.clothes[int(v.slot)];
       f.store(v.slot, worn);
       worn = v.garment;

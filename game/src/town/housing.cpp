@@ -87,7 +87,7 @@ std::string Community::allocate(int player,const Command& c){
     if(!box||c.target||c.value>=people::garmentCount||!c.serial||r.fitting)
       return "Choose a garment in your home after the fitting.";
     auto slot=people::Slot(c.value);
-    auto body=people::bodyFor(w.config.seed+r.id);
+    auto body=people::bodyFor(w.personSeed(r.id));
     auto& item=f.spare(slot,body);
     if(item.serial!=c.serial||!item.style.fits(body)||item.condition<1)
       return "Choose an available garment of the right cut.";

@@ -120,14 +120,15 @@ void Council::help(){
   struct Help {const char* key;const char* action;};
   int n=0;
   for(auto item:std::initializer_list<Help>{{"Click or drag","Select residents"},{"Shift + click","Change selection"},
-          {"Right click land","Move for 30 seconds"},{"Right click resource","Public contract"},
+          {"Right click land","Move selection"},{"Right click resource","Public contract"},
           {"Right click building","Build, repair or shelter"},{"Right click enemy","Attack"},
           {"Ctrl + right click","Advance and engage"},{"X   /   R","Recall   /   Release"},
           {"H   /   F","Hold   /   Follow"},{"Mouse wheel","Zoom"},{"WASD or middle drag","Pan"},
           {"Q   /   E","Turn camera"},{"Home","Town centre"},{"Space","Pause as host"},
           {"1 through 9","Open council panels"},{"I   /   L","Inventory   /   Life Skills"},
+          {"G   /   U","Watch   /   Households"},{"P   /   drag wall","Patrol   /   Fortify"},
           {"Right click item","Allocate or trade"},{"Click home or field","Chest or planting"},{"Tab","Hide interface"},{"Escape","Close panel or menu"}}){
-    label(193+30.f*n++,item.key,item.action);
+    label(191+27.f*n++,item.key,item.action);
   }
 }
 void Council::menu(){

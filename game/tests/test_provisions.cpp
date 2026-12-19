@@ -134,6 +134,11 @@ void census(uint32_t seed, int days, bool verbose) {
       hungry += f.hunger > 0;
       stock += f.pantry;
     }
+    if(verbose){
+      std::printf("Harvest d%d fields %d planted %d reaped %d wheat %d barley %d peas %d timber %d\n",
+        w.tick/Community::day,w.count(0,Farm),t.sowings,t.harvests,t.granary[Resource::Wheat],
+        t.granary[Resource::Barley],t.granary[Resource::Peas],side.stock[1]);
+    }
     if (verbose || n + 1 == days * Community::day)
       std::printf("seed=%u d%2d people=%zu+%d homes=%zu/%zu fields=%d cooked=%d stock=%d pantry=%d "
                   "money=%d hungry=%d poor=%d clothing=%d well=%d%% rest=%d%%\n",
@@ -152,5 +157,5 @@ void census(uint32_t seed, int days, bool verbose) {
 int main(int argc, char **argv) {
   plans();
   groceries();
-  census(913, argc > 1 ? std::clamp(std::atoi(argv[1]), 1, 80) : 24, argc > 1);
+  census(argc > 2 ? uint32_t(std::atoi(argv[2])) : 913, argc > 1 ? std::clamp(std::atoi(argv[1]), 1, 80) : 24, argc > 1);
 }

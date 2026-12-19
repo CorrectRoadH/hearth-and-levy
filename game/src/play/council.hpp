@@ -6,7 +6,7 @@
 #include <format>
 
 namespace battle::rts {
-enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields };
+enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households };
 
 class Council {
  public:
@@ -39,6 +39,10 @@ class Council {
   } bag;
   int projectGroup=0,workGroup=0,plot=0;
   int fittingResident=0;
+  bool roster=false;
+  int rosterPage=0,familyPage=0,familyId=0;
+  Verb manoeuvre=Verb::Go;
+  Point planStart{};
   Request draft;
   enum class Field { None, Address, Name };
   Session& session;
@@ -69,6 +73,7 @@ class Council {
   const Realm& side()const{return world().sides[session.local];}
   const Resident* person()const;
   std::string residentName(int id)const;
+  std::string goodsOwner(const Resident&)const;
   std::string objectName(Kind k)const;
   void command(Command c){session.command(std::move(c));}
   void setPage(Page);
@@ -95,6 +100,12 @@ class Council {
   void mapView();
   void markers();
   void overview();
+  void watch();
+  void households();
+  void familyDetail(const Family&,const HouseholdStock&);
+  void direct(Point);
+  void openFamily(int id);
+  void muster(Job filter);
   void residents();
   void work();
   void changePerson(int delta);

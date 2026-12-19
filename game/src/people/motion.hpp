@@ -10,6 +10,7 @@ namespace battle {
 constexpr float pi = 3.14159265f, step = 1.f / 60, contact = .58f;
 struct Point {
   float x = 0, z = 0;
+  bool operator==(const Point &) const = default;
   Point operator+(Point b) const { return {x + b.x, z + b.z}; }
   Point operator-(Point b) const { return {x - b.x, z - b.z}; }
   Point operator*(float f) const { return {x * f, z * f}; }
