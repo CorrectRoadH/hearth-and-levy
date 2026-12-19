@@ -3,7 +3,6 @@
 #include <memory>
 namespace battle::rts {
 constexpr int gamePort=27770;
-std::vector<std::string> localAddresses();
 class Transport {
  public:
   Transport();
@@ -12,6 +11,7 @@ class Transport {
   Transport& operator=(const Transport&)=delete;
   bool listen(int port,bool loopback=false);
   int port()const;
+  std::vector<std::string> joinAddresses()const;
   bool dial(const std::string& address);
   void close();
   void drop(int peer);

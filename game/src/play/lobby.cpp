@@ -181,7 +181,7 @@ void Council::lobby(){
           guest.ready=false;
         }
         if(session.host()){
-          addresses=localAddresses();session.changed();
+          addresses=session.joinAddresses();session.changed();
         }else session.settings=std::move(previous);
       },true);
       g.rect({117,y+481,465,1},line,.65f);
@@ -230,7 +230,8 @@ void Council::lobby(){
     return;
   }
   bool host=session.authority();
-  g.label(117,y+170,host?"SHARE AN ADDRESS":"CONNECTED TO HOST");
+  const bool localOnly=addresses.size()==1&&addresses.front()=="127.0.0.1";
+  g.label(117,y+170,!host?"CONNECTED TO HOST":localOnly?"THIS COMPUTER ONLY":"SHARE AN ADDRESS");
   if(host){
     if(addresses.empty())g.text(117,y+205,format("Local port {}",session.port()),cream,Font::Button);
     for(int n=0;n<std::min(2,int(addresses.size()));n++)

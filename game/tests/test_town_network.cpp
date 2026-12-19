@@ -125,7 +125,9 @@ int main(int argc, char **argv) {
     return 0;
   }
   Session host, guest;
+  check(host.joinAddresses().empty(), "advertised addresses without a listener");
   check(host.host(0, true), "listen");
+  check(host.joinAddresses()==std::vector<std::string>{"127.0.0.1"}, "loopback advertised LAN addresses");
   host.settings.slots[1].seat = Seat::Open;
   check(guest.join("127.0.0.1:" + std::to_string(host.port()), "Guest", Faction::Greek), "guest");
   auto pump = [&](int n) {

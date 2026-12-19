@@ -53,7 +53,7 @@ void Council::enter(bool match){
   keys.fill(false);
   bag.menu={};bag.building=bag.offset=plot=fittingResident=0;
   if(match&&page==Page::Residents&&!town().adults.empty())pick(town().adults[0].id);
-  if(!match&&session.mode==Mode::Host)addresses=localAddresses();
+  if(!match&&session.mode==Mode::Host)addresses=session.joinAddresses();
 }
 const Resident* Council::person()const{
   auto& t=town();

@@ -96,7 +96,13 @@ struct Transport::State {
   Socket listener;
   std::array<Peer,maxPeers> peers;
 };
-std::vector<std::string> localAddresses(){
+std::vector<std::string> Transport::joinAddresses()const{
+  // Advertise only addresses accepted by this listener. In particular a
+  // local test must not list LAN adapters when it binds only to loopback.
+  sockaddr_in bound{};
+  int bytes=sizeof(bound);
+  if(!state->listener||getsockname(state->listener.fd,reinterpret_cast<sockaddr*>(&bound),&bytes)!=0)return {};
+  if(bound.sin_addr.s_addr==htonl(INADDR_LOOPBACK))return {"127.0.0.1"};
   std::vector<std::string> result;
   ULONG size=16384;
   std::vector<uint8_t> buf(size);

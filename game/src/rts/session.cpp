@@ -12,7 +12,7 @@ bool Session::host(int requested,bool loopback){
     message("Could not host on this port. It may be in use.");return false;
   }
   mode=Mode::Host;
-  message("Hosting. Share your address with the other players.");
+  message(loopback?"Hosting on this computer only.":"Hosting. Share your address with the other players.");
   return true;
 }
 bool Session::join(std::string addr,std::string player,Faction faction){

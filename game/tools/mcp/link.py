@@ -11,6 +11,7 @@ import zlib
 
 import pywintypes
 import win32file
+import winerror
 import win32pipe
 
 
@@ -85,7 +86,13 @@ class Game:
                     raise EOFError("Incomplete game response")
                 parts.append(data)
                 length -= len(data)
-            win32file.WriteFile(handle, b'.')
+            # Quit can close the native endpoint after the full reply is in
+            # our hands. Only the final acknowledgement is then redundant.
+            try:
+                win32file.WriteFile(handle, b'.')
+            except pywintypes.error as exc:
+                if exc.winerror not in (winerror.ERROR_BROKEN_PIPE, winerror.ERROR_NO_DATA):
+                    raise
             return b''.join(parts)
         finally:
             handle.Close()

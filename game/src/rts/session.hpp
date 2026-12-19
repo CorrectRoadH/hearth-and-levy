@@ -41,6 +41,7 @@ class Session {
   bool authority() const{return mode==Mode::Local||mode==Mode::Host;}
   bool online() const{return mode!=Mode::Local;}
   int port() const{return io.port();}
+  std::vector<std::string> joinAddresses() const{return io.joinAddresses();}
   void message(std::string text);
   std::string status;
   float notice=0;
