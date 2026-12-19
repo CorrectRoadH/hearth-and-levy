@@ -227,12 +227,32 @@ void Canvas::text(float x,float y,std::string_view str,Colour c,Font f,Aln a,flo
 void Canvas::label(float x,float y,std::string_view str,Colour c,Aln a){text(x,y,str,c,Font::Label,a,1.65f);}
 
 void Canvas::fog(const Screen& s,const uint8_t* pixels,int side){
-  // A low-frequency, bilinear sight mask follows the ground through camera rotation.
-  // Unit visibility is checked independently before submitting scene geometry.
+  // Smooth just the visible boundary in world space before projection.
+  // Camera motion has no effect on the authoritative visibility cells.
+  const size_t count=size_t(side)*side;
+  fogRows.resize(count);
+  fogMask.resize(count);
+  constexpr int shade[]{227,115,0};
+  for(int y=0;y<side;++y){
+    const auto row=pixels+y*side;
+    for(int x=0;x<side;++x){
+      auto before=x?shade[row[x-1]]:249;
+      auto after=x+1<side?shade[row[x+1]]:249;
+      fogRows[y*side+x]=uint8_t((before+2*shade[row[x]]+after+2)/4);
+    }
+  }
+  for(int y=0;y<side;++y){
+    int row=y*side;
+    for(int x=0;x<side;++x){
+      auto before=y?fogRows[row+x-side]:249;
+      auto after=y+1<side?fogRows[row+x+side]:249;
+      fogMask[row+x]=uint8_t((before+2*fogRows[row+x]+after+2)/4);
+    }
+  }
   constexpr int w=488,h=272;
   float a=s.cam.heading*pi*.25f,c=std::cos(a),t=std::sin(a);
   auto sample=[&](int x,int y){
-    return x<0||y<0||x>=side||y>=side?249.f:std::array{227.f,115.f,0.f}[pixels[x+y*side]];
+    return x<0||y<0||x>=side||y>=side?249.f:float(fogMask[x+y*side]);
   };
   constexpr int row=atlasHeight-h-3;
   for(int j=0;j<h;j++){

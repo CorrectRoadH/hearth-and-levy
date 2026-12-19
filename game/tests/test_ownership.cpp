@@ -4,6 +4,7 @@ using namespace town_test;
 namespace {
 void personalAndTown(){
   Game g;
+  g.keepBystanders=true;
   int tree=g.w.nearest(-1,g.u.p,Tree);
   int wood=g.side.stock[1],before=g.w.objects[tree].amount;
   g.personal(Job::Timber);
@@ -35,6 +36,7 @@ void personalAndTown(){
 }
 void civicAndCancelled(){
   Game g;
+  g.keepBystanders=true;
   g.set(Job::Food);
   g.step(tickRate);
   check(g.r().agreement.pact==Pact::Service&&g.t.heldMeals==1&&g.side.stock[0]==79,"duty provisions");
@@ -55,6 +57,7 @@ void civicAndCancelled(){
 }
 void mineAndTraining(){
   Game g;
+  g.keepBystanders=true;
   g.spawn(Forge,{0,-9});g.spawn(Barracks,{-9,-6});
   g.set(Job::Ore);g.step(tickRate);
   check(!g.r().agreement.active()&&!g.side.ore,"ore mined without mine");
@@ -93,6 +96,8 @@ void forestAndRaid(){
 }
 void deathAndHouseholds(){
   Game g;
+  // The second walk can cross the other workers' original hold boundary.
+  g.keepBystanders=true;
   g.personal(Job::Timber);
   g.until([&]{return g.r().possessions[Resource::Wood]==7;});
   g.send({Verb::Charter,int(Charter::Wages)});

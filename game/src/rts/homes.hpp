@@ -12,7 +12,7 @@ inline Point homeDoor(const Object& b,Faction faction){
     {{-1.214f,1.49f},{0,1.489f},{1.164f,1.489f}},
     {{0,1.9f},{-1.264f,1.884f},{1.188f,1.884f}}
   };
-  int row=b.kind==Kind::Hall?3:b.kind==Kind::Manor?4:int(faction);
+  int row=b.kind==Kind::Hall?3:b.kind==Kind::Manor?4:architectureStyle(faction);
   auto d=offsets[row][b.housePlan];
   Point forward{std::sin(b.angle),std::cos(b.angle)};
   return b.p+Point{forward.z,-forward.x}*d.x+forward*d.z;

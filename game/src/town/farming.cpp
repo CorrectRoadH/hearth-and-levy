@@ -1,4 +1,5 @@
 #include "community.hpp"
+#include "rts/field_rows.hpp"
 
 namespace battle::rts {
 using enum Resource;
@@ -80,6 +81,15 @@ TradeRequest Community::grainRelief(int player,const TownView& t,int purse)const
   }
   return best;
 }
+Resource Community::kitchen(int player,const TownView& t,bool& timber)const{
+  const auto& stock=w.sides[player].stock;
+  // Use stalks before spending a field's construction timber. When
+  // less than a batch remains, a cook without enough stalks can take
+  // one log to cook four measures and still keep the final seed.
+  timber=stock[1]>0&&(stock[1]>fieldReserve(player,t)||
+              (stock[0]<cropInfo(Wheat).meals&&cookFrom(t,false)==Count));
+  return cookFrom(t,timber);
+}
 bool Community::prepareFood(Object& u,Job job,int site,Agreement& a){
   auto& t=towns[u.owner];
   if(job==Job::Sow){
@@ -88,13 +98,8 @@ bool Community::prepareFood(Object& u,Job job,int site,Agreement& a){
     a.good=g;a.quota=4*tickRate;
     a.craft.inputs[g]=1;
   }else{
-    const auto& stock=w.sides[u.owner].stock;
-    // Use stalks before spending a field's construction timber. When
-    // less than a batch remains, a cook without enough stalks can take
-    // one log to cook four measures and still keep the final seed.
-    bool timber=stock[1]>0&&(stock[1]>fieldReserve(u.owner,t)||
-                (stock[0]<cropInfo(Wheat).meals&&cookFrom(t,false)==Count));
-    auto g=cookFrom(t,timber);
+    bool timber;
+    auto g=kitchen(u.owner,t,timber);
     if(g==Count)return false;
     a.good=Food;a.quota=5*tickRate;
     a.craft.inputs[g]=batch(timber);
@@ -110,9 +115,9 @@ void Community::sow(Resident& r,Object& u){
   // Traverse the two prepared strips. Stop on each strip to broadcast
   // the seed. Never credit time spent walking to a field as work.
   int station=std::min(3,4*a.progress/a.quota);
-  Point at=b.p+Point{station==1||station==2?.87f:-.87f,station<2?-.77f:.77f};
+  Point at=FieldRows(b).at(station==1||station==2?.87f:-.87f,station<2?-.77f:.77f);
   if(!u.controlled()&&distance(u.p,at)>.48f){w.walk(u,at,.21f);return;}
-  u.angle=station<2?0:pi;
+  u.angle=wrap(b.angle+(station<2?0:pi));
   if(++a.progress>=a.quota)settle(r,u,true);
 }
 void Community::endFood(Resident& r,Object& u,bool success){

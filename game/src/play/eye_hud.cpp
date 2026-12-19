@@ -1,4 +1,6 @@
 #include "council.hpp"
+#include "counter.hpp"
+#include "hand_prompt.hpp"
 #include "rts/homes.hpp"
 
 namespace battle::rts {
@@ -30,6 +32,22 @@ void Council::eyeHud() {
     g.fade({left ? x + width - length : x, at, length, 6}, shine, .89f, true, true);
   };
 
+  if (u.inside && w.valid(u.inside)) {
+    const auto &b = w.objects[u.inside];
+    const bool home = residence(b.kind);
+    // Keep the street visible through the entrance. The normal combat
+    // reticle, hands and prompts are suspended while the actor is inside.
+    g.fade({0, 0, g.width, 111}, 0x070d12, .62f, true, false);
+    g.fade({0, g.height - 192, g.width, 192}, 0x03090e, .82f, true, true);
+    g.mark(home ? Mark::House : Mark::Castle, {mid, 39}, 25, gold);
+    title(mid, 72, home ? "Resting at home" : format("Sheltered in {}", objectName(b.kind)), cream);
+    bar(mid - 232, low - 26, 206, float(u.hp) / u.maxHp, 0x842e27, 0xe67751, true);
+    bar(mid + 26, low - 26, 206, float(state.stamina) / drive::full, 0x326952, 0x86cd99);
+    title(mid, low - 48, residentName(u.id), cream, Font::Bold);
+    title(mid, low + 11, session.paused ? "Town paused" : "E   Step outside         V   Town view", gold,
+          Font::Button);
+    return;
+  }
   const float hurt = wave(tick - u.hurt, -1, 1, 9);
   if (hurt > 0) {
     for (bool right : {false, true})
@@ -102,57 +120,82 @@ void Council::eyeHud() {
       g.line(from + Point{0, 1}, end + Point{0, 1}, 0, .86f, 2);
       g.line(from, end, colour, .95f, 1.5f);
     }
-  std::string prompt;
-  int target = interaction(w, u, lens.yaw, lens.pitch);
-  if (session.paused)
-    prompt = "Town paused";
+  HandPrompt prompt;
+  const int counter = viewControl.counter();
+  if (counter && w.valid(counter)) {
+    const auto card = counterPage(w, town(), u, counter, viewControl.selection());
+    float span = 0;
+    for (const auto &a : card.actions)
+      if (a.key)
+        span += 42 + g.length(a.label, Font::Label);
+    const float width = std::max({416.f, span + 16.f, g.length(card.title, Font::Button) + 96.f,
+                                  g.length(card.detail, Font::Label) + 96.f});
+    const float top = std::min(y + 42, g.height - 232.f), x = mid - width * .5f;
+    g.panel({x, top, width, 116}, false, .92f);
+    g.portrait(card.icon, {x + 40, top + 34}, 55);
+    g.text(x + 75, top + 22, card.title, cream, Font::Button);
+    g.text(x + 75, top + 45, card.detail, muted, Font::Label);
+    g.fade({x + 14, top + 62, width - 28, 1}, brass, .75f);
+    float left = mid - span * .5f + 10;
+    for (const auto &a : card.actions) {
+      if (!a.key)
+        continue;
+      g.text(left, top + 79, std::string_view(&a.key, 1), gold, Font::Bold);
+      g.text(left + 18, top + 79, a.label, cream, Font::Label);
+      left += 42 + g.length(a.label, Font::Label);
+    }
+    const auto help = card.count > 1 ? format("Wheel   {} / {}       R   Close", card.index + 1, card.count)
+                                     : "R   Close";
+    const bool moved = recent && state.result == Result::Exchanged;
+    title(mid, top + 101, moved ? "Transferred" : help, moved ? green : muted, Font::Tiny);
+  } else if (session.paused)
+    prompt.caption = "Town paused";
   else if (recent && state.result == Result::Bullseye)
-    prompt = "Bullseye";
+    prompt.caption = "Bullseye";
   else if (recent && state.result == Result::Target)
-    prompt = "Target hit";
+    prompt.caption = "Target hit";
   else if (recent && state.result == Result::Exhausted)
-    prompt = "Catch your breath";
+    prompt.caption = "Catch your breath";
   else if (recent && state.result == Result::Block)
-    prompt = "Blocked";
+    prompt.caption = "Blocked";
   else if (recent && state.result == Result::Dispatched)
-    prompt = "Cart loaded";
+    prompt.caption = "Cart loaded";
   else if (recent && state.result == Result::NoShipment)
-    prompt = "No shipment for this resident";
+    prompt = {"No shipment for this resident", "R   Market and freight"};
   else if (recent && state.result == Result::Parry)
-    prompt = "Parried";
+    prompt.caption = "Parried";
   else if (recent && state.result == Result::Deflected)
-    prompt = "Deflected";
+    prompt.caption = "Deflected";
   else if (recent && state.result == Result::Delivered)
-    prompt = "Delivered";
-  else if (recent && state.result == Result::Unavailable)
-    prompt = "No work available here";
-  else if (target) {
-    const auto &o = w.objects[target];
-    if (delivery)
-      prompt =
-          format("E    {} at {}", u.order.task == Task::Trade ? "Trade" : "Deliver", objectName(o.kind));
-    else if (!o.complete() || o.hp < o.maxHp)
-      prompt = format("Hold E    {} {}", o.complete() ? "Repair" : "Build", objectName(o.kind));
-    else if (o.kind == Kind::Market)
-      prompt = town().market.office.resident && town().market.office.resident != u.id
-                   ? "Shipment reserved for " + residentName(town().market.office.resident)
-                   : "E    Collect shipment";
-    else if (o.kind == Kind::Farm)
-      prompt = o.amount ? "Hold E    Harvest" : o.field.empty() ? "Hold E    Sow field" : "Crops growing";
-    else if (u.stance == Stance::Work && r.agreement.active())
-      prompt = format("{}    /    {} of {} {}", r.agreement.personal() ? "Personal" : "Town contract",
-                      u.load, r.agreement.quota, name(r.agreement.good));
-    else
-      prompt = "Hold E    Gather for town      /      F    Gather privately";
-  } else if (u.stance == Stance::WindUp && strength == 1)
-    prompt = bow ? "Release to shoot" : "Power strike";
-  if (!prompt.empty()) {
-    float width = g.length(prompt, Font::Bold) + 48;
-    const float at = y + (strength == 1 ? std::min(142.f, g.height * .19f) : 61.f);
-    g.fade({mid - width * .5f, at - 17, width * .5f, 36}, dark, .85f, false, true);
-    g.fade({mid, at - 17, width * .5f, 36}, dark, .85f);
-    title(mid, at, prompt, cream);
+    prompt.caption = "Delivered";
+  else if (recent && state.result == Result::Completed)
+    prompt.caption = "Shift complete";
+  else if (u.stance == Stance::WindUp && strength == 1)
+    prompt.caption = bow ? "Release to shoot" : "Power strike";
+  else if (!enemy || u.stance == Stance::Work) {
+    const auto aimed = focusAt(w, u, lens.yaw, lens.pitch, 3.f);
+    prompt = handPrompt(w, town(), u, aimed);
+    if (recent && state.result == Result::Unavailable && aimed.ready() &&
+        prompt.caption.starts_with("Hold E"))
+      prompt.caption = "No funded work available here";
+    if (recent && state.result == Result::Unavailable && !aimed.site)
+      prompt.caption = "Move closer and face the work site";
   }
+  if (!prompt.caption.empty()) {
+    const float width =
+        std::max(g.length(prompt.caption, Font::Bold), g.length(prompt.hint, Font::Label)) + 48;
+    const float at = y + (strength == 1 ? std::min(142.f, g.height * .19f) : 61.f);
+    const float height = prompt.hint.empty() ? 36.f : 58.f;
+    g.fade({mid - width * .5f, at - 17, width * .5f, height}, dark, .85f, false, true);
+    g.fade({mid, at - 17, width * .5f, height}, dark, .85f);
+    title(mid, at, prompt.caption, cream);
+    if (!prompt.hint.empty())
+      title(mid, at + 22, prompt.hint, gold, Font::Label);
+    if (prompt.progress >= 0)
+      bar(mid - 80, at + 47, 160, prompt.progress, 0x775027, gold);
+  }
+  if (session.notice > 0 && !session.status.empty())
+    title(mid, y - 46, session.status, gold, Font::Label);
 
   g.fade({0, g.height - 142, g.width, 142}, 0x03090e, .69f, true, true);
   bar(mid - 256, low, 222, float(u.hp) / u.maxHp, 0x842e27, 0xe67751, true);
@@ -169,7 +212,7 @@ void Council::eyeHud() {
                               : bow    ? "Hold to draw    /    Right click to lower"
                               : soldier
                                   ? "Click to strike    /    Hold for power    /    Right click to block"
-                                  : "E   Town work    /    F   Personal work";
+                                  : "E   Town work    /    F   Private    /    R   Inspect";
     title(mid, g.height - 18, format("Shift   Run       {}       V   Town", action), cream, Font::Tiny,
           1 - ease((viewControl.elapsed() - 7.f) / 2));
   }

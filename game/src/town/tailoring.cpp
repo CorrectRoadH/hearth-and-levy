@@ -1,4 +1,5 @@
 #include "community.hpp"
+#include "handwork.hpp"
 
 namespace battle::rts {
 namespace {
@@ -9,7 +10,7 @@ using people::Pattern;
 using people::Quality;
 using people::Style;
 
-Style taste(uint32_t seed,Wear slot){
+Style taste(uint32_t seed,Wear slot,bool raider){
   bool woman=people::femaleBody(seed);
   auto rnd=hash(seed*3149u+int(slot)*97u);
   auto cut=uint8_t((rnd>>4)%people::cutCount);
@@ -21,6 +22,24 @@ Style taste(uint32_t seed,Wear slot){
   if(!woman&&(slot==Wear::Legs||slot==Wear::Hat)){
     tone=std::array{people::Dye::Umber,people::Dye::Woad,people::Dye::Sage,people::Dye::Umber}[(rnd/127)%4];
     if(slot==Wear::Legs&&rnd%5)pattern=Pattern::Solid;
+  }
+  if(raider){
+    // A preference, not a free dye. Replacements go through the tailor
+    // and can fall back to plain cloth when a family needs the money.
+    using people::Dye;
+    if(slot==Wear::Shirt){
+      tone=std::array{Dye::Ochre,Dye::Madder,Dye::Sage,Dye::Ochre,Dye::Umber}[(rnd/127)%5];
+      pattern=rnd%3?Pattern::Checks:Pattern::Stripes;
+    }else if(slot==Wear::Hat){
+      tone=rnd%2?Dye::Madder:Dye::Umber;
+      cut=uint8_t(woman?2:1);
+    }else if(slot==Wear::Legs){
+      tone=rnd%4?Dye::Umber:Dye::Sage;
+      if(!woman)cut=2;
+    }else{
+      tone=Dye::Umber;
+      cut=2;
+    }
   }
   return {Quality::Sturdy,pattern,tone,cut,people::bodyFor(seed)};
 }
@@ -68,7 +87,7 @@ void Community::equip(TownView& t,Resident& r,Object& u){
       item=spare;spare={};
       t.log(w.tick,r,Entry::Inherited,garment(slot),1);
     }else{
-      item.style=taste(seed,slot);
+      item.style=taste(seed,slot,w.config.slots[u.owner].raiders());
       item.serial=t.textiles.nextItem++;
       item.style.tier=w.tick?Quality::Plain:Quality(choice%6==0?2:choice%3==0?1:0);
       item.condition=w.tick?25:35+int(choice%66);
@@ -97,7 +116,7 @@ void Community::clothingNeeds(int,TownView& t){
         wear=std::max(1,wear-int(item.style.tier));
         item.condition=std::max(0,item.condition-wear);
       }
-      auto target=taste(w.personSeed(r.id),slot);
+      auto target=taste(w.personSeed(r.id),slot,w.config.slots[u.owner].raiders());
       target.tier=budget>=36?Quality::Fine:budget>=15?Quality::Sturdy:Quality::Plain;
       bool need=item.condition<=32;
       bool better=target.tier>item.style.tier&&item.condition<76&&f.house&&!f.hunger;
@@ -128,51 +147,67 @@ void Community::clothingNeeds(int,TownView& t){
   // the entire wood or food budget to premium orders.
   for(auto g:goods)shop.materials[g]=std::min(shop.materials[g],24);
 }
+// Quote the same funded fitting for the first-person prompt and the
+// host's reservation. An absent buyer cannot spend the same purse twice.
+Fabrication fittingOrder(const World& w,const TownView& t,int player,int maker){
+  Fabrication task;
+  if(!t.market.open)return task;
+  int score=-1;
+  for(const auto& buyer:t.adults){
+    if(buyer.post.duty==Duty::Expedition||!buyer.want.active()||
+       buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.personSeed(buyer.id))))continue;
+    const auto& f=t.families[buyer.family];
+    if(w.objects[buyer.id].controlled()){
+      // A player can place an order for delivery without being sent back
+      // to the house. Ordinary NPC wants still wait for control to end.
+      if(!buyer.commissionLimit||buyer.id==maker||!w.valid(f.house)||
+         f.spares[int(buyer.want.slot)+people::garmentCount*int(buyer.want.style.fit)].serial)continue;
+    }
+    int price=priceOf(t,buyer.want);
+    if(buyer.commissionLimit&&price>buyer.commissionLimit)continue;
+    if(f.coins<price||price>buyer.budget||f.hunger>1)continue;
+    auto materials=recipe(buyer.want);
+    if(std::ranges::any_of(goods,[&](Resource g){return t.balance(w.sides[player],g)<materials[g];}))continue;
+    int rank=(buyer.preferenceOrder.active()?500:0)+110-buyer.clothes[int(buyer.want.slot)].condition;
+    if(rank<=score)continue;
+    score=rank;
+    task.wearer=buyer.id;task.item=buyer.want;task.customer=f.id;task.price=price;
+    task.inputs=materials;
+  }
+  return task;
+}
 bool Community::prepare(Resident&,Object& u,Job j,int site,Agreement& a){
   auto& t=towns[u.owner];
   auto& side=w.sides[u.owner];
   auto& task=a.craft;
   auto& cost=task.inputs;
-  auto& m=t.market;
   auto available=[&](const Inventory& request){
     for(auto g:goods)if(t.balance(side,g)<request[g])return false;
     return true;
   };
   if(j==Job::Shepherd){
+    int selected=u.controlled()?focusAt(w,u,u.angle,u.lookPitch).animal:0;
     for(auto& animal:w.sheep){
-      if(animal.owner!=u.owner||animal.pen!=site||animal.fleece<100||animal.shearer||
+      if(u.controlled()&&animal.id!=selected)continue;
+      if(animal.owner!=u.owner||animal.pen!=site||animal.yard!=Sheep::Yard::Graze||
+         animal.fleece<100||animal.shearer||
          distance(animal.p,w.objects[site].p)>=w.objects[site].radius())continue;
       task.animal=animal.id;break;
     }
     if(!task.animal)return false;
     a.quota=4*tickRate;a.good=Wool;
   }else if(j==Job::Weave){
-    if(m.wanted[Cloth]&&t.textiles.stock[Wool]>=3){
-      cost[Wool]=3;a.good=Cloth;
-    }else if(m.wanted[Resource::Dye]&&side.stock[0]>int(t.adults.size())*2){
-      cost[Food]=2;cost[Wood]=1;a.good=Resource::Dye;
-    }else return false;
+    a.good=loomProduct(side,t);
+    if(a.good==Cloth)cost[Wool]=3;
+    else if(a.good==Resource::Dye){cost[Food]=2;cost[Wood]=1;}
+    else return false;
   }else if(j==Job::Tan){
     a.good=Leather;cost[Hide]=1;cost[Wood]=1;
   }else if(j==Job::Tailor){
-    if(!m.open)return false;
-    int score=-1;
-    for(auto& buyer:t.adults){
-      if(w.objects[buyer.id].controlled()||buyer.post.duty==Duty::Expedition||!buyer.want.active()||buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.personSeed(buyer.id))))continue;
-      auto& f=t.families[buyer.family];
-      int price=priceOf(t,buyer.want);
-      if(f.coins<price||price>buyer.budget||f.hunger>1)continue;
-      auto materials=recipe(buyer.want);
-      if(!available(materials))continue;
-      int rank=(buyer.preferenceOrder.active()?500:0)+110-buyer.clothes[int(buyer.want.slot)].condition;
-      if(rank<=score)continue;
-      score=rank;
-      task.wearer=buyer.id;task.item=buyer.want;task.customer=f.id;task.price=price;
-      cost=materials;
-      a.good=garment(buyer.want.slot);
-      a.quota=(4+2*int(task.item.style.tier)+count(cost)/3)*tickRate;
-    }
+    task=fittingOrder(w,t,u.owner,u.id);
     if(!task.wearer)return false;
+    a.good=garment(task.item.slot);
+    a.quota=(4+2*int(task.item.style.tier)+count(cost)/3)*tickRate;
   }
   return available(cost);
 }
@@ -209,13 +244,20 @@ void Community::endCraft(Resident& r,Object& u,bool success){
       return;
     }
     auto slot=craft.item.slot;
-    // The order belongs to the buyer now. It is worn only once the
-    // buyer has actually gone indoors to change.
-    auto& v=buyer.visit;
-    v={Allocation::Fitting,f.house,f.house?f.house:r.workplace,w.tick+day};
-    v.slot=slot;
-    v.garment={craft.item.style,t.textiles.nextItem++,100,r.id};
-    buyer.manualUntil=0;
+    Item item{craft.item.style,t.textiles.nextItem++,100,r.id};
+    auto& spare=f.spare(slot,craft.item.style.fit);
+    if(w.objects[buyer.id].controlled()&&buyer.commissionLimit&&!spare.serial){
+      // The wardrobe holds the exact finished piece. The buyer still has
+      // to go to the house and change before the visible outfit changes.
+      spare=item;
+    }else{
+      auto& v=buyer.visit;
+      v={Allocation::Fitting,f.house,f.house?f.house:r.workplace,w.tick+day};
+      v.slot=slot;
+      v.garment=item;
+      buyer.manualUntil=0;
+    }
+    buyer.commissionLimit=0;
     side.stock[3]+=craft.price;
     ++t.textiles.made;
     buyer.want=buyer.preferenceOrder={};

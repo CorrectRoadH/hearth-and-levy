@@ -1,0 +1,236 @@
+"""Local MCP controls for an opt-in Hearth & Levy window. LAN play uses the separate game transport."""
+import argparse
+import ipaddress
+import re
+from pathlib import Path
+from typing import Literal, Any
+
+from mcp.server.fastmcp import FastMCP, Image
+from pydantic import BaseModel
+
+from link import Game
+
+server = FastMCP("hearth-and-levy", instructions=(
+    "Use game_state and visible_objects to read the local player's view. Order responses confirm submission, "
+    "not completion. Check the next game tick and message for the host's decision. Coordinates are world x,z "
+    "in metres or viewport pixels measured from top left. All actions stay inside the game."))
+game = Game()
+PAGES = "none town residents contracts market projects accounts inventory clothing help menu skills fields watch households trader war leader".split()
+OBJECTS = {key: n for n, key in enumerate(
+    "worker guard spear bowman champion trader ram town house farm mine barracks range market smithy tower workshop wall tree berries rock ore post crag pasture weaver tannery tailor hall manor palisade gate".split())}
+BUILDINGS = {key: OBJECTS[key] for key in
+             "house farm mine barracks range market smithy tower wall pasture weaver tannery tailor hall manor palisade gate".split()}
+VERBS = (
+    "go advance patrol hold stop target build train research cancel rally buy sell drop evacuate demolish "
+    "surrender give formation project pledge assign release reserve charter time_off trade_policy plan "
+    "cancel_plan offer withdraw take_offer commission clear_commission crop_plan allocate swap_garment household "
+    "watch wall_line trade_office possess direct relinquish war errand leadership counter").split()
+TOWN_VERBS = {name: n for n, name in enumerate(VERBS)
+              if name not in {"build", "train", "research", "rally", "drop", "evacuate", "demolish", "give", "direct"}}
+JOBS = "auto build food timber stone ore smith watch trade archer shepherd weave tan tailor sow cook explore".split()
+GOODS = "food wood stone gold ore kit wool cloth hide leather dye wheat barley peas hat shirt legwear boots".split()
+KEYS = {"space": 32, "esc": 27, "tab": 9, "home": 36, "shift": 16, "ctrl": 17, "enter": 13,
+        "plus": 187, "minus": 189, "left": 37, "up": 38, "right": 39, "down": 40,
+        **{str(n): ord(str(n)) for n in range(10)}, **{chr(n).lower(): n for n in range(65, 91)},
+        **{f"f{n}": 111 + n for n in range(1, 5)}}
+
+
+@server.tool()
+def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster"] = "plains",
+               seed: int = 913, rivals: int = 1, paused: bool = False,
+               faction: Literal["medieval", "rome", "greek"] = "medieval",
+               first_rival: Literal["medieval", "rome", "greek", "barbarian"] | None = None,
+               speed: float = 4) -> dict[str, Any]:
+    """Start a visible solo playtest. MCP tests default to 4x. Ordinary play starts at 1x."""
+    if seed not in range(2**32) or rivals not in (1, 2, 3) or speed not in (.5, 1, 2, 4):
+        raise ValueError("Set a 32-bit seed, 1 to 3 rivals and speed 0.5, 1, 2 or 4")
+    args = ["--map", map_name, "--seed", str(seed), "--rivals", str(rivals), "--faction", faction]
+    if first_rival:
+        args.extend(["--rival", first_rival])
+    game.start([*args, "--paused"])
+    return game.command("clock", int(paused), speed)
+
+
+@server.tool()
+def game_lan(mode: Literal["host", "join"], address: str = "", port: int = 27770, name: str = "Player",
+             faction: Literal["medieval", "rome", "greek"] = "medieval",
+             map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster"] = "plains",
+             seed: int = 913) -> dict[str, Any]:
+    """Open a visible LAN lobby. Host listens on the chosen game port. Join takes the host IPv4.
+    Run a separate MCP server per player. Use controls and pointer for ready/start and game_clock on the host."""
+    if not 1 <= port <= 65535 or seed not in range(2**32) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,17}", name):
+        raise ValueError("Set a valid game port, unsigned 32-bit seed and a player name of 1 to 18 characters")
+    args = ["--name", name, "--faction", faction]
+    if mode == "host":
+        args.extend(["--host", "--port", str(port), "--map", map_name, "--seed", str(seed)])
+    else:
+        host = ipaddress.IPv4Address(address)
+        if host.is_unspecified or host.is_multicast or host.is_reserved:
+            raise ValueError("Use the host's IPv4 address")
+        args.extend(["--join", f"{host}:{port}"])
+    return game.start(args)
+
+
+@server.tool()
+def game_state() -> dict[str, Any]:
+    """Read match, clock, camera, selection, local household count, resources and recent host feedback."""
+    return game.command("state")
+
+
+@server.tool()
+def view_game() -> Image:
+    """See the current native game frame, including its HUD. Never reads other windows."""
+    return Image(data=game.frame(), format="png")
+
+
+@server.tool()
+def visible_objects(group: Literal["all", "own", "buildings", "resources", "residents", "rivals"] = "own",
+                    offset: int = 0, limit: int = 30, object_id: int = 0) -> dict[str, Any]:
+    """Inspect visible units and sites, or one ID. Pages hold up to 200 results. No unseen enemy data."""
+    return game.command("objects", group, offset, limit, object_id)
+
+
+@server.tool()
+def town_council() -> dict[str, Any]:
+    """Read the player's leader, errand, watch, trader, war council, plans and current order serials."""
+    return game.command("council")
+
+
+@server.tool()
+def market_book() -> dict[str, Any]:
+    """Read local public stores, posted prices, demand, reserves and available trade offers."""
+    return game.command("market")
+
+
+@server.tool()
+def household(resident: int) -> dict[str, Any]:
+    """Read the resident's personal items and their family's home chest, purse, food and policies."""
+    return game.command("family", resident)
+
+
+@server.tool()
+def interaction() -> dict[str, Any]:
+    """Read the first-person work target, reach, held counter page, available keys, aim and stamina."""
+    return game.command("interaction")
+
+
+@server.tool()
+def game_clock(paused: bool | None = None, speed: float = 0) -> dict[str, Any]:
+    """Host control. Speed 0 keeps the current rate, 0.5 slows, 1 is normal, 2 or 4 faster."""
+    return game.command("clock", -1 if paused is None else int(paused), speed)
+
+
+@server.tool()
+def camera(x: float = 0, z: float = 0, object_id: int = 0, zoom: float = 0,
+           heading: int = -1, follow: bool = False) -> dict[str, Any]:
+    """Centre on an object or x,z. Zoom is view height 2.4..90 m, 0 unchanged. Heading 0..7 or -1 unchanged."""
+    return game.command("camera", object_id, x, z, zoom, heading, int(follow))
+
+
+@server.tool()
+def select(object_id: int, extend: bool = False) -> dict[str, Any]:
+    """Select a visible site or resident. Use zero to clear. Extend toggles membership of a selection."""
+    return game.command("select", object_id, int(extend))
+
+
+@server.tool()
+def panel(name: str) -> dict[str, Any]:
+    """Show a named page or 'none' for the map. See catalogue for all page names."""
+    return game.command("panel", PAGES.index(name.lower()))
+
+
+@server.tool()
+def controls() -> dict[str, Any]:
+    """List clickable areas on the current game HUD, with hints and viewport positions."""
+    return game.command("buttons")
+
+
+@server.tool()
+def pointer(action: Literal["hover", "click", "right", "extend", "drag", "scroll", "left_down", "left_up", "right_down", "right_up"], x: float, y: float,
+            end_x: float | None = None, end_y: float | None = None, scroll: int = 0) -> dict[str, Any]:
+    """Move or click inside the game. Drag to end_x,end_y. Scroll ranges from -8 to +8. Uses viewport pixels."""
+    return game.command("pointer", action, x, y, x if end_x is None else end_x, y if end_y is None else end_y, scroll)
+
+
+@server.tool()
+def key(name: str, action: Literal["tap", "down", "up"] = "tap") -> dict[str, Any]:
+    """Game input only. Use down then up for movement, Shift or Ctrl. Esc, Tab, Space, Home and F1..F4 work."""
+    return game.command("key", KEYS[name.lower()], ["tap", "down", "up"].index(action))
+
+
+@server.tool()
+def look(yaw_degrees: float, pitch_degrees: float = 0) -> dict[str, Any]:
+    """Aim in first person in degrees. Use possess or V to enter, relinquish or V to return."""
+    return game.command("look", yaw_degrees, pitch_degrees)
+
+
+@server.tool()
+def catalogue() -> dict[str, Any]:
+    """Discover names and numeric IDs for orders, projects and panels. Lists are indexed from zero."""
+    return dict(pages=PAGES, buildings=BUILDINGS, objects=OBJECTS, verbs=TOWN_VERBS, jobs=JOBS, goods=GOODS, keys=list(KEYS),
+                seats=["open", "human", "easy", "normal", "hard", "closed"],
+                factions=["medieval", "rome", "greek", "barbarian"],
+                charters=["reciprocal", "wages", "commons"],
+                household=["meals", "fuel", "savings", "trade"], shopping=["open", "buy_only", "closed"],
+                allocation="grant provision_home deposit withdraw sell buy stock_pantry change fitting restock neighbour".split(),
+                counter="donate import export commission clear_commission rest leave stand_down".split(),
+                clothing=dict(tier=["plain", "sturdy", "fine"], pattern=["solid", "stripes", "checks", "embroidery"],
+                              dye="flax madder woad sage ochre plum umber".split(), fit=["male", "female"]),
+                errand=["accept", "cancel"], errand_kind=["none", "supply", "build", "repair", "escort"],
+                errand_stage=["none", "offered", "active", "paid", "ended"], penalties=["warning", "fine", "duty"],
+                war_stage="peace shortage petition scout muster march collect return recover".split(),
+                watch=["guards", "archers", "protect"], trade_office=["appoint", "domestic", "foreign"],
+                trade_policy=["economy", "tax", "defence"], formation=["line", "column", "square", "loose"],
+                leadership=["appoint", "goal", "style", "bonus", "tax", "penalty", "pardon"],
+                goals=["auto", "food", "housing", "defence", "trade"],
+                styles=["persuade", "reward", "compel", "entrust"], war=["consult", "delegate", "defend", "approve", "recall", "settle"])
+
+
+class Clothing(BaseModel):
+    tier: int = 0
+    pattern: int = 0
+    dye: int = 0
+    cut: int = 0
+    fit: int = 0
+
+
+@server.tool()
+def order(verb: str, value: int = 0, target: int = 0, ids: list[int] | None = None, x: float = 0, z: float = 0,
+          end_x: float = 0, end_z: float = 0, rate: int = 0, serial: int = 0, style: Clothing | None = None) -> dict[str, Any]:
+    """Submit a player command. See catalogue for verb and value indices. Subjects go in ids.
+    Use go/advance/patrol with x,z. Target/possess take an object ID in target. Assign takes a job value.
+    For leadership, watch and war use their action index and target, plus current serial when required.
+    Host checks costs, role, timing and visibility. Check state again after a tick for an error message."""
+    style = style or Clothing()
+    ids = ids or []
+    if verb.lower() not in TOWN_VERBS:
+        raise ValueError("Choose a town verb from catalogue")
+    return game.command("order", TOWN_VERBS[verb.lower()], value, target, x, z, end_x, end_z, rate,
+                        serial, style.tier, style.pattern, style.dye, style.cut, style.fit, len(ids), *ids)
+
+
+@server.tool()
+def build(kind: str, x: float, z: float, queue: bool = False,
+          end_x: float | None = None, end_z: float | None = None) -> dict[str, Any]:
+    """Fund a building or queue it. Palisade and wall take both endpoints. Gates snap as in the game."""
+    kind = kind.lower()
+    if kind not in BUILDINGS:
+        raise ValueError("Choose a building from catalogue")
+    value = BUILDINGS[kind]
+    if kind in ("wall", "palisade"):
+        if end_x is None or end_z is None:
+            raise ValueError("Set the second endpoint")
+        return order("wall_line", int(queue), value, x=x, z=z, end_x=end_x, end_z=end_z)
+    return order("plan" if queue else "project", value, x=x, z=z)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pid", type=int, default=0, help="Attach to a local process started with --mcp")
+    parser.add_argument("--exe", type=Path, help="Fixed executable to launch via game_start")
+    config = parser.parse_args()
+    if not (config.pid or config.exe):
+        parser.error("Set --pid or --exe")
+    game.pid = config.pid
+    game.exe = config.exe.resolve(strict=True) if config.exe else None
+    server.run(transport="stdio")

@@ -95,7 +95,7 @@ HWND windowFor(Screen& s, bool smoke) {
   kind.lpfnWndProc = onEvent;
   kind.hInstance = GetModuleHandleW(nullptr);
   kind.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-  kind.lpszClassName = L"isoBattle";
+  kind.lpszClassName = L"HearthAndLevy";
   RegisterClassW(&kind);
   // Hidden render checks must retain the requested pixel dimensions
   // even when the desktop is smaller than the test target.
@@ -107,7 +107,7 @@ HWND windowFor(Screen& s, bool smoke) {
   const DWORD style = smoke ? WS_POPUP : WS_OVERLAPPEDWINDOW | WS_VISIBLE;
   AdjustWindowRect(&r, style, FALSE);
   const int position = smoke ? 0 : CW_USEDEFAULT;
-  HWND hwnd = CreateWindowW(kind.lpszClassName, L"Isometric RPG  |  Preparing the battlefield",
+  HWND hwnd = CreateWindowW(kind.lpszClassName, L"Hearth & Levy  |  Preparing the battlefield",
                             style, position, position, r.right - r.left, r.bottom - r.top,
                             nullptr, nullptr, kind.hInstance, nullptr);
   if (!hwnd) throw std::runtime_error("Window creation failed");
@@ -392,7 +392,7 @@ int run(Options o) {
   });
   std::fprintf(log, "Field in %.2f s\n", elapsed(boot));
   std::fflush(stdout);
-  if (hwnd) SetWindowTextW(hwnd, L"Isometric RPG  |  Battle     F1 - F6   Army size     Home   Overview");
+  if (hwnd) SetWindowTextW(hwnd, L"Hearth & Levy  |  Battle     F1 - F6   Army size     Home   Overview");
   sim.advance(o.start);
   std::ofstream raw;
   if (!pipe && !o.video.empty()) {

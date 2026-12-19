@@ -55,8 +55,8 @@ TradeRequest Community::guidedTrade(int player, const TownView &t, int purse) co
         keep = std::max(keep, 155);
       if (crop(g))
         keep = std::max(keep, 8);
-      if (!t.plans.empty() && g == Stone)
-        keep = std::max(keep, t.plans.front().stone());
+      if (!t.plans.empty() && (g == Wood || g == Stone))
+        keep = std::max(keep, t.plans.front().cost()[int(g)]);
       int price = post.quote(g, false);
       int units = std::min({18, t.balance(side, g) - keep, post.stock[Gold] / price});
       if (units * price <= std::max(3, income))

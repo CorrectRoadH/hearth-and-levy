@@ -22,7 +22,7 @@ std::string_view name(Entry entry){
     "Allocated"sv,"Stored at home"sv,"Took from home"sv,"Changed garment"sv,"Salvaged"sv,"Market tax"sv,
     "March supplies"sv,"Seized by raiders"sv,"Brought home"sv,"Peace terms"sv,"Terms refunded"sv,
     "Bonus held"sv,"Bonus returned"sv,"Job bonus"sv,"Income tax"sv,"Town fine"sv,
-    "Goal reward"sv,"Extra shift"sv,"Refused work"sv,"Duty pardoned"sv}[int(entry)];
+    "Goal reward"sv,"Extra shift"sv,"Refused work"sv,"Duty pardoned"sv,"Donated"sv}[int(entry)];
 }
 int& TownView::balance(Realm& side,Resource g){
   if(g==Resource::Ore)return side.ore;

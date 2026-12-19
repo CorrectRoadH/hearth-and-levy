@@ -17,6 +17,7 @@ bool Session::host(int requested,bool loopback){
 }
 bool Session::join(std::string addr,std::string player,Faction faction){
   if(world||mode!=Mode::Local||restoring())return false;
+  if(int(faction)>=factionCount(Seat::Human)){message("Choose a player faction.");return false;}
   if(!io.dial(addr)){message("Enter the host's IPv4 address, with an optional port.");return false;}
   profile_={Seat::Human,faction,1,std::move(player),false};
   mode=Mode::Connecting;deadline[0]=clock+9;message("Connecting to "+addr);
@@ -43,6 +44,7 @@ void Session::changed(){
 void Session::ready(Slot profile){
   if(world||profile.name.size()>18||profile.name.empty())return;
   profile.seat=Seat::Human;
+  if(!profile.validFaction())return;
   if(mode==Mode::Guest){
     Writer msg(Message::Profile);msg.slot(profile);io.send(0,msg.data);
   }else if(authority()){
@@ -104,12 +106,12 @@ void Session::say(std::string text){
 void Session::command(Command cmd){
   if(!world||world->finished()||cmd.ids.size()>maxSelection)return;
   if(world->managed){
-    // In an allocation, ids[1] identifies the last home the sender saw.
+    // In a transfer, ids[1] identifies the last home the sender saw.
     // Zero is the explicit camp address before the first house is finished.
     auto invalidIds=[&]{
       for(size_t i=0;i<cmd.ids.size();++i){
         auto id=cmd.ids[i];
-        if(id==0&&cmd.verb==Verb::Allocate&&i==1)continue;
+        if(id==0&&i==1&&(cmd.verb==Verb::Allocate||cmd.verb==Verb::Counter))continue;
         if(id<=0||id>=maxObjects)return true;
       }
       return false;
@@ -130,7 +132,18 @@ void Session::command(Command cmd){
 void Session::pause(bool value){
   if(!authority()||!world)return;
   paused=value;
-  Writer msg(Message::Pause);msg.byte(value);broadcast(msg);
+  Writer msg(Message::Pause);msg.byte(value);
+  msg.byte(int(std::ranges::find(speeds,speed)-speeds.begin()));broadcast(msg);
+}
+bool Session::rate(float value){
+  if(!authority()||!world||std::ranges::find(speeds,value)==speeds.end())return false;
+  speed=value;
+  pause(paused);
+  return true;
+}
+void Session::cycleRate(int direction){
+  int i=int(std::ranges::find(speeds,speed)-speeds.begin());
+  rate(speeds[(i+(direction<0?3:1))%4]);
 }
 void Session::removed(int id){
   int slot=peers[id];peers[id]=-1;deadline[id]=0;
@@ -191,7 +204,7 @@ void Session::handle(int id,Reader& r){
     if(slot<0){
       if(r.type!=Message::Hello)throw Error{};
       auto p=r.slot();r.finish();
-      if(p.name.empty())throw Error{};
+      if(p.seat!=Seat::Human||p.name.empty())throw Error{};
       for(int i=1;i<players;i++)if(settings.slots[i].seat==Seat::Open && !world){
         p.seat=Seat::Human;p.ready=false;p.team=settings.slots[i].team;
         settings.slots[i]=p;peers[id]=i;deadline[id]=0;
@@ -206,7 +219,7 @@ void Session::handle(int id,Reader& r){
       if(lastChat[id]<=clock){line(slot,std::move(s));lastChat[id]=clock+.29;}
     }else if(r.type==Message::Profile && !world){
       auto p=r.slot();r.finish();
-      if(p.name.empty())throw Error{};
+      if(p.seat!=Seat::Human||p.name.empty())throw Error{};
       p.seat=Seat::Human;
       p.team=settings.slots[slot].team;
       settings.slots[slot]=std::move(p);changed();
@@ -270,7 +283,12 @@ void Session::handle(int id,Reader& r){
       }
       r.finish();break;
     }
-    case Message::Pause:paused=r.byte()!=0;r.finish();break;
+    case Message::Pause:{
+      const int hold=r.byte(),index=r.byte();r.finish();
+      if(!world||hold>1||index>=int(speeds.size()))throw Error{};
+      paused=hold!=0;speed=speeds[index];
+      break;
+    }
     case Message::Return:r.finish();incoming.clear();privateView={};world.reset();paused=false;break;
     default:throw Error{};
   }

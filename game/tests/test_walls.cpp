@@ -1,10 +1,16 @@
 #include "town_fixture.hpp"
+#include "town/layout.hpp"
 #include <limits>
 using namespace town_test;
 namespace {
 Command wall(Point a, Point b, bool queue = false) {
   Command c{Verb::WallLine, int(queue), 0, a};
   c.end = b;
+  return c;
+}
+Command stockade(Point a, Point b, bool queue = false) {
+  auto c = wall(a, b, queue);
+  c.target = int(Palisade);
   return c;
 }
 void plans() {
@@ -83,10 +89,10 @@ void construction() {
   check(g.w.count(0, Wall, false) == 7 && std::abs(g.w.objects[diagonal].angle + battle::pi / 4.f) < .002f,
         "wrong wall heading");
 }
-void cover() {
+void cover(Kind material) {
   Game g;
   Point a = g.side.capital + Point{11, -17}, b = a + Point{0, 10}, p = a + Point{0, 4};
-  auto &wall = g.w.objects[g.w.spawn(Wall, 0, p)];
+  auto &wall = g.w.objects[g.w.spawn(material, 0, p)];
   auto &bow = g.w.objects[g.w.spawn(Bowman, 1, a)];
   auto &tower = g.w.objects[g.w.spawn(Tower, 1, a)];
   g.u.p = g.u.prev = g.u.anchor = b;
@@ -96,9 +102,10 @@ void cover() {
     g.step(8);
   };
   fire(bow, false);
-  check(g.u.hp == health && wall.hp == stone - 1, "low arrow passed through wall");
+  check(g.u.hp == health && wall.hp == stone - (material == Wall ? 1 : 3), "low arrow passed through wall");
+  const int remaining = wall.hp;
   fire(tower, true);
-  check(g.u.hp == health - 7 && wall.hp == stone - 1, "elevated shot did not clear masonry");
+  check(g.u.hp == health - 7 && wall.hp == remaining, "elevated shot did not clear the wall");
   // Destroy a real segment through the host's delayed damage path.
   auto &ram = g.w.objects[g.w.spawn(Ram, 1, p + Point{0, -2})];
   ram.order = {Task::Attack, wall.id, p};
@@ -108,10 +115,172 @@ void cover() {
   g.step();
   check(g.w.nav.clear(p), "breach stayed blocked");
 }
+void timber() {
+  Game g;
+  auto a = g.side.capital + Point{-4, -11};
+  auto b = a + Point{9.2f, 0};
+  auto stock = g.side.stock;
+  const int bill = 6 * spec(Palisade).cost[1];
+  check(!spec(Palisade).cost[2] && bill < 6 * spec(Wall).cost[2] &&
+        spec(Palisade).seconds < spec(Wall).seconds && spec(Palisade).hp < spec(Wall).hp, "timber tradeoff");
+  auto bad = stockade(a, b);
+  bad.target += 256;
+  check(!g.host.request(0, bad).empty(), "truncated material flag");
+  bad.target = int(Gate);
+  check(!g.host.request(0, bad).empty(), "forged gate line");
+  g.side.stock[1] = bill - 1;
+  check(!g.host.request(0, stockade(a, b)).empty() && !g.w.count(0, Palisade, false) &&
+            g.side.stock[1] == bill - 1, "part-paid timber line");
+  g.send({Verb::Reserve, int(Resource::Wood), 0});
+  g.send(stockade(a, b, true));
+  auto plan = g.t.plans.front();
+  check(plan.kind == Palisade && plan.sections == 6 && plan.wood() == bill && !plan.stone() &&
+            g.t.market.wanted[Resource::Wood] >= 19, "market ignored remaining timber");
+  auto packet = snapshot(g.w, g.t, 0);
+  World guest(config(), [](World &w) { w.managed = true; });
+  TownView mirror;
+  wire::Reader read(packet.data);
+  receiveView(read, guest, mirror, 0);
+  check(mirror.plans == g.t.plans, "timber plan replication");
+  auto joint = g.t.wallLine(g.w, 0, b, b + Point{0, -3.68f});
+  check(joint.sections == 2 && joint.kind == Wall, "stone extension rebought timber");
+  g.step(tickRate);
+  check(g.w.count(0, Palisade, false) == 1 && g.t.plans.front().sections == 5 &&
+            g.side.stock[1] == bill - 1 - spec(Palisade).cost[1] && g.side.stock[2] == stock[2],
+        "incremental wood purchase");
+  g.send({Verb::CancelPlan, 0});
+  g.set(Job::Build);
+  g.until([&] { return g.w.count(0, Palisade) == 1; });
+  auto &post = g.w.objects[g.w.nearest(0, a, Palisade)];
+  post.hp -= repairYield(Palisade);
+  const int left = g.side.stock[1];
+  g.until([&] { return post.hp == post.maxHp; });
+  check(g.side.stock[1] == left - 1 && g.side.stock[2] == stock[2], "timber repair took stone");
+}
+
+void gate() {
+  Game g;
+  Point centre = g.side.capital + Point{0, -12};
+  Point side{Proposal::spacing, 0};
+  Point forward{0, 3};
+  auto wood = g.side.stock[1];
+  g.send(stockade(centre - side * 3.5f, centre - side * 1.5f));
+  auto p = centre + Point{.57f, .32f};
+  auto snapped = g.t.gateSite(g.w, 0, p);
+  check(distance(snapped.site, centre) < .01f, "gate missed the wall end");
+  g.send({Verb::Plan, int(Gate), 0, p});
+  check(g.t.plans.front() == snapped, "preview and reserved gate disagreed");
+  auto extension = g.t.wallLine(g.w, 0, centre, centre + side * 3.5f, Palisade);
+  check(extension.sections == 3 && distance(extension.site, centre + side * 1.5f) < .01f,
+        "extension did not leave two bays for gate");
+  auto reverse = g.t.wallLine(g.w, 0, centre + side * 3.5f, centre, Palisade);
+  check(reverse.sections == extension.sections && distance(reverse.at(2), extension.site) < .01f,
+        "line dragged toward gate did not meet its hinge");
+  g.send({Verb::CancelPlan, 0});
+  g.send({Verb::Project, int(Gate), 0, p});
+  g.send(stockade(centre, centre + side * 3.5f));
+  check(g.w.count(0, Palisade, false) == 6 && g.w.count(0, Gate, false) == 1 &&
+            g.side.stock[1] == wood - 6 * spec(Palisade).cost[1] - spec(Gate).cost[1], "charged for gap");
+  g.set(Job::Build);
+  g.until([&] { return g.w.count(0, Gate) && g.w.count(0, Palisade) == 6; }, 70);
+  g.send({Verb::Hold, 0, 0, {}, {g.id}});
+  auto &door = g.w.objects[g.w.nearest(0, centre, Gate)];
+  g.step();
+  check(door.gateOpen() && g.w.nav.straight(centre + forward, centre - forward), "closed in peace");
+  check(!door.blocksReach(centre + forward, centre - forward), "open gate blocked a shot");
+  Point rear = centre - Point{std::sin(door.angle), std::cos(door.angle)};
+  check(door.blocksReach(rear - side * 1.3f, rear + side * 1.3f), "folded leaf gave no cover");
+  g.u.p = g.u.prev = g.u.anchor = centre;
+  auto &enemy = g.w.objects[g.w.spawn(Guard, 1, centre - forward * 3.f)];
+  enemy.order = {Task::Guard};
+  g.step(tickRate);
+  check(g.t.watch.alert(g.w.tick) && door.gateOpen(), "crushed occupant during alarm");
+  g.u.p = g.u.prev = g.u.anchor = centre + forward;
+  g.step(tickRate / 2);
+  check(door.gate > 0 && door.gate < Object::gateTicks && door.gate - door.previousGate == 1,
+        "gate did not swing progressively");
+  check(!door.blocksReach(centre + forward, centre - forward), "half-open gap blocked a shot");
+  World guest(config(), [](World &w) { w.managed = true; });
+  TownView mirror;
+  auto sync = [&] {
+    auto packet = snapshot(g.w, g.t, 0);
+    wire::Reader read(packet.data);
+    receiveView(read, guest, mirror, 0);
+  };
+  sync();
+  g.step();
+  sync();
+  auto &remote = guest.objects[door.id];
+  check(remote.gate == door.gate && remote.previousGate == door.previousGate, "remote gate swing");
+  g.step(tickRate);
+  check(door.gate == Object::gateTicks && !g.w.nav.straight(centre + forward, centre - forward) &&
+            door.blocksReach(centre + forward, centre - forward),
+        "raider could cross barred gate");
+  enemy.p = enemy.prev = enemy.anchor = g.w.sides[1].capital;
+  g.until([&] { return door.gateOpen(); }, 16);
+  check(g.w.nav.straight(centre + forward, centre - forward), "route stayed closed after withdrawal");
+}
+
+// A real two-town start. Endow one side so that the order of work is
+// reproducible even when its first forager chooses a different resource.
+void outworks() {
+  Settings s = config();
+  s.map = Map::Frontier;
+  s.seed = 913;
+  World w(s, Community::found);
+  Community host(w);
+  auto &side = w.sides[0];
+  side.stock = {850, 750, 400, 600};
+  check(host.request(1, {Verb::Reserve, int(Resource::Wood), 500}).empty(), "set protected reserve");
+  check(host.request(0, {Verb::Pledge, int(Job::Build), 3}).empty(), "offer a construction bonus");
+  for (int i = 0; i < 60 * tickRate && !w.count(0, Gate, false); ++i)
+    host.step();
+  const int bays = w.count(0, Palisade, false);
+  check(w.count(0, Gate, false) == 1 && bays >= 6 && !(bays % 2), "missing balanced front");
+  check(!w.count(1, Gate, false) && !w.count(1, Palisade, false), "raided a protected timber reserve");
+  District town(side.capital);
+  auto gateId = *std::ranges::find_if(w.structures, [&](int id) {
+    auto &b = w.objects[id];
+    return !b.owner && b.alive() && b.kind == Gate;
+  });
+  auto &gate = w.objects[gateId];
+  auto centre = town.local(gate.p);
+  check(centre.x > 12 && std::abs(centre.z) < 1, "gate missed the approach");
+  for (float flank : {-1.f, 1.f})
+    for (int i = 0; i < bays / 2; ++i) {
+      auto p = gate.p + town.side * ((1.5f + i) * Proposal::spacing * flank);
+      check(std::ranges::any_of(w.structures, [&](int id) {
+        auto &b = w.objects[id];
+        return !b.owner && b.alive() && b.kind == Palisade && distance(b.p, p) < .01f;
+      }), "hole in a paid frontage");
+    }
+  // A later player housing plan takes the next foundations while paid
+  // sections remain in place and can resume after the house is finished.
+  int houses = w.count(0, House, false);
+  bool planned = false;
+  for (int x = -27; x <= 10 && !planned; x += 2)
+    for (int z = -18; z <= 18 && !planned; z += 2)
+      planned = host.request(0, {Verb::Plan, int(House), 0, town.at(float(x), float(z))}).empty();
+  check(planned, "missing a clear home site");
+  for (int i = 0; i < 3 * tickRate && !host.view(0).plans.empty(); ++i)
+    host.step();
+  check(w.count(0, House, false) == houses + 1 && !gate.complete() && w.count(0, Palisade, false) == bays,
+        "the watch overruled a funded housing order");
+  for (int i = 0; i < 6 * Community::day && (!w.count(0, Tower) || w.count(0, Palisade) <= bays); ++i)
+    host.step();
+  check(gate.complete() && w.count(0, Tower) && w.count(0, Palisade) > bays, "defences never grew past the road");
+  auto &tower = w.objects[w.nearest(0, gate.p, Tower)];
+  check(distance(gate.p, tower.p) < spec(Tower).reach && town.local(tower.p).x < centre.x,
+        "tower cannot cover its own entrance");
+}
 } // namespace
 int main() {
   plans();
   construction();
-  cover();
-  std::puts("Walls passed. Pricing, plans, construction, collision, repair, orientation and visibility.");
+  cover(Wall);
+  cover(Palisade);
+  timber();
+  gate();
+  outworks();
+  std::puts("Walls passed. Stone, timber, repairs, gate traffic, alarms, combat and replication.");
 }

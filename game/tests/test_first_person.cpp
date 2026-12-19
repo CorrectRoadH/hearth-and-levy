@@ -334,6 +334,53 @@ void shieldRecovery(Rig &r) {
   r.scene.reset();
 }
 
+// An empty street at night still needs a real ray-traced perspective
+// frame. The controlled resident is hidden while resting inside.
+void shelter(Rig &r) {
+  using namespace battle::rts;
+  Settings settings;
+  World w(settings, [](World &town) {
+    town.managed = true;
+    town.spawn(Kind::Worker, 0, {0, -3});
+    town.spawn(Kind::House, 0, {});
+  });
+  Community community(w);
+  auto &worker = w.objects[w.actors.front()];
+  worker.inside = w.structures.front();
+  worker.stance = Stance::Ready;
+  Screen screen;
+  screen.subject = worker.id;
+  screen.lens.eye[2] = worker.p.z;
+  screen.lens.eye[1] = heightAt(0, worker.p.z) + eyeHeight(worker);
+  screen.lens.yaw = pi;
+  screen.lens.pitch = -.09f;
+  iso_frame picture{};
+  auto crowd = r.scene.draw(w, 0, 0, screen);
+  r.scene.perspective(screen, picture);
+  check(crowd.count == 1 && picture.perspective == &screen.lens && screen.lens.instance_visibility &&
+            !screen.lens.instance_visibility[0] && !screen.lens.foreground,
+        "visible body or missing camera while resting");
+  for (size_t i = 0; i < crowd.piece_count; ++i)
+    check(!screen.lens.piece_visibility[i], "helmet or tool remained on street while inside");
+  worker.inside = 0;
+  ++w.tick;
+  crowd = r.scene.draw(w, 0, 0, screen);
+  r.scene.perspective(screen, picture);
+  // Empty hands are ordinary posed joints. Drawing the axe also binds a
+  // deformed wrist in the same first-person visibility layer.
+  check(crowd.count == 2 && screen.lens.instance_visibility[1] == (ISO_PRIMARY | ISO_FOREGROUND),
+        "missing arms after leaving shelter");
+  worker.stance = Stance::WindUp;
+  worker.stanceSince = w.tick;
+  ++w.tick;
+  crowd = r.scene.draw(w, 0, 0, screen);
+  r.scene.perspective(screen, picture);
+  check(crowd.count == 2 && screen.lens.foreground &&
+            screen.lens.instance_visibility[1] == (ISO_PRIMARY | ISO_FOREGROUND),
+        "missing wrist when drawing a weapon after shelter");
+  r.scene.reset();
+}
+
 void release() {
   // The same frame sampled immediately either side of an early release
   // must agree for the wearer and for another player looking at them.
@@ -426,6 +473,7 @@ int main(int argc, char **argv) {
   lightTown(r);
   incomingCuts(r.assets);
   shieldRecovery(r);
+  shelter(r);
   for (auto person : {Person{}, Person{Body::Female, Hair::Tied, Beard::None, .14f, .947f}}) {
     Loadout kit;
     kit.clothes.gloves = Gloves::Leather;

@@ -73,7 +73,7 @@ void World::complete(Object& b){
   side.capacity+=beds(b.kind);++side.raised;
   if(b.kind==Town&&!valid(side.base)){side.base=b.id;side.capital=b.p;}
   effect(Effect::Construction,b);
-  if(b.kind!=Wall)notify(b.owner,std::format("{} completed.",name(b.kind,config.slots[b.owner].faction)),b.p);
+  if(!barrier(b.kind))notify(b.owner,std::format("{} completed.",name(b.kind,config.slots[b.owner].faction)),b.p);
 }
 void World::construct(Object& u,int bonus){
   if(!valid(u.order.target)){next(u);return;}
@@ -83,7 +83,7 @@ void World::construct(Object& u,int bonus){
   if(!b.complete()){
     float before=b.progress();
     b.built+=(config.slots[u.owner].faction==Faction::Rome?120:100)+bonus;
-    if(managed&&before<=.41f&&b.raisedWall())changed=true;
+    if(managed&&fortification(b.kind)&&before<=.41f&&b.progress()>.41f)changed=true;
     int total=spec(b.kind).hp-spec(b.kind).hp/9;
     b.hp=std::min(b.maxHp,b.hp+int(total*b.progress())-int(total*before));
     if(b.complete())complete(b);
@@ -93,7 +93,7 @@ void World::construct(Object& u,int bonus){
       int& material=side.stock[masonry?2:1];
       if(!material){next(u);return;}
       --material;
-      b.hp=std::min(b.maxHp,b.hp+(masonry?39:13));
+      b.hp=std::min(b.maxHp,b.hp+(managed?repairYield(b.kind):13));
     }
   }
   if(b.complete()&&b.hp==b.maxHp){
@@ -154,6 +154,7 @@ void World::gather(Object& u){
   if(r==Resource::Food && side.has(Tech::Harvest))speed+=40;
   if(r==Resource::Wood && side.has(Tech::Saw))speed+=40;
   if(node.kind==Farm && config.slots[u.owner].faction==Faction::Medieval)speed+=25;
+  if(node.kind==Tree && config.slots[u.owner].raiders())speed+=20;
   u.work+=speed;
   if(u.work>=900 && node.amount>0){
     u.work-=900;

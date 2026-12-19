@@ -42,12 +42,21 @@ inline float random(uint32_t x) { return float(hash(x) >> 8) * (1.f / 16777216);
 enum class Strike { right, left, thrust, overhead };
 constexpr std::array<float, 4> durations{.64f, .64f, .54f, .74f};
 
+// Driven by the distance actually covered, independent of camera and frame rate.
+// One phase is one complete left-to-left cycle, including double support.
+struct Stride {
+  float phase=0, amount=0, run=0, reach=1;
+  void advance(float metres,float seconds,float size);
+  Stride between(const Stride& next,float a) const;
+};
 struct Foot {
   Point previous,at,start,end;
   float progress=1, duration=.2f, lift=0,lastLift=0,turn=0,lastTurn=0,fromTurn=0,toTurn=0;
 };
 struct Motion {
   std::array<Foot,2> feet{};
+  Stride travel{};
+  bool female=false;
   int lead=0;
   float stepClock=0;
   float stature=1.f;

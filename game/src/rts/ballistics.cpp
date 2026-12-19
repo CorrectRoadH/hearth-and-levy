@@ -34,7 +34,45 @@ bool firstBelow(const Missile &shot, float top, float &near, float far) {
   near = far;
   return true;
 }
+
+// Clip against the actual boards. The navigation grid reserves the crossing
+// as a gate shuts, but the remaining gap still admits an arrow or spear.
+bool clipCover(const Object &wall, Point a, Point delta, const Missile *arrow, float begin, float &first) {
+  if (!wall.hasCover())
+    return false;
+  const Point facing{std::sin(wall.angle), std::cos(wall.angle)};
+  const Point along = right(facing);
+  auto panel = [&](Point centre, Point axis, float width) {
+    float near = begin, far = first;
+    Point offset = a - centre, normal = right(axis);
+    if (!clip(dot(offset, axis), dot(delta, axis), width, near, far) ||
+        !clip(dot(offset, normal), dot(delta, normal), wall.halfDepth(), near, far))
+      return false;
+    if (arrow) {
+      const float top = heightAt(wall.p.x, wall.p.z) + wall.coverHeight();
+      if (!firstBelow(*arrow, top, near, far))
+        return false;
+    }
+    first = near;
+    return true;
+  };
+  if (wall.kind != Kind::Gate || wall.gate == Object::gateTicks)
+    return panel(wall.p, along, wall.halfSpan());
+  const float angle = wall.gateAngle();
+  bool hit = false;
+  for (float side : {-1.f, 1.f}) {
+    Point hinge = wall.p + along * (side * Object::hinge);
+    Point axis = along * (-side * std::cos(angle)) - facing * std::sin(angle);
+    hit |= panel(hinge + axis * .80f, axis, .93f);
+  }
+  return hit;
+}
 } // namespace
+bool Object::blocksReach(Point from, Point to) const {
+  float first = 1.f;
+  return clipCover(*this, from, to - from, nullptr, 0.f, first);
+}
+
 void Missile::aimAtGroundPoint() {
   startHeight = heightAt(a.x, a.z) + (tower ? towerHeight : 1.58f);
   endHeight = heightAt(b.x, b.z) + (low ? .12f : tower ? 1.f : 1.52f);
@@ -45,26 +83,13 @@ int World::wallCover(Point a, Point b, const Missile *arrow, float begin, float 
     return 0;
   const Point delta = b - a;
   auto mid = a + delta * ((begin + end) * .5f);
-  float radius = 1.4f + std::sqrt(delta.sq()) * (end - begin) * .5f;
+  float radius = 2.65f + std::sqrt(delta.sq()) * (end - begin) * .5f;
   float first = end;
   int obstacle = 0;
   space.around(mid, radius, [&](int id) {
     const auto &wall = objects[id];
-    if (!wall.alive() || !wall.raisedWall())
-      return;
-    Point facing = {std::sin(wall.angle), std::cos(wall.angle)};
-    Point along = right(facing), offset = a - wall.p;
-    float near = begin, far = first;
-    if (!clip(dot(offset, along), dot(delta, along), .946f, near, far) ||
-        !clip(dot(offset, facing), dot(delta, facing), .603f, near, far))
-      return;
-    if (arrow) {
-      float top = heightAt(wall.p.x, wall.p.z) + (wall.progress() > .84f ? 2.54f : 1.90f);
-      if (!firstBelow(*arrow, top, near, far))
-        return;
-    }
-    first = near;
-    obstacle = id;
+    if (wall.alive() && clipCover(wall, a, delta, arrow, begin, first))
+      obstacle = id;
   });
   if (firstHit && obstacle)
     *firstHit = first;
@@ -81,7 +106,7 @@ bool World::arrowImpact(Missile &shot, float begin, float end, Community *host) 
   auto board = practice::Contact::Miss;
   auto test = [&](int id) {
     const auto &v = objects[id];
-    if (!v.active() || v.id == shot.from || v.raisedWall() || v.kind == Kind::Berries)
+    if (!v.active() || v.id == shot.from || v.hasCover() || v.kind == Kind::Berries)
       return;
     // A low shot still has to reach the footprint. An intervening field
     // is open ground, and a freely aimed player shot must actually dip low.
@@ -156,7 +181,7 @@ bool World::arrowImpact(Missile &shot, float begin, float end, Community *host) 
   if (!hit)
     return false;
   const auto &victim = objects[hit];
-  if (victim.kind == Kind::Wall || board != practice::Contact::Miss)
+  if (victim.hasCover() || board != practice::Contact::Miss)
     embed(hit);
   if (host && shot.draw > 0 && (board == practice::Contact::Straw || board == practice::Contact::Bull))
     host->feedback(objects[shot.from],

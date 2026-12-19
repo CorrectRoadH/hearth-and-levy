@@ -1,6 +1,7 @@
 #pragma once
 #include "rts/app.hpp"
 #include "first_person.hpp"
+#include "overview.hpp"
 #include "rts/session.hpp"
 #include "ui/canvas.hpp"
 #include <functional>
@@ -13,6 +14,8 @@ void configureLocalRivals(Settings&,int rivals);
 enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households, Trader, War, Leader };
 
 class Council {
+  friend class GameLink;
+  friend class GameActions;
  public:
   Council(Session&,Screen&,bool visible,std::string_view panel,const std::filesystem::path& portraits);
   FirstPerson viewControl;
@@ -28,7 +31,7 @@ class Council {
 
  private:
   using Action=std::function<void()>;
-  struct Hit { Box box;Action action;std::string hint;Action context;};
+  struct Hit { Box box;Action action;std::string hint;Action context;std::string label{};};
   enum class Store { Town, Personal, Home };
   struct ItemMenu {
     Resource good=Resource::Count;
@@ -50,7 +53,7 @@ class Council {
   } offer;
   int projectGroup=0,workGroup=0,plot=0;
   int fittingResident=0;
-  bool roster=false,limitChosen=false;
+  bool roster=false,limitChosen=false,localSetup=false;
   bool confirmSave=false,hasSave=false;
   std::optional<Mode> saveMode;
   int localRivals=1;
@@ -68,7 +71,17 @@ class Council {
   std::vector<Hit> hits;
   std::vector<Box> surfaces;
   Box map{};
-  Page page=Page::Town;
+  Overview chart;
+  Page page=Page::None;
+  int drawer=-1,hovered=0,cardSide=0;
+  bool quick=false,hideGoal=false;
+  float hoverTime=0;
+  Point hintOrigin{};
+  void focusObject(int id,bool extend=false);
+  void selectionCard();
+  void openingGoal();
+  void startPlan(Kind kind,bool defer);
+  float pickHeight(const Object&)const;
   std::filesystem::path smokeSave;
   int smokeHouse=0,smokeActor=0,smokeBefore=0;
   bool smokeEntered=false,smokeCollected=false;
@@ -76,6 +89,8 @@ class Council {
   bool drag=false,pan=false,mapDrag=false,follow=false,showTip=false;
   int index=0,inspected=0,site=0,ledgerPage=0,partner=0;
   Job job=Job::Timber;
+  bool workOrders=false;
+  int workCategory=0;
   Resource good=Resource::Wood;
   int amount=8,ask=2;
   Kind plan=Kind::Count;
@@ -91,6 +106,7 @@ class Council {
   const Realm& side()const{return world().sides[session.local];}
   const Resident* person()const;
   std::string residentName(int id)const;
+  std::string activity(const Resident&,const Object&)const;
   std::string goodsOwner(const Resident&)const;
   std::string objectName(Kind k)const;
   std::string fit(std::string text, float width, Font font=Font::Bold) const;
@@ -159,6 +175,7 @@ class Council {
   void civicRecord(const Family&,const HouseholdStock&);
   void muster(Job filter);
   void residents();
+  void residentOrders(const Resident&,const std::vector<int>&);
   void work();
   void changePerson(int delta);
   void residentPicker(const Resident&,float);

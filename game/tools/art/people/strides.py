@@ -144,7 +144,7 @@ def isolate_motion(source):
                     blob.extend(raw[start:start + src['byteLength']])
                     accessors.append(acc)
                 sampler[field] = remapped[key]
-    doc = dict(asset={'version': '2.0', 'generator': 'iso-battle motion source extract'},
+    doc = dict(asset={'version': '2.0', 'generator': 'Hearth & Levy motion source extract'},
                scenes=[{'nodes': [indices[root]]}], scene=0, nodes=nodes, animations=actions,
                accessors=accessors, bufferViews=views, buffers=[{'byteLength': len(blob)}])
     meta = json.dumps(doc, separators=(',', ':')).encode('utf-8')

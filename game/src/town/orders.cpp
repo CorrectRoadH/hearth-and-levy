@@ -1,11 +1,12 @@
 #include "community.hpp"
+#include "layout.hpp"
 
 namespace battle::rts {
 using enum Kind;
 namespace {
 bool allowed(Kind k) {
   return residence(k) || k == Farm || k == Market || k == Forge || k == Depot || k == Barracks || k == Range ||
-         k == Tower || k == Wall || (k>=Pasture&&k<=Manor);
+         k == Tower || fortification(k) || (k>=Pasture&&k<=Manor);
 }
 }
 bool Community::suitable(int player, Kind k, Point point)const {
@@ -19,10 +20,9 @@ int Community::project(int player, Kind k, Point point) {
   if(!suitable(player,k,point)||!side.canPay(spec(k).cost))return 0;
   int id=w.spawn(k,player,point,false);
   if(id){
-    if(k!=Wall&&k!=Farm&&k!=Pasture){
-      auto facing=side.capital-point;
+    if(!fortification(k)){
       auto& b=w.objects[id];
-      b.angle=b.lastAngle=std::atan2(facing.x,facing.z);
+      b.angle=b.lastAngle=streetFacing(w,b);
     }
     auto cost=spec(k).cost;
     side.pay(cost);
@@ -39,22 +39,29 @@ std::string Community::request(int player, const Command &c) {
     return "Outside the map.";
   auto& t=towns[player];
   auto& m=t.market;
-  if(t.control.resident&&std::ranges::find(c.ids,t.control.resident)!=c.ids.end())
+  if(c.verb==Verb::Counter)return counter(player,c);
+  const bool counter=(c.verb==Verb::Allocate||c.verb==Verb::SwapGarment)&&c.ids.size()==3&&
+      c.ids[0]==t.control.resident;
+  if(t.control.resident&&!counter&&std::ranges::find(c.ids,t.control.resident)!=c.ids.end())
     return "Return to the town view before reassigning this resident.";
   switch(c.verb){
     case Verb::Possess:case Verb::Direct:case Verb::Relinquish:return control(player,c);
     case Verb::WallLine:return fortify(player,c);
     case Verb::Project:
     case Verb::Plan:{
-      if(!c.ids.empty()||c.value>=kinds||!suitable(player,Kind(c.value),c.p))
-        return "Choose visible, clear ground. A mine needs a nearby ore seam.";
+      if(!c.ids.empty()||c.value>=kinds)
+        return "Choose a town project.";
       auto k=Kind(c.value);
-      if(t.reserved(k,c.p))return "Site already reserved.";
+      auto plan=k==Gate?t.gateSite(w,player,c.p):Proposal{k,c.p};
+      if(!suitable(player,k,plan.site))
+        return "Choose visible, clear ground. A mine needs a nearby ore seam.";
+      if(t.reserved(k,plan.site))return "Site already reserved.";
       if(c.verb==Verb::Project){
-        if(!project(player,k,c.p))return "Insufficient public supplies. Submit a plan to gather them.";
+        int id=fortification(k)?wallSection(player,plan,0):project(player,k,plan.site);
+        if(!id)return "Insufficient public supplies. Submit a plan to gather them.";
       }else{
         if(t.plans.size()>=t.planLimit)return "Six plans are already waiting.";
-        t.plans.push_back({k,c.p});
+        t.plans.push_back(plan);
       }
       prices(player,t,nextProject(player,t));
       return {};
@@ -119,10 +126,10 @@ std::string Community::request(int player, const Command &c) {
       auto it=std::ranges::lower_bound(t.adults,c.ids.front(),{},&Resident::id);
       if(it==t.adults.end()||it->id!=c.ids.front())return "Choose a resident.";
       if(it->fitting||it->visit.changing())return "The tailor is already making this garment.";
-      if(c.verb==Verb::ClearCommission){it->want=it->preferenceOrder={};return {};}
+      if(c.verb==Verb::ClearCommission){it->want=it->preferenceOrder={};it->commissionLimit=0;return {};}
       if(c.value>=people::garmentCount||!c.style.valid())return "Unknown garment or style.";
       if(!c.style.fits(people::bodyFor(w.personSeed(it->id))))return "Choose a cut made for this resident.";
-      it->preferenceOrder={people::Slot(c.value),c.style};it->want=it->preferenceOrder;
+      it->preferenceOrder={people::Slot(c.value),c.style};it->want=it->preferenceOrder;it->commissionLimit=0;
       return {};
     }
     case Verb::Assign:case Verb::Release:case Verb::TimeOff:case Verb::Go:case Verb::Patrol:

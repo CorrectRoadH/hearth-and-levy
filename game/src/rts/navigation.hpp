@@ -1,5 +1,6 @@
 #pragma once
 #include "rules.hpp"
+#include <limits>
 
 namespace battle::rts {
 
@@ -9,8 +10,12 @@ struct Route {
   std::vector<Point> corners;
   Point goal{};
   int revision=-1, retry=0;
+  uint8_t lanes=0;
   void clear(){corners.clear();revision=-1;}
 };
+
+// Carts share roads with pedestrians but cannot use all their alleys.
+enum class Passage : uint8_t { Foot, Cart };
 
 class Navigation {
  public:
@@ -18,35 +23,65 @@ class Navigation {
   void obstacle(Point p,float r);
   void rebuild();
   int revision() const{return version;}
-  bool clear(Point p)const;
-  bool straight(Point a,Point b)const;
+  bool clear(Point p,Passage via=Passage::Foot)const;
+  static bool coversLanding(Point obstacle,float radius,Point landing){
+    // Movement tests the centre of the occupied cell, even when the
+    // actual threshold is close to a corner.
+    return (centre(cell(landing))-obstacle).sq()<sq(radius+spec(Kind::Worker).radius);
+  }
+  bool straight(Point a,Point b,Passage via=Passage::Foot)const;
+  void pave(Point from,Point to,float radius,int owner=-1);
+  bool follows(Point p,int owner)const;
+  bool shortcut(Point start,Point corner,Point end,uint8_t lanes,Passage via=Passage::Foot)const;
   bool separated(Point from,Point goal)const;
   Point stagingPoint(Point from,Point goal)const;
-  bool find(Point start, Point goal, Route& result);
+  bool find(Point start,Point goal,Route& result,int resident=-1,Passage via=Passage::Foot);
   uint64_t searches=0, visits=0;
  private:
   static constexpr int side=int(edge*2);
-  static_assert(side*side<=65535);
-  struct Cell {int tag=0,prev=0,g=0; bool blocked=false; uint16_t region=0;};
+  static_assert(side+1<=std::numeric_limits<int16_t>::max());
+  // One bit per town for the road and one for its shoulder. Rights-of-way
+  // are public. The hidden streets of a rival are not a navigation hint.
+  struct Cell {
+    int tag=0,g=0;
+    uint32_t region=0;
+    // The predecessor is always one of the adjacent eight cells. Store an
+    // offset so region IDs can cover the full map in the same 16 bytes.
+    int16_t back=0;
+    uint8_t lanes=0;
+    bool blocked:1=false,narrow:1=false;
+    bool blocks(Passage via)const{return blocked||(via==Passage::Cart&&narrow);}
+  };
+  static_assert(sizeof(Cell)==16);
+  static_assert(players<=4);
+  uint8_t streets=0;
   struct Visit {int key,score,cost; bool operator<(const Visit& b) const{
     return score!=b.score?score>b.score:cost<b.cost;
   }};
   int version=0,stamp=0;
   std::vector<Cell> grid;
+  std::vector<uint32_t> cartRegions; // allocated only if a cart finds no route
   std::vector<Visit> heap;
   static int cell(Point p);
   static Point centre(int key);
-  int nearest(Point goal) const;
+  int nearest(Point goal,Passage via=Passage::Foot)const;
+  float walkingCost(Point a,Point b,uint8_t lanes)const;
 };
 
 class Neighbours {
  public:
-  static constexpr int side=40;
+  static constexpr int side=int(edge/2); // four metres per bucket
+  Neighbours():buckets(side*side){}
   // Static resources and moving objects never share an ID. Give each
   // bucket two independent chains without changing the contact radius.
   void reset(size_t n,bool terrainChanged=true){
-    if(terrainChanged)buckets.fill({});
-    else for(auto& b:buckets){b.head=0;b.radius=0;}
+    if(terrainChanged)std::ranges::fill(buckets,Bucket{});
+    else for(int at:occupied){
+      auto& b=buckets[at];
+      b.head=0;
+      b.radius=0;
+    }
+    occupied.clear();
     next.resize(n);
     extent=0;
   }
@@ -56,7 +91,9 @@ class Neighbours {
     head=uint16_t(id);
   }
   void add(int id,Point p,float radius){
-    auto& bucket=buckets[x(p.x)+side*x(p.z)];
+    const int at=x(p.x)+side*x(p.z);
+    auto& bucket=buckets[at];
+    if(!bucket.head)occupied.push_back(at);
     next[id]=bucket.head;
     bucket.head=uint16_t(id);
     bucket.radius=std::max(bucket.radius,radius);
@@ -96,8 +133,10 @@ class Neighbours {
  private:
   static constexpr float width=2.f*edge/side;
   static int x(float v){return std::clamp(int((v+edge)/width),0,side-1);}
-  std::array<Bucket,side*side> buckets{};
-  std::vector<int> next;
+  std::vector<Bucket> buckets;
+  // Reset only buckets touched by moving units and structures last tick.
+  // A four-player map has far more empty land than occupied street corners.
+  std::vector<int> occupied,next;
   float extent=0;
 };
 } // namespace battle::rts

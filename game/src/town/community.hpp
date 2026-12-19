@@ -1,5 +1,6 @@
 #pragma once
 #include "ledger.hpp"
+#include "ambitions.hpp"
 
 namespace battle::rts {
 // Only an authoritative Session owns a Community. Guests receive a private
@@ -12,7 +13,10 @@ public:
   static bool errandEligible(const Resident&,const Object&,const Errand&);
   explicit Community(World&);
   static constexpr int musterTicks=12*day+24*tickRate;
-  struct MusterOpening{std::array<Command,players> march;};
+  struct MusterOpening{
+    std::array<Command,players> march;
+    int departure=musterTicks-24*tickRate;
+  };
   void stepMuster(MusterOpening&);
   void openMuster();
   std::string request(int player,const Command&);
@@ -25,9 +29,15 @@ private:
   friend class World;
   World& w;
   std::array<TownView,players> towns;
+  std::array<Ambitions,players> ambitions;
   Exchange post;
   std::array<Controller,players> controllers{};
   std::string control(int player,const Command&);
+  std::string counter(int player,const Command&);
+  bool attended(const Resident&,const Object&,int site)const;
+  CounterQuote quote(const TownView&,const Resident&,const Object&,int site)const;
+  void refreshCounter(int player);
+  Resource kitchen(int player,const TownView&,bool& timber)const;
   void relinquish(int player);
   void driveResident(Object&);
   void operate(Resident&,Object&,bool personal);
@@ -66,6 +76,7 @@ private:
   void schedule(int,TownView&);
   void watch(int,TownView&);
   void patrol(TownView&,Resident&,Object&);
+  void takePost(Object&,const Object&,Point centre,int stop);
   void shelter(TownView&,Resident&,Object&,const Object*);
   void payWatch(TownView&,Resident&,Object&);
   std::string watchPlan(int,const Command&);
@@ -80,6 +91,23 @@ private:
   int project(int player,Kind,Point);
   int wallSection(int player,const Proposal& line,int i);
   std::string fortify(int player,const Command&);
+  void secureGates();
+  // Only the host knows the intended line before foundations are funded.
+  // Stable object IDs retain the position and heading of a breached bay.
+  struct Outworks {
+    int entrance=0;
+    std::array<std::vector<int>,2> wings;
+    std::array<int,2> towers{};
+    int lastOrder=0;
+    bool includes(int id)const{
+      if(!id||!entrance)return false;
+      if(id==entrance||id==towers[0]||id==towers[1])return true;
+      for(const auto& wing:wings)if(std::ranges::find(wing,id)!=wing.end())return true;
+      return false;
+    }
+  };
+  std::array<Outworks,players> outworks;
+  int raiseDefences(int player,const TownView&,Kind priority);
   Kind nextProject(int,const TownView&)const;
   int plannedSite(int,TownView&,Kind);
   bool outing(Resident&,Object&,bool roam,HarvestClaims&);
@@ -130,7 +158,7 @@ private:
   void pollFamilies(TownView&);
   void levy(int player);
   void countGoal(int player,TownGoal,int quantity);
-  int influence(const Resident&,const Object&,Job) const;
+  int influence(const Resident&,const Object&,Job,int workplace) const;
   bool callForWork(Resident&,Object&);
   void releasePremium(Resident&,Object&,bool success);
   std::string leaderOrder(int player,const Command&);

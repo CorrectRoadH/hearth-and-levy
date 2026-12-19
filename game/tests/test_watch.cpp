@@ -1,4 +1,5 @@
 #include "town_fixture.hpp"
+#include "play/hand_prompt.hpp"
 using namespace town_test;
 namespace {
 Command goal(WatchRule rule, int amount) {
@@ -33,6 +34,53 @@ struct Post : Game {
     check(t.watchReport(w, 0).soldiers() == 1, "watch count");
   }
 };
+void trainingPriority() {
+  // A lean pantry still leaves enough timber for a requested yard and
+  // kitchen fuel, but the first field must precede any yard.
+  for (bool planted : {false, true}) {
+    Game g;
+    g.spawn(Market, {0, 10});
+    if (planted)
+      g.spawn(Farm, {-5, -11});
+    g.side.stock[0] = 1;
+    g.side.stock[1] = spec(Range).cost[1] + 1;
+    g.side.stock[2] = 0;
+    g.send(goal(WatchRule::Guards, 1));
+    g.send(goal(WatchRule::Archers, 1));
+    g.step(4 * tickRate);
+    check(g.w.count(0, Farm, false) == 1 && g.w.count(0, Range, false) == int(planted) &&
+              !g.w.count(0, Depot, false) && g.side.stock[1] >= 1,
+          "a missing stone shipment blocked the range or displaced a field");
+  }
+  // A ready smith has made one real kit. A large watch target can
+  // reserve just one bow. The reserve ends when the training starts.
+  Post g;
+  g.send({Verb::Hold, 0, 0, {}, {g.id}});
+  g.send(goal(WatchRule::Archers, 5));
+  const int logs = spec(Market).cost[1];
+  g.side.stock[1] = logs;
+  const auto duty = g.t.watchReport(g.w, 0);
+  check(!duty.bowReserve(5, 0) && duty.bowReserve(5, g.t.armour) == bowTimber,
+        "reserved bow timber for equipment the town does not have");
+  g.step(4 * tickRate);
+  check(!g.w.count(0, Market, false) && g.side.stock[1] == logs, "market spent a recruit's bow");
+  g.send({Verb::Release, 0, 0, {}, {g.id}});
+  g.until([&] { return g.r().agreement.kit; });
+  check(g.side.stock[1] == logs - bowTimber && !g.t.armour, "missed or duplicate bow bill");
+  g.side.stock[1] += bowTimber;
+  g.until([&] { return g.w.count(0, Market, false) > 0; }, 5);
+  check(!g.side.stock[1], "unfunded second recruit held up trade");
+
+  Post ordered;
+  ordered.send({Verb::Hold, 0, 0, {}, {ordered.id}});
+  ordered.send(goal(WatchRule::Archers, 1));
+  ordered.side.stock[1] = spec(House).cost[1];
+  ordered.send({Verb::Plan, int(House), 0, ordered.side.capital + Point{-5, 12}});
+  ordered.until([&] { return ordered.t.plans.empty(); }, 3);
+  check(ordered.w.count(0, House, false) == 3 && !ordered.side.stock[1] && ordered.t.armour == 1,
+        "automatic bow reservation overruled a paid player order");
+}
+
 void sentries() {
   Post g;
   check(!g.host.request(1, goal(WatchRule::Protect, g.depot)).empty(), "directed another town's patrols");
@@ -148,8 +196,95 @@ void escape(bool own) {
   check(g.r().possessions[Resource::Wood] == (own ? carried : 0), "worker lost their gathering rights");
   check(g.side.collected[1] == (own ? 0 : carried), "shelter credited the wrong store");
 }
+void intercept() {
+  Post g;
+  g.enlist(false);
+  g.u.p = g.u.prev = g.side.capital + Point{5, -2};
+  int archer = g.w.spawn(Bowman, 1, g.side.capital + Point{17, -2});
+  g.w.rebuild();
+  g.until([&] { return g.r().post.duty == Duty::Respond && g.u.enemy == archer; }, 2);
+  // A swordsman intercepts the rescuer en route. Finish the existing
+  // pursuit only after answering the immediate attack.
+  int sword = g.w.spawn(Guard, 1, g.u.p + Point{0, -1.2f});
+  g.w.objects[sword].order = {Task::Attack, g.id, g.u.p};
+  g.w.rebuild();
+  g.until([&] { return g.u.enemy == sword && g.u.swing >= 0; }, 2);
+  check(g.r().post.duty == Duty::Respond, "lost the watch while defending against an interception");
+}
+void gateAlarm() {
+  Game g;
+  g.set(Job::Timber);
+  g.until([&] { return g.u.load >= 2; });
+  int stakes = g.spawn(Palisade, {19, 6});
+  int bow = g.w.spawn(Bowman, 1, g.side.capital + Point{32, 6});
+  g.w.rebuild();
+  g.until([&] { return g.w.visible(1, g.w.objects[stakes]); }, 1);
+  g.w.objects[bow].order = {Task::Attack, stakes, g.w.objects[stakes].p};
+  check(distance(g.u.p, g.w.objects[bow].p) > g.w.range(g.w.objects[bow]) + 1.5f,
+        "worker already within bowshot");
+  g.until([&] { return g.r().post.duty == Duty::Shelter; }, 10);
+  check(g.w.objects[stakes].hurt >= 0 && g.u.hurt < 0 && g.u.load >= 2,
+        "worker did not take cover with their load when the palisade was hit");
+  g.until([&] { return g.u.inside != 0; }, 6);
+}
+void militia(bool direct) {
+  Game g;
+  const int hall = g.side.base;
+  g.spawn(Forge, {0, -9});
+  g.side.ore = 4;
+  g.set(Job::Smith);
+  g.until([&] { return g.t.armour == 1; });
+  g.send({Verb::Hold, 0, 0, {}, {g.id}});
+  auto atHall = [&] { return handJob(g.w, g.t, g.r(), g.u, g.w.objects[hall], 0); };
+  check(!g.t.emergencyDrill(g.w, 0) && atHall() == Job::Cook, "militia available in peacetime");
+  if (direct) {
+    g.u.p = g.u.prev = g.u.anchor = g.side.capital + Point{5.f, 0};
+    g.u.angle = g.u.lastAngle = -battle::pi / 2;
+    g.send({Verb::Possess, 0, g.id});
+  }
+  // An observed intruder beyond the keep's range. The trainee is still
+  // a worker, the alarm is local, and the forge delivered the only kit.
+  g.w.spawn(Guard, 1, g.side.capital + Point{18, 10});
+  g.w.rebuild();
+  g.until([&] { return g.t.emergencyDrill(g.w, 0); }, 2);
+  check(atHall() == Job::Watch && !g.w.count(0, Guard), "no watch drill during an incursion");
+  if (direct) {
+    auto focus = focusAt(g.w, g.u, g.u.angle, 0);
+    auto prompt = handPrompt(g.w, g.t, g.u, focus);
+    check(focus.site == hall && prompt.caption.contains("militia"), "wrong first-person drill prompt");
+  } else
+    g.send({Verb::Release, 0, 0, {}, {g.id}});
+  auto work = [&] {
+    if (direct)
+      g.send({Verb::Direct, drive::Use, g.id, {-battle::pi / 2, 0}});
+    g.step();
+  };
+  for (int n = 0; n < 10 * tickRate && !g.r().agreement.kit; ++n)
+    work();
+  const auto drill = g.r().agreement;
+  check(drill.kit && drill.publicWork() && g.r().workplace == hall && !g.t.armour &&
+            !g.t.emergencyDrill(g.w, 0), "unfunded or duplicate militia shift");
+  bool inside = false;
+  for (int n = 0; n < 22 * tickRate && g.u.kind == Worker; ++n) {
+    inside |= g.u.inside == hall;
+    work();
+  }
+  check(g.u.kind == Guard && g.w.tick >= drill.begin + drill.quota - 1 && (direct || inside) &&
+            g.logged(Entry::Equipped) && !g.t.emergencyDrill(g.w, 0) && g.side.population == 4,
+        "militia skipped training, equipment or identity");
+  const int due = g.r().nextPay, earned = g.r().earned;
+  g.step(tickRate);
+  check(g.r().nextPay == due + (direct ? 0 : Community::day / 4) &&
+            g.r().earned == earned + (direct ? 0 : 2),
+        "first response advance paid twice or before deployment");
+}
 } // namespace
 int main() {
+  trainingPriority();
+  intercept();
+  gateAlarm();
+  militia(false);
+  militia(true);
   sentries();
   payroll();
   neighbours();

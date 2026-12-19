@@ -146,6 +146,28 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
       if(order.partner>=0)return order;
     }
   }
+  // A posted complement is a real order for equipment. Let a town
+  // without a smithy import its first kits while carpenters raise the
+  // training yard. A trader, wages, reserves and delivery still apply.
+  if((t.watch.guards||t.watch.archers||t.leader.defenceOrder())&&
+     !w.count(player,Kind::Forge)&&m.wanted[Kit]&&
+     side.stock[0]>=int(t.adults.size())&&w.count(player,Kind::Farm,false)){
+    const auto watch=t.watchReport(w,player);
+    const int need=std::min({3,watch.eligible,watch.vacancies()-t.armour,m.wanted[Kit]});
+    if(auto kits=purchase(player,t,Kit,need,purse);kits.quantity)return kits;
+  }
+  // A settled town may carry one reserve kit before it can afford a
+  // barracks. Honour the player's stock goal and the trader's purse.
+  // A real cart must bring it home before anyone can use it.
+  if(w.householdVictory&&m.goal[Kit]&&m.wanted[Kit]&&!t.armour&&!t.watch.guards&&!t.watch.archers&&
+     int(t.adults.size())>=8&&side.stock[0]>=2*int(t.adults.size())&&w.count(player,Kind::Farm)&&
+     !w.count(player,Kind::Forge,false)&&!w.count(player,Kind::Barracks,false)&&
+     std::ranges::none_of(t.adults,[&](const Resident& worker){
+       return military(w.objects[worker.id].kind)||worker.agreement.kit||
+              (worker.agreement.active()&&worker.job==Job::Trade&&worker.agreement.good==Kit);
+     })){
+    if(auto kit=purchase(player,t,Kit,1,purse);kit.quantity)return kit;
+  }
   // A town with a forge can still lose its supply of fuel or ore. Fill
   // actual watch vacancies from finite, paid equipment before asking the
   // same smith to work with empty hands.
@@ -241,6 +263,10 @@ bool Community::dispatch(Resident& r,Object& u,int market){
   u.home=market;
   u.tradePartner=q.partner;
   r.workplace=destination;
+  // Start the journey allowance when the cart leaves the market. A far
+  // trading partner on a large map can be more than a day's walk away.
+  const int seconds=15+int(std::ceil(distance(u.p,w.objects[destination].p)));
+  a.due=std::max(a.due,w.tick+std::min(3*day,tickRate*seconds));
   w.issue(u,{Task::Trade,destination,w.objects[destination].p});
   return true;
 }

@@ -31,6 +31,57 @@ struct Settlement {
   int before = 0, atHome = 0, loaded = 0, returned = 0, received = 0;
   std::vector<int> envoys;
   bool accepted = false;
+  struct Reservation {
+    int ticket, logs;
+    Entry receipt;
+  };
+  std::vector<Reservation> held;
+  int consumed = 0, tradeAndWork = 0;
+
+  int domesticStock(const TownView &t, const World &w) {
+    const int stock = t.balance(w.sides[0], offer.good);
+    if (offer.good != Resource::Wood)
+      return stock;
+    // A workshop can reserve timber during the journey. Only a matching
+    // job completion consumes it permanently. Cancelled jobs owe a refund.
+    for (const auto &entry : t.history) {
+      if (entry.tick != w.tick)
+        continue;
+      for (const auto &job : held)
+        if (entry.ticket == job.ticket && entry.reason == job.receipt)
+          consumed += job.logs;
+      // Keep independent receipts after the opening balance separate
+      // from the envoy's Recovered entries, even on the delivery tick.
+      if (entry.tick > offer.tick && entry.good == offer.good) {
+        if (entry.reason == Entry::Stored || entry.reason == Entry::Imported)
+          tradeAndWork += entry.quantity;
+        if (entry.reason == Entry::Materials)
+          tradeAndWork -= entry.quantity;
+      }
+    }
+    held.clear();
+    int reserved = 0;
+    for (const auto &r : t.adults) {
+      const auto &a = r.agreement;
+      const int logs = a.wood + a.craft.inputs[Resource::Wood];
+      if (!a.active() || !logs)
+        continue;
+      Entry receipt;
+      switch (r.job) {
+      case Job::Cook: receipt = Entry::Cooked; break;
+      case Job::Smith: receipt = Entry::Forged; break;
+      case Job::Archer: receipt = Entry::Equipped; break;
+      case Job::Weave: receipt = Entry::Dyed; break;
+      case Job::Tan: receipt = Entry::Tanned; break;
+      default: check(false, "unknown use of reserved timber"); continue;
+      }
+      const int expected = r.job == Job::Archer ? bowTimber : r.job == Job::Smith ? 2 : 1;
+      check(a.ticket && logs == expected, "invalid timber reservation");
+      held.push_back({a.ticket, logs, receipt});
+      reserved += logs;
+    }
+    return stock + reserved + consumed - tradeAndWork;
+  }
 
   bool waiting(const Session &s) const {
     // Pause just at the declaration so the guest can inspect and answer it.
@@ -93,7 +144,7 @@ struct Settlement {
             "no public mandate for these terms");
       offer = {c.reason, c.since, std::min(c.cause()->shortage(), WarCouncil::termsLimit)};
       before = t.balance(w.sides[1], c.reason);
-      atHome = t.balance(w.sides[0], c.reason);
+      atHome = domesticStock(t, w);
       check(!c.carried && !c.delivered && !c.pledged, "cargo before acceptance");
       return;
     }
@@ -104,7 +155,7 @@ struct Settlement {
       accepted = true;
     }
     if (!returned)
-      check(t.balance(w.sides[0], c.reason) == atHome + c.delivered, "treasury credited before delivery");
+      check(domesticStock(t, w) == atHome + c.delivered, "treasury credited before delivery");
     int cargo = 0, count = 0;
     for (const auto &r : t.adults) {
       if (r.post.duty != Duty::Expedition)

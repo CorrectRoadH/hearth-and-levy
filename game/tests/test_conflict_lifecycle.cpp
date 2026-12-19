@@ -15,7 +15,20 @@ void surrender(int seats, int ticks) {
     host.step();
   auto &loser = host.view(1);
   check(!loser.homes.empty(), "missing homes before defeat");
-  issue(host, 0, {Verb::Possess, 0, host.view(0).adults.front().id});
+  // By the second council meeting the first resident can already be
+  // carrying a purchase. Leave that delivery intact and take control
+  // of a free resident before checking victory releases control.
+  const auto &town = host.view(0);
+  const auto available = [&](const Resident &r) {
+    return !r.fitting && !r.visit.carrying() && !town.committed(r);
+  };
+  if (!available(town.adults.front()))
+    check(!host.request(0, {Verb::Possess, 0, town.adults.front().id}).empty() &&
+              !town.control.resident, "took control during a protected delivery");
+  const auto actor = std::ranges::find_if(town.adults, available);
+  check(actor != town.adults.end(), "no resident available for control");
+  issue(host, 0, {Verb::Possess, 0, actor->id});
+  check(town.control.resident == actor->id, "no direct control before victory");
   issue(host, 1, {Verb::Surrender});
   // When this was the last opposing team, step() does nothing. The guest
   // must still be able to decode the host's final private ledger.

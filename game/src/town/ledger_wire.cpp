@@ -175,6 +175,18 @@ void writeLedger(Writer& s,const TownView& t){
     s.small(t.control.stamina);
     s.integer(t.control.feedback+1);
     s.byte(int(t.control.result));
+    const auto& q=t.counter;
+    s.small(q.site);
+    if(q.site){
+      s.byte(int(q.crop));s.byte(q.timber);
+      s.byte(int(q.freight));s.byte(q.quantity);s.byte(q.buy);
+      const bool desk=q.lines[int(Resource::Food)].buyPrice!=0;
+      s.byte(desk);
+      if(desk)for(auto g:goods){
+        const auto& line=q.lines[int(g)];
+        s.byte(line.buy);s.byte(line.buyPrice);s.byte(line.sell);s.byte(line.sellPrice);
+      }
+    }
   }
   auto life=[&](auto& person){
     s.integer(person.born+1);
@@ -225,7 +237,7 @@ void writeLedger(Writer& s,const TownView& t){
   s.byte(int(t.plans.size()));
   for(auto& plan:t.plans){
     s.byte(int(plan.kind));s.point(plan.site);
-    if(plan.kind==Kind::Wall){s.byte(plan.sections);s.point(plan.along);}
+    if(fortification(plan.kind)){s.byte(plan.sections);s.point(plan.along);}
   }
   s.small(int(t.homes.size()));
   for(auto& home:t.homes){s.small(home.house);s.integer(home.family);bag(home.stock);}
@@ -266,7 +278,7 @@ void writeLedger(Writer& s,const TownView& t){
     }
     bag(r.possessions);
     for(auto& piece:r.clothes)item(piece);
-    order(r.preferenceOrder);order(r.want);s.integer(r.fitting);s.integer(r.budget);
+    order(r.preferenceOrder);order(r.want);s.integer(r.fitting);s.integer(r.budget);s.small(r.commissionLimit);
     const auto& a=r.agreement;
     s.byte(int(a.pact));
     if(a.active()){
@@ -300,16 +312,30 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     if(!skill.valid(rules))throw Error{};
     if(person.born>=0&&(!person.parents[0]||!person.parents[1]||person.parents[0]==person.parents[1]))throw Error{};
   };
-  t.control={};
+  auto flag=[&](){int bit=r.byte();if(bit>1)throw Error{};return bit==1;};
+  t.control={};t.counter={};
   t.control.resident=id(r);
   if(t.control.resident){
     t.control.stamina=r.small();
     t.control.feedback=bounded(r,tick+1)-1;
     t.control.result=Result(r.byte());
     if(t.control.stamina>drive::full||t.control.result>=Result::Count)throw Error{};
+    auto& q=t.counter;
+    q.site=id(r);
+    if(q.site){
+      q.crop=Resource(r.byte());q.timber=flag();
+      q.freight=Resource(r.byte());q.quantity=r.byte();q.buy=flag();
+      if((q.crop!=Resource::Count&&!crop(q.crop))||q.quantity>18||
+         (q.quantity?!merchandise(q.freight):q.freight!=Resource::Count))throw Error{};
+      if(flag())for(auto g:goods){
+        auto& line=q.lines[int(g)];
+        line={r.byte(),r.byte(),r.byte(),r.byte()};
+        if(line.buy>18||line.sell>18||!line.buyPrice||!line.sellPrice||line.buyPrice>25||line.sellPrice>25)
+          throw Error{};
+      }
+    }
   }
   auto count=[&](){return bounded(r,1000000000);};
-  auto flag=[&](){int bit=r.byte();if(bit>1)throw Error{};return bit==1;};
   auto bag=[&](Inventory& inventory){
     for(int& n:inventory.amounts)n=count();
   };
@@ -372,9 +398,10 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     plan={};plan.kind=Kind(r.byte());
     if(!building(plan.kind))throw Error{};
     plan.site=r.point();
-    if(plan.kind==Kind::Wall){
+    if(fortification(plan.kind)){
       plan.sections=r.byte();plan.along=r.point();
       if(plan.sections<1||plan.sections>Proposal::maximum||std::abs(plan.along.sq()-1.f)>.0001f)throw Error{};
+      if(plan.kind==Kind::Gate&&plan.sections!=1)throw Error{};
       auto end=plan.at(plan.sections-1);
       if(std::abs(end.x)>edge||std::abs(end.z)>edge)throw Error{};
     }
@@ -480,14 +507,15 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     bag(person.possessions);
     for(auto& piece:person.clothes)item(piece);
     order(person.preferenceOrder);order(person.want);
-    person.fitting=bounded(r,t.nextTicket-1);person.budget=count();
+    person.fitting=bounded(r,t.nextTicket-1);person.budget=count();person.commissionLimit=r.small();
+    if(person.commissionLimit&&!person.preferenceOrder.active())throw Error{};
     if(person.possessions[Resource::Gold])throw Error{};
     auto& a=person.agreement;
     a={};a.pact=Pact(r.byte());
     if(a.pact>=Pact::Count)throw Error{};
     if(a.active()){
       a.stage=Delivery(r.byte());a.good=Resource(r.byte());
-      a.ticket=bounded(r,t.nextTicket-1);a.begin=bounded(r,tick);a.due=bounded(r,tick+Community::day);
+      a.ticket=bounded(r,t.nextTicket-1);a.begin=bounded(r,tick);a.due=bounded(r,tick+3*Community::day);
       a.quota=r.small();a.progress=r.small();a.coins=r.byte();a.meals=r.byte();a.share=flag();a.price=r.byte();
       if(a.share&&(a.pact!=Pact::Service||a.coins||a.meals||
          (person.job!=Job::Food&&person.job!=Job::Cook&&person.job!=Job::Sow)))throw Error{};

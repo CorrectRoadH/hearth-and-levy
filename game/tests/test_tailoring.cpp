@@ -11,9 +11,12 @@ struct Workshop:Game{
   int pasture=spawn(Pasture,{0,10});
   int loom=spawn(Weaver,{5,-9});
   int vats=spawn(Tannery,{-6,-9});
-  int shop=spawn(Tailor,{-11,11});
+  // Keep the loom, vats and tailor in one workshop district. The paid
+  // handoff and the buyer's walk home must fit before the night shift.
+  int shop=spawn(Tailor,{-1,-8});
   int buyer=t.adults[2].id;
   Workshop(){
+    keepBystanders=true;
     spawn(Market,{1,-15});spawn(Farm,{-11,-2});
     send({Verb::Charter,int(Charter::Wages)});
     send({Verb::Reserve,int(Resource::Wood),160});
@@ -117,12 +120,16 @@ void runningTown(){
   check(host.request(0,{Verb::Pledge,int(Job::Shepherd),1}).empty(),"shepherd incentive");
   int initial=coins(w,host);
   bool wore=false,flockGrew=false,loom=false;
-  for(int n=0;n<Community::day*6;n++){
+  // A fresh settlement first feeds and houses its founders. Allow the
+  // same growth window as the long-running household test, ending once
+  // the first whole wool-to-garment chain and a birth have been observed.
+  for(int n=0;n<Community::day*24;n++){
     host.step();
     if(w.tick%tickRate)continue;
     check(coins(w,host)==initial,"profit minted in autonomous town");
     wore|=t.textiles.made>0;flockGrew|=t.textiles.births>0;
     for(auto& r:t.adults)loom|=r.job==Job::Weave;
+    if(wore&&flockGrew&&loom&&t.textiles.shorn>0)break;
     if(n%(Community::day)==tickRate-1)std::printf("day %d, sheep %zu, shorn %d, loom %d, tailor %d, sewn %d\n",
       n/Community::day+1,w.sheep.size(),t.textiles.shorn,w.count(0,Weaver),w.count(0,Tailor),t.textiles.made);
   }

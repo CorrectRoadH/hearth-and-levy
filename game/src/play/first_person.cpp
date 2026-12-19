@@ -1,4 +1,5 @@
 #include "first_person.hpp"
+#include "counter.hpp"
 #include "terrain.hpp"
 
 namespace battle::rts {
@@ -64,13 +65,13 @@ void FirstPerson::captureMouse() {
 
 void FirstPerson::reset() {
   if (active() && session.mode == Mode::Local)
-    session.speed = oldSpeed;
+    session.rate(oldSpeed);
   releaseMouse();
   screen.subject = 0;
   screen.sway = {};
   screen.lens.vertical_fov = 0;
   screen.brace = screen.dash = 0;
-  keys = requested = 0;
+  keys = requested = counterSite = counterIndex = 0;
   last = -1;
   since = wait = 0;
   waiting = exiting = overrideLook = false;
@@ -89,6 +90,7 @@ void FirstPerson::request(int id) {
   }
   if (session.world->finished() || session.ledger()->control.resident)
     return;
+  counterSite = counterIndex = 0;
   requested = id;
   waiting = true;
   wait = 0;
@@ -110,15 +112,69 @@ void FirstPerson::stop() {
   if (exiting)
     return;
   releaseMouse();
-  keys = 0;
+  keys = counterSite = counterIndex = 0;
   exiting = true;
   if (session.world)
     session.command({Verb::Relinquish, 0, screen.subject ? screen.subject : requested});
 }
 
-bool FirstPerson::input(const Input &e) {
+bool FirstPerson::counterInput(const Input &e) {
+  const bool down = e.event == WM_KEYDOWN;
+  if (!counterSite && !(down && e.key == 'R'))
+    return false;
+  if (down && (e.key == VK_ESCAPE || (counterSite && e.key == 'R'))) {
+    counterSite = 0;
+    return true;
+  }
+  if ((down &&
+       (e.key == VK_TAB || e.key == VK_SPACE || (button(UINT(e.key)) & ~(drive::Use | drive::Personal)))) ||
+      e.event == WM_LBUTTONDOWN || e.event == WM_RBUTTONDOWN) {
+    counterSite = 0;
+    return false;
+  }
+  bool cycle = e.event == WM_MOUSEWHEEL || (down && (e.key == VK_LEFT || e.key == VK_RIGHT));
+  bool action = down && (e.key == 'E' || e.key == 'F' || e.key == 'Q');
+  if (!cycle && !action && !(down && e.key == 'R'))
+    return false;
+  const auto *t = session.ledger();
+  if (!t || session.paused || keys || !session.world->valid(screen.subject)) {
+    counterSite = 0;
+    return true;
+  }
+  const auto &w = *session.world;
+  const auto &u = w.objects[screen.subject];
+  const int site = counterAt(w, *t, u, yaw, pitch);
+  if (down && e.key == 'R') {
+    counterSite = site;
+    counterIndex = 0;
+    return true;
+  }
+  if (site != counterSite) {
+    counterSite = 0;
+    return true;
+  }
+  const auto page = counterPage(w, *t, u, site, counterIndex);
+  if (cycle) {
+    bool prev = down ? e.key == VK_LEFT : GET_WHEEL_DELTA_WPARAM(e.key) > 0;
+    counterIndex = (page.index + (prev ? page.count - 1 : 1)) % page.count;
+  } else if (auto next = page.jump(int(e.key)); next >= 0) {
+    counterIndex = next;
+  } else if (auto *command = page.order(int(e.key))) {
+    // Align the host's most recent input with the reticle, even for a turn
+    // and a purchase arriving in the same TCP batch.
+    send();
+    session.command(*command);
+  }
+  return true;
+}
+
+bool FirstPerson::input(const Input &e, bool hud) {
   if (!active() && !waiting)
     return false;
+  if (!hud)
+    counterSite = 0;
+  if (active() && !exiting && hud && counterInput(e))
+    return true;
   if (e.event == WM_KILLFOCUS || (e.event == WM_KEYDOWN && (e.key == 'V' || e.key == VK_ESCAPE))) {
     stop();
     return true;
@@ -131,6 +187,15 @@ bool FirstPerson::input(const Input &e) {
     session.pause(!session.paused);
     if (!session.paused)
       send();
+    return true;
+  }
+  if (session.world->valid(screen.subject) && session.world->objects[screen.subject].inside) {
+    if (e.event == WM_KEYDOWN && e.key == 'E' && !session.paused) {
+      if (const auto *t = session.ledger())
+        if (const auto *r = t->find(screen.subject))
+          session.command(
+              counterOrder(*t, *r, session.world->objects[screen.subject].inside, CounterAction::Leave));
+    }
     return true;
   }
   if (e.event == WM_INPUT) {
@@ -185,7 +250,7 @@ bool FirstPerson::update(float dt) {
   if (!active()) {
     oldSpeed = session.speed;
     if (session.mode == Mode::Local)
-      session.speed = 1;
+      session.rate(1);
     screen.subject = u.id;
     waiting = false;
     if (!overrideLook) {
@@ -194,6 +259,13 @@ bool FirstPerson::update(float dt) {
     }
     since = 0;
   }
+  if (u.inside) {
+    keys = counterSite = counterIndex = 0;
+    yaw = u.angle;
+    pitch = -.09f;
+  }
+  if (counterSite && (session.paused || counterAt(w, *t, u, yaw, pitch) != counterSite))
+    counterSite = 0;
   if (!exiting) {
     captureMouse();
     if (last != w.tick)
@@ -201,8 +273,9 @@ bool FirstPerson::update(float dt) {
   }
   since += dt;
   const float a = session.alpha;
-  const float pace = std::min(1.f, distance(u.p, u.prev) * tickRate / 3.18f);
-  const float gait = u.gait - distance(u.p, u.prev) * (1 - a) * 4.31f;
+  const auto travel = u.lastStride.between(u.stride, a);
+  const float pace = travel.amount * (.54f + .46f * travel.run);
+  const float gait = travel.phase * 2 * pi;
   const float anim = std::max(0.f, w.tick - 1 + a);
   const float aim = u.kind == Kind::Bowman && u.stance == Stance::WindUp ? ease(exertion(u, anim)) : 0;
   float dtSafe = std::clamp(dt, 0.f, .07f);

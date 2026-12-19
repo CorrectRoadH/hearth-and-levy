@@ -39,6 +39,15 @@ Loadout loadout(Kind role,Faction faction,int style,Kind target,bool working,boo
   }
   c=Clothing::harness(style);
   set.gear=Equipment::infantry(style);
+  if(faction==Faction::Barbarian){
+    // Axe and round shield already have a dedicated fighting grip.
+    // Keep the issued cuirass, with wool trousers and leather boots.
+    c.head=Headwear::Helm;
+    c.cuisses=c.greaves=c.sabatons=false;
+    c.cloak=Cloak::Mantle;
+    c.gloves=Gloves::Leather;
+    set.gear={Weapon::Axe,Shield::Round};
+  }
   if(role==Kind::Bowman){
     set.gear={Weapon::Bow,Shield::None};
     c.standard=false;c.cloak=Cloak::None;

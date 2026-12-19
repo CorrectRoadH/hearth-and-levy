@@ -25,6 +25,9 @@ class Session {
   void say(std::string text);
   void command(Command cmd);
   void pause(bool value);
+  bool rate(float value);
+  void cycleRate(int direction=1);
+  static constexpr std::array<float,4> speeds{.5f,1.f,2.f,4.f};
   void update(double seconds);
   bool save(const std::filesystem::path& file);
   bool load(const std::filesystem::path& file);

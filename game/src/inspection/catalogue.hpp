@@ -108,7 +108,8 @@ inline void prepare(Motion &m, const Clip &c, int frame, int row) {
                                               : forward * (-1.f);
   }
   m.velocity = forward * speed;
-  m.running = speed * .26f;
+  if(speed>0)m.travel.advance(speed*step,step,m.scale());
+  m.running = m.travel.amount*(.36f+.64f*m.travel.run);
   m.gait = speed * time / (.36f * m.scale());
   m.p = m.previous = c.study == Fall ? Point{row ? 1.88f : -1.88f, 0} : Point{row ? 1.04f : -1.37f, 0};
   // Keep the camera fixed relative to a moving actor, preserving world foot plants.

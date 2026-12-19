@@ -17,7 +17,7 @@ inline wire::Bytes read(const std::filesystem::path &path) {
     throw wire::Error{};
   // The previous checkpoint used the same solo skirmish format. This
   // exception is local to files and never applies to network traffic.
-  if (raw[0] == 0x15 && raw[1] == 0x54 && raw[2] == 0x54 && raw[3] == 0x42 &&
+  if ((raw[0] == 0x15 || raw[0] == 0x16) && raw[1] == 0x54 && raw[2] == 0x54 && raw[3] == 0x42 &&
       raw[4] == int(wire::Message::Save))
     raw[0] = uint8_t(wire::protocol & 0xffu);
   return raw;

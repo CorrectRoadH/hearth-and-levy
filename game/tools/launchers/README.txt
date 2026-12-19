@@ -1,7 +1,7 @@
-iso-battle
+Hearth & Levy
 
 Extract the entire ZIP. Keep the art folder and both game DLLs beside
-battle.exe. Open battle.exe or Lobby.cmd to host, join or play locally.
+HearthAndLevy.exe. Open HearthAndLevy.exe or Lobby.cmd to host, join or play locally.
 
 Windows requirements
 
@@ -44,7 +44,7 @@ Save and resume
   Ready up, then select Resume LAN. The host presses Space to continue.
   Keep using the same game build. The save holds up to six game hours
   and 500,000 orders. The host keeps the private files under
-  %LOCALAPPDATA%\iso-battle\saves.
+  %LOCALAPPDATA%\HearthAndLevy\saves.
 
 Town controls
 
@@ -61,11 +61,11 @@ Town controls
 
 Sources and licences
 
-  The MIT licences for the game, renderer, TreeGen and garment tools
-  are in the licences folder. SHA256SUMS.txt lists the packaged files.
+  TreeGen's contributor notice is in licences/treegen.txt.
+  SHA256SUMS.txt lists the packaged files.
 
-  iso-battle
-  https://github.com/SamG-Coder/iso-battle
+  Hearth & Levy
+  https://github.com/SamG-Coder/hearth-and-levy
 
   Engine and landscape helpers derived from iso-native
   https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf

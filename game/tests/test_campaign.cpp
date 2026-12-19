@@ -304,6 +304,10 @@ void timberTerms(bool guarded) {
   auto &town = host.view(0);
   auto &logs = s.w.sides[0].stock[1];
   auto wood = int(Resource::Wood);
+  // Provision the defender's hearths before measuring the treaty reserve.
+  // Recalling a shopper must not add an unrelated fuel bill halfway through.
+  for (auto &family : const_cast<TownView &>(town).families)
+    family.firewood = fuelCost(House);
   // Both councils want a tower. The defender lacks stone, the attacker timber.
   check(host.request(0, {Verb::Plan, int(Tower), 0, {-34, -10}}).empty(), "defender's project");
   s.w.sides[1].stock[1] = 0;
@@ -364,6 +368,11 @@ void protectMeals() {
   auto &town = const_cast<TownView &>(s.host.view(0));
   auto n = town.war.incoming[1];
   check(n.good == Resource::Food && n.quantity, "expected food claim");
+  // Settle any duty ration before measuring the two meals per person
+  // that must remain in the treasury throughout this negotiation.
+  const int worker = town.adults.front().id;
+  check(s.host.request(0, {Verb::Stop, 0, 0, {}, {worker}}).empty(), "release duty ration");
+  check(s.host.request(0, {Verb::Hold, 0, 0, {}, {worker}}).empty(), "hold during food terms");
   auto &f = town.families.front();
   f.pantry = 20;
   for (int i = 0; i < 2; ++i)

@@ -22,7 +22,7 @@ void Council::smoke(HWND window,int frame){
     if(!frame){
       smokeBefore=-16;
       smokeSave=std::filesystem::temp_directory_path()/
-        ("iso-battle-smoke-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())+".town");
+        ("hearth-and-levy-smoke-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())+".town");
       require(!std::filesystem::exists(smokeSave),"Save test requires an empty slot");
       smokeActor=world().tick;
       click(201,344);return;
@@ -96,7 +96,12 @@ void Council::smoke(HWND window,int frame){
     const float y=(g.height-740)*.5f;
     const float row=y+(host?527:465);
     auto& s=session.settings;
-    if(!frame){smokeBefore=-7;click(443,row+42);return;}
+    if(!frame){
+      smokeBefore=-7;smokeHouse=!host&&!localSetup;
+      if(smokeHouse){click(464,y+288);return;}
+    }
+    frame-=smokeHouse;
+    if(!frame){require(host||localSetup,"Local game options");click(443,row+42);return;}
     if(frame==1){require(s.map==Map::Frontier,"Choose Frontier");click(265,row+91);return;}
     if(frame==2){require(s.limit==80,"Small town limit");click(327,row+91);return;}
     if(frame==3){require(s.limit==120,"Medium town limit");click(387,row+91);return;}

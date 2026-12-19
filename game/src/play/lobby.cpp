@@ -13,16 +13,18 @@ std::filesystem::path townSlot(Mode mode){
     if(_wdupenv_s(&value,&chars,L"LOCALAPPDATA")||!value)return {};
     const std::unique_ptr<wchar_t,decltype(&std::free)> root(value,&std::free);
     if(chars<2)return {};
-    return std::filesystem::path(root.get())/"iso-battle"/"saves";
+    return std::filesystem::path(root.get())/"HearthAndLevy"/"saves";
   }();
   if(folder.empty())return {};
-  return folder/(mode==Mode::Host?"hosted.town":"local.town");
+  // Managed campaigns replay the founding seed. Keep incompatible
+  // worlds from the earlier map available to their original executable.
+  return folder/format("{}.v{}.town",mode==Mode::Host?"hosted":"local",wire::protocol&255);
 }
 bool savedTown(const std::filesystem::path& file){
   std::error_code error;
   return std::filesystem::is_regular_file(file,error);
 }
-void nextFaction(Slot& p){p.faction=Faction((int(p.faction)+1)%int(Faction::Count));}
+void nextFaction(Slot& p){p.faction=Faction((int(p.faction)+1)%factionCount(p.seat));}
 }
 
 void configureLocalRivals(Settings& settings,int rivals){
@@ -30,6 +32,7 @@ void configureLocalRivals(Settings& settings,int rivals){
   for(int i=1;i<players;++i){
     auto& slot=settings.slots[i];
     slot.seat=i<=rivals?Seat::Normal:Seat::Open;
+    if(!slot.validFaction())slot.faction=Faction::Medieval;
     slot.ready=slot.bot();
     // In local four-town Muster the two settlements on each flank are allies.
     slot.team=(settings.slots[0].team+(settings.muster&&rivals==3?i%2:i))%players;
@@ -112,7 +115,7 @@ void Council::lobby(){
   g.fade({0,0,860,g.height},0x071217,.83f);
   panel({78,y,543,740});
   g.mark(own.faction==Faction::Medieval?Mark::Castle:own.faction==Faction::Rome?Mark::Eagle:Mark::Helmet,{140,y+75},60,gold);
-  g.label(191,y+46,"ISO-BATTLE");
+  g.label(191,y+46,"HEARTH & LEVY");
   auto headingText=mode==Mode::Local?(s.muster?"Lead an army":s.map==Map::Frontier?"Lead a town":"Found a town"):
              mode==Mode::Connecting?"Connecting":"Town lobby";
   g.text(188,y+89,headingText,cream,Font::Large);
@@ -155,43 +158,70 @@ void Council::lobby(){
     g.label(365,y+177,"FACTION");
     field({117,y+197,227,46},nickname,Field::Name);
     button({365,y+197,217,46},format("{}   >",name(own.faction)),pickFaction);
-    g.label(117,y+279,"MULTIPLAYER");
-    g.text(582,y+279,"Up to four towns",muted,Font::Tiny,Aln::Right);
-    button({117,y+299,465,48},"Host on LAN",[this,changeName]{
-      changeName();
-      if(session.host()){
-        // A host returning from a local match starts with every guest seat open.
-        for(int i=1;i<players;++i){
-          auto& guest=session.settings.slots[i];
-          guest.seat=Seat::Open;
-          guest.ready=false;
-        }
-        addresses=localAddresses();session.changed();
-      }
-    },true);
-    g.label(117,y+375,"HOST ADDRESS");
-    g.text(582,y+375,"Enter the host's IPv4 address and port",muted,Font::Tiny,Aln::Right);
-    field({117,y+393,292,46},address,Field::Address);
-    button({421,y+393,161,46},"Join town",[this,changeName]{
-      changeName();session.join(address,nickname,session.settings.slots[0].faction);
-    });
-    g.rect({117,y+454,465,1},line);
-    matchRules(y+465);
-    g.label(117,y+605,s.muster?"AI TOWNS":"AI RIVALS");
-    for(int n=1;n<players;++n){
-      button({241+62.f*(n-1),y+587,56,36},std::array{"One","Two","Three"}[n-1],
-        [this,n]{localRivals=n;},localRivals==n,
-        s.muster&&n==3?"Lead one town alongside an ally against two rivals.":
-                           format("Lead one of {} independent towns in local play",n+1));
-    }
-    g.text(582,y+605,s.muster&&localRivals==3?"Two vs two":"Local play only",muted,Font::Tiny,Aln::Right);
-    button({117,y+636,319,50},format("{}   /   {} towns",s.muster?"Muster armies":"Start local game",localRivals+1),[this,changeName]{
+    auto launch=[this,changeName]{
       changeName();
       configureLocalRivals(session.settings,localRivals);
       session.startFromLobby();
-    });
+    };
+    button({117,y+268,228,42},"Multiplayer",[this]{localSetup=false;focus=Field::None;},!localSetup,
+           "Host or join a town on your network");
+    button({354,y+268,228,42},"Local game",[this]{localSetup=true;focus=Field::None;},localSetup,
+           "Choose a map and rival towns");
+    if(!localSetup){
+      g.mark(Mark::Castle,{141,y+361},37);
+      g.text(181,y+351,"Host a match",cream,Font::Button);
+      g.text(181,y+376,"Choose the map, teams and up to four towns.",muted);
+      button({117,y+400,465,48},"Host on LAN",[this,changeName]{
+        changeName();
+        auto previous=session.settings;
+        for(int i=1;i<players;++i){
+          auto& guest=session.settings.slots[i];
+          guest.seat=Seat::Open;
+          if(!guest.validFaction())guest.faction=Faction::Medieval;
+          guest.ready=false;
+        }
+        if(session.host()){
+          addresses=localAddresses();session.changed();
+        }else session.settings=std::move(previous);
+      },true);
+      g.rect({117,y+481,465,1},line,.65f);
+      g.mark(Mark::Flag,{141,y+526},34);
+      g.text(181,y+514,"Join by address",cream,Font::Button);
+      g.text(181,y+539,"Enter the host's IPv4 address and port.",muted);
+      field({117,y+563,292,46},address,Field::Address);
+      button({421,y+563,161,46},"Join town",[this,changeName]{
+        changeName();session.join(address,nickname,session.settings.slots[0].faction);
+      },false,"Get the address from the host's town lobby",!address.empty());
+      button({117,y+636,319,50},format("Quick game    /    {}",s.muster?"Muster":name(s.map)),
+             launch,false,"Play locally with the current settings");
+    }else{
+      auto &rival=s.slots[1];
+      g.label(117,y+353,"FIRST RIVAL");
+      button({241,y+333,165,38},format("{}   >",name(rival.faction)),[this]{
+        auto& ai=session.settings.slots[1];ai.seat=Seat::Normal;ai.ready=true;nextFaction(ai);
+      },false,"Cycle the first AI rival's culture. Barbarian is an AI faction.");
+      g.text(117,y+392,rival.raiders()?"Barbarian raiders favour timber and an early watch.":
+        s.muster?"Begin with troops trained and ready for orders.":
+        s.map==Map::Frontier?"Start with 64 adults, workshops and a timber shortage.":
+        "Found a town with eight people in four households.",cream);
+      g.text(117,y+422,s.muster&&localRivals==3?"Two teams of two towns face each other across the map.":objective(s.map),
+             muted,Font::Tiny);
+      g.rect({117,y+449,465,1},line,.65f);
+      matchRules(y+465);
+      g.label(117,y+605,s.muster?"AI TOWNS":"AI RIVALS");
+      for(int n=1;n<players;++n){
+        button({241+62.f*(n-1),y+587,56,36},std::array{"One","Two","Three"}[n-1],
+           [this,n]{localRivals=n;},localRivals==n,
+           s.muster&&n==3?"Lead one town alongside an ally against two rivals.":
+                              format("Lead one of {} independent towns in local play",n+1));
+      }
+      g.text(582,y+605,s.muster&&localRivals==3?"Two vs two":"Independent towns",muted,Font::Tiny,Aln::Right);
+      button({117,y+636,319,50},format("{}   /   {} towns",s.muster?"Muster armies":"Start local game",
+              localRivals+1),launch,true);
+    }
     button({451,y+636,131,50},"Quit",[]{open=false;});
-    g.text(117,y+710,"On LAN, choose players or AI for each seat in the lobby.",dim,Font::Tiny);
+    g.text(117,y+710,localSetup?"Your town runs locally. Pause or change speed as host.":
+        "On LAN, everyone uses the same game version.",dim,Font::Tiny);
     return;
   }
   if(mode==Mode::Connecting){
@@ -220,6 +250,7 @@ void Council::lobby(){
       button({117,row,142,38},name(p.seat),[this,i]{
         auto& p=session.settings.slots[i];
         p.seat=p.seat==Seat::Open?Seat::Easy:p.seat==Seat::Closed?Seat::Open:Seat(int(p.seat)+1);
+        if(!p.validFaction())p.faction=Faction::Medieval;
         p.ready=p.bot();session.changed();
       },false,"Cycle open, AI difficulty and closed seats",host);
     }
@@ -227,7 +258,7 @@ void Council::lobby(){
     button({271,row,129,38},name(p.faction),[this,i,pickFaction]{
       if(i==session.local)pickFaction();
       else{nextFaction(session.settings.slots[i]);session.changed();}
-    },false,"Choose a faction",session.local==i||(host&&p.bot()));
+    },false,p.raiders()?"Barbarian raiders prioritise timber and training.":"Choose a faction",session.local==i||(host&&p.bot()));
     button({422,row,63,38},std::to_string(p.team+1),[this,i]{
       auto& entry=session.settings.slots[i];entry.team=(entry.team+1)%players;
       if(i&&entry.seat==Seat::Human)entry.ready=false;
@@ -291,8 +322,8 @@ void Council::menu(){
         lan?"Save all towns. Rejoin the host in the same seats to continue.":"Resume from the main menu.");
   }
   const float exitY=canSave?424.f:375.f;
-  button({42,exitY-49,349,38},session.authority()?"Return everyone to lobby":"Leave match",[this]{
-    if(session.authority())session.lobby();else session.leave();page=Page::Town;
+  button({42,exitY-49,349,38},session.mode==Mode::Local?"Return to lobby":session.authority()?"Return everyone to lobby":"Leave match",[this]{
+    if(session.authority())session.lobby();else session.leave();page=Page::None;
   });
   button({42,exitY,349,38},"Exit game",[]{open=false;});
 }

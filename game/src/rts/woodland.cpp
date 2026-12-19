@@ -1,4 +1,7 @@
 #include "woodland.hpp"
+#include "field_rows.hpp"
+#include "homes.hpp"
+#include "town/layout.hpp"
 
 namespace battle::rts {
 namespace {
@@ -7,8 +10,8 @@ using Kind::Tree;
 using Kind::Berries;
 using Kind::Crag;
 using Kind::Farm;
-using Kind::Wall;
-std::vector<Planting> planting(const Object& o,uint32_t seed,bool empty) {
+std::vector<Planting> planting(const Object& o,const Settings& config,bool empty) {
+  uint32_t seed=hash(o.id+config.seed);
   std::vector<Planting> group;
   auto dice=[&](){return random(++seed);};
   auto part=[&](FloraKind kind,Point at,float scale,float sink=0.f){
@@ -23,6 +26,15 @@ std::vector<Planting> planting(const Object& o,uint32_t seed,bool empty) {
                    form<.82f?Pine:form<.9f?Poplar:form<.956f?Apple:Maple;
     float size=(kind==Hawthorn||kind==Apple?.97f:kind==Oak?.454f:kind==Poplar?.449f:.501f)
                *(.807f+.411f*dice());
+    // Younger trees at the lip of the clearing leave the first arrivals
+    // visible from above. Use only the public seed and regions, so hosts
+    // and guests see identical crowns even before a town is discovered.
+    if(config.map!=Map::Frontier){
+      const auto regions=config.startingRegions();
+      float metres=16.f;
+      for(int i=0,n=config.count();i<n;++i)metres=std::min(metres,distance(o.p,regions[i]));
+      size*=.68f+.32f*ease((metres-10.4f)/5.6f);
+    }
     if(!empty&&o.amount<=24)size*=.76f;
     part(empty?Stump:kind,o.p,empty?.33f+.21f*dice():size,.039f);
     part(LeafLitter,o.p,.75f+dice()*.46f,.006f);
@@ -52,35 +64,95 @@ std::vector<Planting> planting(const Object& o,uint32_t seed,bool empty) {
   return group;
 }
 }
+namespace {
+void groundAtSite(const Object& b,std::vector<Track>& tracks){
+  auto mark=[&](Point a,Point end,float width,Surface surface){
+    tracks.push_back({a.x,a.z,end.x,end.z,width,surface});
+  };
+  if(b.kind==Kind::Farm){
+    const FieldRows bed(b);
+    mark(bed.at(-.48f,0),bed.at(.48f,0),1.84f,Surface::Field);
+    for(int row=0;row<FieldRows::count;++row){
+      const float z=FieldRows::row(row);
+      mark(bed.at(-1.86f,z),bed.at(1.86f,z),.16f,Surface::Furrow);
+    }
+    return;
+  }
+  const bool craft=b.kind==Kind::Forge||b.kind==Kind::Tannery||b.kind==Kind::Workshop;
+  const auto surface=craft?Surface::Workshop:b.kind==Kind::Market?Surface::Market:
+                     b.kind==Kind::Pasture?Surface::Green:Surface::Yard;
+  mark(b.p,b.p,b.radius()*1.046f,surface);
+  if(b.kind==Kind::Town){
+    // Leave a common of short turf beside the keep. The gate road and
+    // the market lane leave from opposite sides of this open ground.
+    const District d(b.p);
+    mark(d.at(2.47f,5.12f),d.at(-4.37f,4.98f),2.25f,Surface::Green);
+    mark(d.at(5.47f,-2.25f),d.at(6.5f,-2.02f),1.36f,Surface::Green);
+  }
+  if(b.kind==Kind::Market){
+    // The market has an apron for the stalls, wider than a passing cart.
+    const FieldRows stall(b);
+    mark(stall.at(-1.84f,2.67f),stall.at(1.84f,2.67f),1.97f,Surface::Market);
+  }
+  if(b.kind==Kind::Gate){
+    Point axis{std::sin(b.angle),std::cos(b.angle)};
+    mark(b.p-axis*2.8f,b.p+axis*2.8f,1.29f,Surface::Cart);
+  }
+}
+}
+
 void Woodland::roads(const World& w,std::vector<Track>& tracks){
   clearedSites.resize(w.objects.size());
+  // A new foundation is immediate. Batch later colour changes into no
+  // more than two streets per second rather than refreshing every frame.
+  constexpr uint8_t yard=1, paved=2, done=paved+3;
+  int repaint=lastTick>=0&&w.tick/tickRate!=lastTick/tickRate?2:0;
   for(int id:w.structures){
     const auto& o=w.objects[id];
-    if(clearedSites[id]||!o.alive())continue;
+    auto& stage=clearedSites[id];
+    if(stage==done||!o.alive())continue;
     if(local>=0&&o.owner!=local&&w.config.fog&&w.sight[local].at(o.p)!=2)continue;
-    clearedSites[id]=1;
-    auto p=o.p;
-    auto to=o.owner>=0&&(local<0||local==o.owner)?w.sides[o.owner].capital:p;
-    tracks.push_back({p.x,p.z,p.x,p.z,o.radius()*1.087f});
-    auto length=distance(to,p);
-    if(length>.1f&&length<18&&o.kind!=Wall)tracks.push_back({p.x,p.z,to.x,to.z,1.124f});
+    if(!stage){
+      groundAtSite(o,tracks);
+      stage=yard;
+      if(!w.managed&&o.owner>=0&&!fortification(o.kind)&&(local<0||local==o.owner)){
+        const auto capital=w.sides[o.owner].capital;
+        if(distance(o.p,capital)<18.f)
+          tracks.push_back({o.p.x,o.p.z,capital.x,capital.z,1.12f,Surface::Path});
+      }
+      if(fortification(o.kind)||!w.managed){stage=done;continue;}
+    }
+    const int target=paved+wearGrade(o);
+    if(stage>=target||o.street.size()<2||(stage>=paved&&!repaint))continue;
+    if(local>=0&&w.config.fog&&!seenStreet(o,w.sight[local],local))continue;
+    if(stage>=paved)--repaint;
+    auto surface=o.kind==Kind::Town||o.kind==Kind::Market?Surface::Market:Surface::Path;
+    float width=streetWidth(o.kind);
+    // The first segment reaches right across the threshold. The following
+    // knots are the very same lane that the host marked for navigation.
+    while(stage<target){
+      const int grade=++stage-paved;
+      Point a=residence(o.kind)?homeDoor(o,w.config.slots[o.owner].faction):o.p;
+      float span=grade?width*(.43f+.14f*grade):width;
+      bool threshold=true;
+      for(auto b:o.street){
+        bool lane=!threshold&&(o.kind==Kind::Farm||o.kind==Kind::Pasture);
+        auto soil=grade?Surface::Worn:lane?Surface::Cart:surface;
+        float extent=lane&&!grade?1.21f:span;
+        tracks.push_back({a.x,a.z,b.x,b.z,extent,soil});
+        a=b;
+        threshold=false;
+      }
+    }
   }
 }
 void Woodland::populate(const World& w){
   current=&w;
   stands.clear();known.clear();gardens.clear();clearedSites.clear();fallen=0;lastTick=-1;
   std::vector<Track> tracks;
+  for(const auto& lane:highways(w.config))
+    tracks.push_back({lane.a.x,lane.a.z,lane.b.x,lane.b.z,lane.width,Surface::Cart});
   roads(w,tracks);
-  for(const auto& realm:w.sides)if(realm.base&&(local<0||&realm==&w.sides[local])){
-    auto p=realm.capital;
-    // The cart track meanders on the journey out of a town.
-    Point previous=p;
-    for(int i=1;i<=7;++i){
-      auto to=p*(1-i/7.f)+Point{0,1.65f*std::sin(1.29f*i)};
-      tracks.push_back({previous.x,previous.z,to.x,to.z,1.14f});
-      previous=to;
-    }
-  }
   land.reset(tracks);
 }
 void Woodland::update(const World& w,float alpha,int localPlayer){
@@ -90,10 +162,9 @@ void Woodland::update(const World& w,float alpha,int localPlayer){
   }
   bool fog=local>=0&&w.config.fog;
   if(lastTick!=w.tick){
+    std::vector<Track> tracks;
     if(lastTick>=0){
-      std::vector<Track> tracks;
       roads(w,tracks);
-      land.addTracks(tracks);
     }
     cultivated(w,fog);
     known.resize(w.objects.size());
@@ -105,7 +176,9 @@ void Woodland::update(const World& w,float alpha,int localPlayer){
       bool empty=o.kind==Farm?!o.alive()||!o.complete():!o.alive()&&(o.kind!=Tree||w.tick-o.killed>34);
       stands.push_back({o.id,empty});
       if(empty&&o.kind==Tree)++fallen;
-      land.plant(o.id,planting(o,hash(o.id+w.config.seed),empty));
+      if(o.kind==Tree||o.kind==Berries)
+        tracks.push_back({o.p.x,o.p.z,o.p.x,o.p.z,o.kind==Tree?1.35f:1.08f,Surface::Litter});
+      land.plant(o.id,planting(o,w.config,empty));
     };
     if(lastTick<0){
       for(const auto& o:w.objects)track(o);
@@ -113,6 +186,7 @@ void Woodland::update(const World& w,float alpha,int localPlayer){
       for(int id:w.sources)track(w.objects[id]);
       for(int id:w.structures)track(w.objects[id]);
     }
+    land.addTracks(tracks);
   }
   for(auto& entry:stands){
     const Object& o=w.objects[entry.id];
@@ -123,14 +197,14 @@ void Woodland::update(const World& w,float alpha,int localPlayer){
       bool empty=!o.alive()||!o.complete();
       if(entry.exhausted==empty)continue;
       entry.exhausted=empty;
-      land.plant(o.id,planting(o,hash(o.id+w.config.seed),empty));
+      land.plant(o.id,planting(o,w.config,empty));
       continue;
     }
     if(entry.exhausted&&o.kind==Tree&&o.alive()){
       entry.exhausted=false;
       entry.cut=-1;
       --fallen;
-      land.plant(o.id,planting(o,hash(o.id+w.config.seed),false));
+      land.plant(o.id,planting(o,w.config,false));
       land.tilt(o.id,0.f,o.angle);
     }
     if(entry.exhausted||o.alive())continue;
@@ -146,7 +220,7 @@ void Woodland::update(const World& w,float alpha,int localPlayer){
       ++fallen;
     }
     entry.exhausted=true;
-    land.plant(o.id,planting(o,hash(o.id+w.config.seed),true));
+    land.plant(o.id,planting(o,w.config,true));
   }
   land.flush();
   lastTick=w.tick;

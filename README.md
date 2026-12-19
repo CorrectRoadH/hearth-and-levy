@@ -1,12 +1,14 @@
-# iso-battle
+# Hearth & Levy
 
-A native isometric RTS in development for Windows. The game, Vulkan renderer and native TreeGen library build together from one checkout. Each library also builds independently.
+An isometric multiplayer RTS for Windows. Plan streets, fund work and trade with neighbouring towns. The same people who stock the market and build the houses can volunteer to defend them. Take control of a resident to work or fight in first person.
+
+[Play](#play) · [Build](#build-and-run) · [Frontier](docs/frontier.md) · [Districts and streets](docs/streets.md) · [Blender scenes](game/art/README.md)
 
 ![Original battle fighters](docs/fighters.png)
 
 ## Play
 
-Run `battle.exe` to open the multiplayer lobby. Host a town, join by address or play locally. See [Town systems](#town-systems) for controls and LAN setup. Choose [Frontier](docs/frontier.md) to govern an established settlement, answer petitions or send a trained watch to a rival store. Choose **Muster** for a Frontier match with the first twelve days of work and training already played by the host. The battle sandbox, motion viewer and Wardrobe remain available separately. Town residents and the original fighters share the [character system](game/src/people).
+Run `HearthAndLevy.exe` to open the multiplayer lobby. Host a town, join by address or play locally. See [Town systems](#town-systems) for controls and LAN setup. Choose [Frontier](docs/frontier.md) to govern an established settlement, answer petitions or send a trained watch to a rival store. Choose **Muster** for a Frontier match with the first twelve days of work and training already played by the host. The battle sandbox, motion viewer and Wardrobe remain available separately. Town residents and the original fighters share the [character system](game/src/people).
 
 | Folder | Responsibility |
 | --- | --- |
@@ -21,12 +23,12 @@ Read the [project goal](GOAL.md), [art and engineering style](STYLE.md) and [wor
 Use 64-bit Windows, a C++23 compiler supporting AVX2, CMake 3.28 or newer, the Vulkan SDK with Slang and a compatible graphics driver. The following commands use a Visual Studio multi-configuration generator.
 
 ```powershell
-git clone https://github.com/SamG-Coder/iso-battle.git
-Set-Location iso-battle
+git clone https://github.com/SamG-Coder/hearth-and-levy.git
+Set-Location hearth-and-levy
 cmake -S . -B build
 cmake --build build --config Release --parallel 8
 ctest --test-dir build -C Release --output-on-failure
-.\build\bin\Release\battle.exe
+.\build\bin\Release\HearthAndLevy.exe
 ```
 
 Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. CMake copies all five runtime packs and the item atlas from [game/art/runtime](game/art/runtime). The default Windows build links its C++ runtime statically. No other game checkout, art tool or submodule is required.
@@ -46,7 +48,7 @@ cmake --build build-treegen --config Release --parallel 8
 
 ## Sandbox
 
-Run `battle.exe --each 2048` to start the sandbox with 4,096 soldiers. Press Space to pause. The simulation resolves all contacts on a fixed 60 Hz tick. The close model has articulated plates, several helmet styles, shields, weapon grips, mail, mantles and scabbards. The path tracer renders blood, wound marks and detached limbs. Hardware rays default to two samples per pixel. Use `--spp 0` for the raster crowd fallback.
+Run `HearthAndLevy.exe --each 2048` to start the sandbox with 4,096 soldiers. Press Space to pause. The simulation resolves all contacts on a fixed 60 Hz tick. The close model has articulated plates, several helmet styles, shields, weapon grips, mail, mantles and scabbards. The path tracer renders blood, wound marks and detached limbs. Hardware rays default to two samples per pixel. Use `--spp 0` for the raster crowd fallback.
 
 | Input | Action |
 | --- | --- |
@@ -66,8 +68,8 @@ Run `battle.exe --each 2048` to start the sandbox with 4,096 soldiers. Press Spa
 Run the hidden-window input check and a reproducible offscreen stress test with these commands.
 
 ```powershell
-.\build\bin\Release\battle.exe --smoke --validate --size 1280 720
-.\build\bin\Release\battle.exe --size 2560 1440 --each 12288 --heading 0 --zoom 118 --pan --spp 2 --bench 300
+.\build\bin\Release\HearthAndLevy.exe --smoke --validate --size 1280 720
+.\build\bin\Release\HearthAndLevy.exe --size 2560 1440 --each 12288 --heading 0 --zoom 118 --pan --spp 2 --bench 300
 ```
 
 ## Character inspection
@@ -75,10 +77,10 @@ Run the hidden-window input check and a reproducible offscreen stress test with 
 The Wardrobe is a development tool. The regular executable opens the multiplayer lobby. Run these commands from the repository after building.
 
 ~~~powershell
-.\build\bin\Release\battle.exe --screen wardrobe --outfit 1
-.\build\bin\Release\battle.exe --screen company
-.\build\bin\Release\battle.exe --screen harvest
-.\build\bin\Release\battle.exe --screen clash
+.\build\bin\Release\HearthAndLevy.exe --screen wardrobe --outfit 1
+.\build\bin\Release\HearthAndLevy.exe --screen company
+.\build\bin\Release\HearthAndLevy.exe --screen harvest
+.\build\bin\Release\HearthAndLevy.exe --screen clash
 ~~~
 
 Select a preset in the Wardrobe and use the side panel to change clothing or equipment. M, F and B show the male model, female model or both. Space plays the action. Arrow keys turn the models, the mouse wheel zooms, Tab hides the controls and Escape exits.
@@ -90,8 +92,8 @@ Select a preset in the Wardrobe and use the side panel to change clothing or equ
 Launch the live C++ player directly to inspect any clip on the two original rigs. A paused seek evaluates the same foot placement, equipment and pose as the offline export.
 
 ~~~powershell
-.\build\bin\Release\battle.exe --screen motion --clip cut-right
-.\build\bin\Release\battle.exe --screen motion --clip bow --time 0.8 --paused
+.\build\bin\Release\HearthAndLevy.exe --screen motion --clip cut-right
+.\build\bin\Release\HearthAndLevy.exe --screen motion --clip bow --time 0.8 --paused
 ~~~
 
 Use `--clip fall`, `--clip fall-forward` or `--clip fall-side` to compare how the same soldier loses balance after different hits. Use Up and Down to switch clips, B for bow, C for sword and H to jump to the contact or release frame. Space toggles playback. Left and Right step by 1/60 second, S changes speed, D toggles depth, and Q and E rotate the camera. Drag the timeline to scrub, scroll to zoom and press Tab to hide the controls.
@@ -99,7 +101,7 @@ Use `--clip fall`, `--clip fall-forward` or `--clip fall-side` to compare how th
 Render the live character rigs at 60 Hz, including colour and camera depth. The example uses a local build directory with at least 10 GB free for uncompressed frames. Python needs NumPy and Pillow, and FFmpeg must be on PATH.
 
 ~~~powershell
-.\build\bin\Release\battle.exe --screen wardrobe --size 640 360 --spp 6 --review .\build\motion
+.\build\bin\Release\HearthAndLevy.exe --screen wardrobe --size 640 360 --spp 6 --review .\build\motion
 .\build\bin\Release\test_catalogue.exe | Set-Content .\build\motion\catalogue.csv -Encoding utf8
 python .\game\tools\animation_review.py .\build\motion --clean --metrics .\build\motion\catalogue.csv
 Start-Process .\build\motion\index.html
@@ -118,14 +120,14 @@ The [host](game/src/rts/session.cpp) controls time, visibility, construction, wo
 Run one of these commands from the repository root. For a LAN game, run the first command on the host and the second on the guest, replacing the example address with the host's address. The third command starts a local town.
 
 ```powershell
-.\build\bin\Release\battle.exe --host --port 27770
-.\build\bin\Release\battle.exe --join 192.168.1.8:27770
-.\build\bin\Release\battle.exe --screen town
+.\build\bin\Release\HearthAndLevy.exe --host --port 27770
+.\build\bin\Release\HearthAndLevy.exe --join 192.168.1.8:27770
+.\build\bin\Release\HearthAndLevy.exe --screen town
 ```
 
 ### Continue a town
 
-Use **Escape** to close the current panel, then **Escape** to open Match. Choose **Save town** or **Save LAN town**. Click again to replace an existing save. The host has a separate file for each mode under `%LOCALAPPDATA%\iso-battle\saves`. Keep the hosted file on the host PC. It contains orders from every player.
+Use **Escape** to close the current panel, then **Escape** to open Match. Choose **Save town** or **Save LAN town**. Click again to replace an existing save. The host has a separate file for each mode under `%LOCALAPPDATA%\HearthAndLevy\saves`. Keep the hosted file on the host PC. It contains orders from every player.
 
 * For local play, choose **Resume** on the main menu.
 * For LAN play, choose **Host on LAN**. Players should join in the original order with the same names, factions, seats and teams. Have everyone ready up, then choose **Resume LAN**. The host verifies the lobby choices. As in a new LAN match, player names are self-reported. Play with people you trust.
@@ -193,25 +195,33 @@ Choose an adult in **Residents** and press **V** or use **Take over trader** in 
 | Input | Action |
 | --- | --- |
 | Mouse, W A S D, Shift | Look, walk and sprint |
-| Hold E while stationary | Work for the town, build, repair, plant, harvest or complete the marked delivery. Press E at a market to start an approved shipment. |
+| Hold E while stationary | Work at a site, build, repair, sow, harvest, shear, cook, craft or train. Face the plant, sheep, field or workplace and follow the prompt. |
+| Tap E | Pick up an approved shipment at a market, exchange cargo at the post, deliver a load or step outside after resting. |
 | Hold F while stationary | Gather wild resources for personal use |
+| R at a building | Open its counter. Use the wheel or left and right arrows to browse. The card shows what E, F and Q do on that page. Press R or Escape to close it. |
 | Left click with a melee weapon | Strike. Hold for a power attack and release to swing. |
 | Right mouse button | Guard. Time the block to parry. Attack while guarding with a shield to bash. |
 | Bow | Hold left to draw and release to shoot. Right cancels the draw. Aim above distant targets. |
 | Tab | Toggle control hints |
-| V or Escape | Return to the strategy view and resume the resident's schedule |
+| V, or Escape with the counter closed | Return to the strategy view and resume the resident's schedule |
 
-The host decides movement, work, stamina, hits and arrow impacts. A guest sends a look direction and buttons. Leaving first person preserves cargo ownership and any outstanding shipment. Losing focus releases the mouse. The host clears stale input and returns the resident to their schedule on timeout or disconnect.
+Stand still and face a finished building. At a **market**, press **R** to buy and sell with the household purse. Press **Q** to switch to town freight for the same good. An import carries public coins out and goods home. An export reverses the trip. Follow the compass and press **E** at both stops. Returning public loads can go to any completed store in your town. A private delivery keeps its own address.
+
+At **town stores** you can take one item or donate one from your bag. At the **tailor**, press **R** then **Q** to choose a garment. The quoted price caps the order. A tailor still needs the materials and the household must be able to afford the fitting. If you stay in control, collect the finished piece in your wardrobe at home.
+
+Use your **home** counter to store goods, stock the pantry, change clothes or rest. You can also shelter in a tower or town centre. The camera looks out from the entrance while the resident rests inside. Press **E** to leave. To leave military service, use **Stand down** at the training yard or town centre. The armour returns to its owner.
+
+The host decides movement, work, stamina, hits and arrow impacts. A guest sends look direction, buttons and counter requests. Leaving first person preserves cargo ownership and any outstanding shipment. Losing focus releases the mouse. The host clears stale input and returns the resident to their schedule on timeout or disconnect.
 
 First person uses hardware ray tracing for the entire scene, including terrain, TreeGen plants, buildings, people and equipment. It requires hardware ray queries. The overhead camera retains its own rendering mode. The default first-person setting is three primary samples per pixel. The clock controls sunlight, building lamps and sleeping hours in both views. Only visible fixtures contribute light.
 
 Run these examples from the repository root to try a local role. The town must supply and train a guard or archer before the camera can enter that role.
 
 ```powershell
-.\build\bin\Release\battle.exe --screen town --as worker --time 145
-.\build\bin\Release\battle.exe --screen town --as guard --time 775 --look 114 -6
-.\build\bin\Release\battle.exe --screen town --as archer --look -51 -13
-.\build\bin\Release\battle.exe --screen town --as trader --look -45 -38
+.\build\bin\Release\HearthAndLevy.exe --screen town --as worker --time 145
+.\build\bin\Release\HearthAndLevy.exe --screen town --as guard --time 775 --look 114 -6
+.\build\bin\Release\HearthAndLevy.exe --screen town --as archer --look -51 -13
+.\build\bin\Release\HearthAndLevy.exe --screen town --as trader --look -45 -38
 ```
 
 ### First-person motion checks
@@ -219,8 +229,8 @@ Run these examples from the repository root to try a local role. The town must s
 The local input check advances at 60 Hz. Add `--review` with a file prefix and `--sequence` with a start frame between 0 and 108 to write 60 consecutive raw RGBA frames. Repeat with `--depth` and a different prefix for inverse depth. Each pixel occupies four bytes. Without a sequence, the check writes selected frames around movement, attack and recovery. Use a fresh output prefix for each run.
 
 ```powershell
-.\build\bin\Release\battle.exe --screen town --as worker --time 145 --smoke --size 960 540 --no-hud --review .\build\axe --sequence 91
-.\build\bin\Release\battle.exe --screen town --as worker --time 145 --smoke --size 960 540 --no-hud --review .\build\axe-depth --sequence 91 --depth
+.\build\bin\Release\HearthAndLevy.exe --screen town --as worker --time 145 --smoke --size 960 540 --no-hud --review .\build\axe --sequence 91
+.\build\bin\Release\HearthAndLevy.exe --screen town --as worker --time 145 --smoke --size 960 540 --no-hud --review .\build\axe-depth --sequence 91 --depth
 .\build\bin\Release\test_first_person.exe .\build\bin\Release\art .\build\grips.csv
 ```
 
@@ -244,13 +254,13 @@ For separate processes, run `test_encounter.exe melee host 0`, then run `test_en
 The input checks use a hidden game window. They exercise lobby and council controls, a delivery to a family chest, household preferences and a wall drag. The raid test starts a host and guest over loopback, trains soldiers from residents and attacks the unaided host. For separate processes run `test_raid.exe host 0` and then `test_raid.exe guest PORT` using the port printed by the host.
 
 ```powershell
-.\build\bin\Release\battle.exe --screen lobby --smoke --spp 1 --size 1460 900
-.\build\bin\Release\battle.exe --screen town --time 145 --smoke --spp 2 --size 1460 900
-.\build\bin\Release\battle.exe --screen town --time 145 --panel family --smoke --size 1460 900
-.\build\bin\Release\battle.exe --screen town --panel projects --smoke --size 1460 900
-.\build\bin\Release\battle.exe --screen town --time 145 --panel menu --smoke --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen lobby --smoke --spp 1 --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --smoke --spp 2 --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --panel family --smoke --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen town --panel projects --smoke --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --panel menu --smoke --size 1460 900
 .\build\bin\Release\test_raid.exe
-.\build\bin\Release\battle.exe --screen architecture --model house --variants
+.\build\bin\Release\HearthAndLevy.exe --screen architecture --model house --variants
 ```
 
 [Rebuilding the art](game/art/README.md) covers the five scene generators, edited meshes, inventory portraits and animation keys.

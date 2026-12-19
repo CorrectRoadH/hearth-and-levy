@@ -1,4 +1,5 @@
 #include "community.hpp"
+#include "raiders.hpp"
 
 namespace battle::rts {
 namespace {
@@ -100,6 +101,7 @@ void Community::observeStores(int player) {
 void Community::campaign(int player, TownView &t) {
   auto &c = t.war;
   auto &side = w.sides[player];
+  const bool raid = w.config.slots[player].raiders();
   auto &intel = reports[player];
   observeStores(player);
   if (c.threatened() && w.config.slots[player].bot())
@@ -232,6 +234,8 @@ void Community::campaign(int player, TownView &t) {
     bool quote = s.kind == Kind::Market && listing.serial && listing.good == c.reason;
     float score = (s.kind == Kind::Town ? 0.f : 32.f) + (quote ? 18.f : 0.f) - distance(s.p, side.capital) -
                   float(w.tick - s.seen) / day * 15.f - 3.f * s.defenders;
+    if (raid)
+      score += raiders::preference(s.kind, s.defenders);
     if (s.owner == intel.lostRival && w.tick < intel.lostUntil)
       score -= 20.f;
     if (score > bestScore) {
@@ -253,14 +257,21 @@ void Community::campaign(int player, TownView &t) {
     auto &scout = w.objects[party.front()];
     auto &r = *t.find(scout.id);
     if (!r.post.site) {
-      const bool unsafe = visibleForces(player, -1, scout.p, 17.f) >= 3;
+      // A watch on the far side of the road is useful intelligence. Turn
+      // away when a patrol can close in a couple of strides or the scout
+      // has taken a serious hit, even if the store is still out of sight.
+      const int hourNow = hour(w.tick);
+      const bool dark = hourNow >= 21 || hourNow < 6;
+      const bool unsafe = (scout.hurt >= c.since && scout.hp * 4 < scout.maxHp * 3) ||
+                          visibleForces(player, -1, scout.p, dark ? 9.f : 3.5f) ||
+                          visibleForces(player, -1, scout.p, 8.f) >= 3;
       if (!target && !unsafe && w.tick < c.until && scout.order.task == Task::Move)
         return;
       // Returning under a move order keeps reconnaissance separate from
       // fighting. A patrol order out here could start an unapproved attack.
       r.post.site = side.base;
       w.issue(scout, {Task::Move, side.base, side.capital, true});
-      c.until = w.tick + day / 2;
+      c.until = w.tick + std::max(day / 2, int(tickRate * (8 + distance(scout.p,side.capital)/2.55f)));
       return;
     }
     if (distance(scout.p, side.capital) > 12.f && w.tick < c.until)
@@ -337,7 +348,12 @@ void Community::campaign(int player, TownView &t) {
             return empty.until > w.tick && distance(region, empty.last) < 29.f;
           }))
         continue;
-      goal = region + (side.capital - region).unit() * 6.f;
+      // If the road was screened, observe the same public starting region
+      // from alternate flanks on later circuits. No hidden building IDs.
+      constexpr std::array offsets{0.f, -12.f, 12.f};
+      auto pass = (intel.route - 1) / w.config.count();
+      auto direction = (side.capital - region).unit();
+      goal = region + direction * 6.f + right(direction) * offsets[pass % offsets.size()];
       found = true;
       break;
     }
@@ -345,10 +361,17 @@ void Community::campaign(int player, TownView &t) {
       c.block = WarBlock::NoTarget;
       return;
     }
-    auto &u = w.objects[available.front()];
+    // Bowmen see farther. Prefer an uninjured volunteer who can reach
+    // the frontier without bringing the whole watch along as an escort.
+    auto scout = std::ranges::max_element(available, {}, [&](int id) {
+      auto &u = w.objects[id];
+      return 100 * u.hp / u.maxHp + (u.kind == Kind::Bowman ? 15 : 0);
+    });
+    auto &u = w.objects[*scout];
     t.find(u.id)->post = {Duty::Expedition};
     w.issue(u, {Task::Move, 0, goal});
-    change(c, Scout, w.tick, day / 2);
+    u.urgent = true;
+    change(c, Scout, w.tick, std::max(day / 2, int(tickRate * (8 + distance(u.p,goal)/2.55f))));
     c.away = c.sent = 1;
     --c.ready;
     return;
@@ -369,7 +392,13 @@ void Community::campaign(int player, TownView &t) {
     c.block = WarBlock::Funds;
     return;
   }
-  available.resize(std::min({funding, c.ready - c.reserve, maxSelection}));
+  int force = std::min({funding, c.ready - c.reserve, maxSelection});
+  if (raid) {
+    force = std::min(force, raiders::expedition(c.minimum, c.cause()->shortage()));
+    std::stable_partition(available.begin(), available.end(),
+                          [&](int id) { return w.objects[id].kind != Kind::Bowman; });
+  }
+  available.resize(force);
   intel.holdingSince = 0;
   change(c, Muster, w.tick, 8 * tickRate);
   ++c.declarations;

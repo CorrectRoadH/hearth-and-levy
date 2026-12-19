@@ -33,7 +33,7 @@ class Actors {
   std::vector<Rig> rigs;
   std::vector<iso_crowd_instance> poses;
   std::vector<iso_crowd_piece> pieces;
-  struct Subject {size_t body=SIZE_MAX,first=0,hands=0,last=0;} subject;
+  struct Subject {size_t body=SIZE_MAX,first=0,hands=0,last=0;bool sheltered=false;} subject;
   std::vector<uint8_t> instanceMask,pieceMask;
   std::vector<uint8_t> selected;
   std::vector<int> controlled,visible;

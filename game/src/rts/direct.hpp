@@ -65,6 +65,8 @@ enum class Result : uint8_t {
   NoShipment,
   Target,
   Bullseye,
+  Completed,
+  Exchanged,
   Count
 };
 struct Control {
@@ -75,12 +77,21 @@ struct Control {
 };
 struct Controller {
   int buttons = 0, received = 0, pressed = 0;
-  int buffered = -1, guardUntil = 0;
+  int buffered = -1, guardUntil = 0, nextTransfer = 0, sowUntil = 0;
   float yaw = 0, pitch = 0;
-  bool alternate = false, released = false;
+  bool alternate = false, released = false, finishedUse = false;
 };
 class World;
 struct Object;
+// The reticle may preview a worksite farther away than the hands can reach.
+// Only the host evaluates a button press. An animal ID identifies a single
+// fleece in the targeted yard and can never stand in for a building ID.
+struct Interaction {
+  int site = 0, animal = 0;
+  float gap = 0, reach = 0;
+  bool ready() const { return site && gap <= reach; }
+};
+Interaction focusAt(const World &, const Object &, float yaw, float pitch, float preview = 0);
 int interaction(const World &, const Object &, float yaw, float pitch);
 int aimedEnemy(const World &, const Object &, float yaw, float pitch, float reach, float breadth);
 int actionTicks(const Object &);

@@ -25,6 +25,7 @@ Command transfer(int id,int house,Resource g,int n,Allocation mode){
 }
 void stores(){
   Game g;
+  g.keepBystanders=true;
   g.spawn(Market,{0,10});g.spawn(Farm,{7,-11});
   g.send({Verb::Reserve,int(Resource::Stone),30});
   g.step(tickRate);
@@ -83,6 +84,9 @@ void stores(){
   g.step(tickRate);
   check(g.family().house==manor&&g.t.chest(manor)->used()==25,"manor move");
   mirror(g);
+  // Observe the salvaged estate before the next scheduled collection.
+  // Destruction on the collection tick also assigns the replacement house.
+  if((g.w.tick+1)%tickRate==0)g.step();
   g.w.objects[manor].hp=0;
   g.step();
   check(!g.family().house&&!g.t.chest(manor)&&g.family().inheritance[Resource::Wood]==18,"lost property");
@@ -121,6 +125,10 @@ void thresholds(){
     mirror(g);
     g.until([&]{return !g.r().visit.active();});
     check(g.u.doorway==-id&&g.t.chest(id)->used()==2,"failed to exit through front door");
+    // A long walk around a manor can finish on a scheduling tick. A new
+    // shift then sends this worker across town before the return visit.
+    // Isolate the doorway round trip from that unrelated contract.
+    if(g.r().agreement.active())g.stop();
     g.send(transfer(g.id,id,Resource::Stone,2,Allocation::Withdraw));
     g.until([&]{return g.u.inside==id;});
     g.stop();
@@ -143,7 +151,7 @@ void thresholds(){
   check(g.w.nav.clear(g.u.p),"morning departure");
 }
 void restrictions(){
-  Game g;g.step(tickRate);
+  Game g;g.keepBystanders=true;g.step(tickRate);
   int male=0,female=0;
   for(auto& r:g.t.adults){
     auto body=bodyFor(g.w.config.seed+r.id);
@@ -173,6 +181,7 @@ void restrictions(){
 }
 void fieldToTable(){
   Game g;
+  g.keepBystanders=true;
   int plot=g.spawn(Farm,{0,10});
   auto& farm=g.w.objects[plot];
   g.step(tickRate);
@@ -194,7 +203,8 @@ void fieldToTable(){
   g.step(tickRate);
   check(farm.amount==18&&farm.field.mature(g.w.tick),"first yield");
   mirror(g);
-  g.until([&]{return g.t.harvests==1&&g.t.granary[Resource::Peas]==21;},50);
+  // A lone harvester can carry the last load home on the following morning.
+  g.until([&]{return g.t.harvests==1&&g.t.granary[Resource::Peas]==21;},Community::day/tickRate);
   check(farm.field.empty()&&!farm.amount,"duplicated harvest");
   g.set(Job::Cook);g.until([&]{return g.r().agreement.active()&&g.r().job==Job::Cook;});
   check(g.t.granary[Resource::Peas]==17,"recipe inputs");
@@ -216,6 +226,7 @@ void skills(){
   for(int i=0;i<12;i++)child.learn(Skill(i%skillCount),100,policy);
   check(child.total()==4&&child.valid(policy),"lifetime cap");
   Game g;
+  g.keepBystanders=true;
   g.set(Job::Timber);g.step(tickRate);g.stop();
   check(g.r().skills==LifeSkills{},"practised without working");
   g.set(Job::Timber);

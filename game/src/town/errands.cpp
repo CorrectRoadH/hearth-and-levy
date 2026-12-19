@@ -93,10 +93,10 @@ void Community::postErrand(int player) {
       if (remaining >= tickRate)
         offer(Build, good, id, std::min(3 * tickRate, remaining), 3, b.kind == Kind::Town ? 130 : 62);
     } else if (b.hp < b.maxHp && side.stock[int(good)]) {
-      int work = std::min({b.maxHp - b.hp, 78, side.stock[int(good)] * (b.kind == Kind::Wall ? 39 : 13)});
+      int work = std::min({b.maxHp - b.hp, 78, side.stock[int(good)] * repairYield(b.kind)});
       offer(Repair, good, id, work, 4,
             b.kind == Kind::Town                            ? 150
-            : b.kind == Kind::Wall || b.kind == Kind::Tower ? 118
+            : fortification(b.kind) || b.kind == Kind::Tower ? 118
                                                             : 81);
     }
   }

@@ -9,12 +9,13 @@
 namespace battle::rts {
 
 enum class Job : uint8_t { Auto, Build, Food, Timber, Stone, Ore, Smith, Watch, Trade, Archer, Shepherd, Weave, Tan, Tailor, Sow, Cook, Explore, Count };
+constexpr int bowTimber = 6;
 enum class Pact : uint8_t { None, Personal, Wage, Service, Household, Count };
 enum class Charter : uint8_t { Reciprocal, Wages, Commons, Count };
 enum class Delivery : uint8_t { Work, Returning, Export, Import, Count };
 enum class Entry : uint8_t {
   Hired, Service, Personal, Gathered, Stored, Wages, Rations, Refunded, Purchased, Sold, Barter,
-  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, MarketTax, MarchSupplies, Plundered, Recovered, PeaceTerms, TermsRefund, PostedPay, ReturnedPay, BonusPaid, TreasuryTax, CivicFine, CivicReward, CivicDuty, CivicRefusal, CivicPardon, Count
+  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, MarketTax, MarchSupplies, Plundered, Recovered, PeaceTerms, TermsRefund, PostedPay, ReturnedPay, BonusPaid, TreasuryTax, CivicFine, CivicReward, CivicDuty, CivicRefusal, CivicPardon, Donated, Count
 };
 std::string_view name(Job);
 std::string_view name(Pact);
@@ -111,7 +112,7 @@ struct Tailoring {
 enum class HouseRule : uint8_t { Meals, Fuel, Savings, Trade, Count };
 enum class Shopping : uint8_t { Open, BuyOnly, Closed, Count };
 struct HousePolicy {
-  int meals=3, fuel=1, savings=4;
+  int meals=4, fuel=1, savings=4;
   Shopping trade=Shopping::Open;
   bool valid() const {
     return meals>=1&&meals<=4&&fuel>=0&&fuel<=3&&savings>=0&&savings<=20&&trade<Shopping::Count;
@@ -196,6 +197,10 @@ struct WatchReport {
   int payroll=0,overdue=0;
   int soldiers()const{return guards.serving+archers.serving;}
   int vacancies()const{return guards.vacancies()+archers.vacancies();}
+  int bowReserve(int requested,int kits)const{
+    int openings=std::max(0,requested-archers.serving-archers.training);
+    return bowTimber*std::min({openings,kits,eligible});
+  }
 };
 bool sentrySite(Kind);
 std::string_view name(Duty);
@@ -224,7 +229,7 @@ struct Resident {
   std::array<Item,people::garmentCount> clothes{};
   Request preferenceOrder,want;
   int fitting=0; // Ticket of the tailor working on this order.
-  int budget=0;
+  int budget=0,commissionLimit=0;
   int earned=0,credit=0; // Carry fractions of wages over partial shifts.
   bool operator==(const Resident&)const=default;
 };
@@ -246,6 +251,18 @@ struct TradeRequest {
   bool buy=false;
   int partner=-1,serial=0;
   bool operator==(const TradeRequest&)const=default;
+};
+// Only visible in the operator's private view at an attended counter. The
+// exchange's inventory and the town's future building plans stay on the host.
+struct CounterQuote {
+  int site=0;
+  Resource crop=Resource::Count;
+  bool timber=false;
+  Resource freight=Resource::Count;
+  int quantity=0;
+  bool buy=false;
+  struct Line { int buy=0,buyPrice=0,sell=0,sellPrice=0; };
+  std::array<Line,int(Resource::Peas)+1> lines{};
 };
 enum class TradePolicy : uint8_t { Economy, Tax, Defence, Count };
 enum class TradeOrder : uint8_t { Appoint, Domestic, Foreign, Count };
@@ -288,7 +305,13 @@ struct Proposal {
   Point along{1,0};
   int sections=1;
   Point at(int i) const {return site+along*(spacing*i);}
+  int wood()const{return spec(kind).cost[1]*sections;}
   int stone()const{return spec(kind).cost[2]*sections;}
+  Stock cost()const{
+    auto bill=spec(kind).cost;
+    for(auto& amount:bill)amount*=sections;
+    return bill;
+  }
   bool operator==(const Proposal&)const=default;
 };
 struct ShiftPay {
@@ -298,10 +321,12 @@ struct ShiftPay {
 };
 struct TownView {
   Control control;
+  CounterQuote counter;
   std::vector<Proposal> plans;
   static constexpr int planLimit=6;
   bool reserved(Kind k,Point p) const;
-  Proposal wallLine(const World&,int player,Point start,Point finish)const;
+  Proposal wallLine(const World&,int player,Point start,Point finish,Kind material=Kind::Wall)const;
+  Proposal gateSite(const World&,int player,Point near)const;
   std::vector<HouseChest> homes;
   int reservedSpace(int house)const;
   std::vector<HouseholdStock> provisions(const World&)const;
@@ -323,6 +348,7 @@ struct TownView {
     return r.post.spoils || (war.stage==WarStage::Collect && r.post.duty==Duty::Expedition);
   }
   WatchReport watchReport(const World&,int player)const;
+  bool emergencyDrill(const World&,int player)const;
   MarketBook market;
   Tailoring textiles;
   Inventory granary;

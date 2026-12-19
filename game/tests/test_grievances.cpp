@@ -182,7 +182,9 @@ void kitchenImport(bool recall) {
   g.until([&] { return g.side.trips == 1; }, 42);
   check(g.t.market.office.spent == cost && !g.side.stock[0] && !g.t.mealsCooked,
         "foreign cargo bypassed the cook");
-  g.until([&] { return g.t.mealsCooked > 0; });
+  // A laden return can arrive after kitchens close. The first
+  // morning shift must still turn exactly one recipe into food.
+  g.until([&] { return g.t.mealsCooked > 0; }, Community::day / tickRate);
   check(g.t.mealsCooked == cropInfo(Wheat).meals && g.t.granary[Wheat] == 1 &&
             post.stock[Wheat] == wheat - 7 && !g.side.stock[1],
         "imported wheat did not become a real batch with a seed left over");
@@ -215,6 +217,7 @@ void noSupplier() {
 
 void fundedCart() {
   Village g;
+  g.keepBystanders = true;
   g.famine();
   g.observe(15);
   g.send({Verb::Reserve, int(Gold), 98});
@@ -311,6 +314,7 @@ void offer(bool competing) {
 
 void paidPassage() {
   Village g;
+  g.keepBystanders=true;
   g.w.config.slots[0].seat = Seat::Normal;
   int stall = openMarket(g);
   g.w.sight[0].reveal(g.w.objects[stall].p, 4);
@@ -326,7 +330,7 @@ void paidPassage() {
         "unfunded or duplicated public contract");
   g.send({Verb::TradePolicy, 0});
   bool inRange = false;
-  for (int k = 0; k < 50 * tickRate && !g.side.trips; ++k) {
+  for (int k = 0; k < Community::day && !g.side.trips; ++k) {
     g.step();
     inRange |= distance(g.u.p, seller.capital) < g.w.range(g.w.objects[seller.base]);
     check(g.u.hp == g.u.maxHp, "seller attacked its contracted trader");
@@ -348,7 +352,9 @@ void emergencyKitchen() {
   g.stop();
   check(g.t.granary[Wheat] == 7 && !g.t.mealsCooked, "cancelled emergency meal was consumed");
   g.set(Job::Cook);
-  g.until([&] { return g.t.mealsCooked > 0; });
+  // A laden return can arrive after kitchens close. The first
+  // morning shift must still turn exactly one recipe into food.
+  g.until([&] { return g.t.mealsCooked > 0; }, Community::day / tickRate);
   check(g.t.mealsCooked == cropInfo(Wheat).meals && g.t.granary[Wheat] == 1 && !g.side.stock[1],
         "emergency yield or seed reserve");
   g.step(3 * tickRate);
@@ -556,6 +562,7 @@ void plantingCrews(int meals, int expected) {
 enum class RouteEnd { Delivered, TooPoor, Recalled, CourierLost, BuyerLost, HouseLost };
 void homeDelivery(RouteEnd outcome) {
   Village g;
+  g.keepBystanders = true;
   g.spawn(Barracks, {10, -11});
   g.town.armour = 1;
   int other = 1 - g.r().family;
@@ -585,6 +592,7 @@ void homeDelivery(RouteEnd outcome) {
   courier.pantry = 8;
   courier.firewood = 2;
   buyer.policy.trade = Shopping::BuyOnly;
+  buyer.policy.meals = 3;
   buyer.pantry = 0;
   const int price = g.t.market.price[Food];
   if (outcome == RouteEnd::TooPoor)
@@ -592,6 +600,7 @@ void homeDelivery(RouteEnd outcome) {
   g.purse = coins(g.w, g.host);
   int money = buyer.coins, purse = courier.coins, earned = g.r().earned;
   int food = g.side.stock[0], gold = g.side.stock[3], id = buyer.id;
+  const int dispatchTick = g.w.tick;
   g.send({Verb::Release, 0, 0, {}, {g.id}});
   g.step(tickRate);
   const auto &v = g.r().visit;
@@ -627,10 +636,16 @@ void homeDelivery(RouteEnd outcome) {
       rejected = true;
     }
     check(rejected, "unfunded third-party grocery delivery accepted by guest");
-    g.until([&] { return g.u.inside == buyer.house; });
+    g.until([&] { return g.u.inside == buyer.house; }, Community::day / (2 * tickRate));
     check(!buyer.pantry, "delivered before unloading");
     g.until([&] { return !v.active(); });
-    check(buyer.pantry == 3 && g.side.stock[0] == food - 3 && g.side.stock[3] == gold + 3 * price &&
+    // The walk to a second household can straddle the sentry's pay day.
+    // Reconcile that wage separately from the grocery receipt.
+    int watchPay = 0;
+    for (const auto &e : g.t.history)
+      if (e.reason == Entry::Wages && e.resident == guard && e.tick > dispatchTick)
+        watchPay += e.coins;
+    check(buyer.pantry == 3 && g.side.stock[0] == food - 3 && g.side.stock[3] == gold + 3 * price - watchPay &&
               courier.coins == purse + 1 && g.r().earned == earned + 1,
           "wrong grocery fee settlement");
     check(courier.civic.levy == levy + 30, "tax only the one-coin delivery wage after unloading");

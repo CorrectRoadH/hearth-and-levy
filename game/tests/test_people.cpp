@@ -17,10 +17,38 @@ bool present(const float* j){
   return j[0]!=0||j[4]!=0||j[8]!=0;
 }
 bool near(V v,V w,float epsilon=.00001f){return (v-w).dot(v-w)<epsilon*epsilon;}
+void raiderOutfit(const char* folder){
+  Assets pack(folder,{"company","equipment","atelier","settlement","grips"});
+  Characters wearer(pack);
+  Person p{Body::Male,Hair::Cropped,Beard::Full,.48f,1};
+  Motion m;
+  p.fit(m);
+  stepFeet(m,true);
+  auto look=loadout(Kind::Guard,Faction::Barbarian,7);
+  Outfit wool;
+  wool[people::Slot::Boots]={Quality::Sturdy,Pattern::Solid,Dye::Umber,2,Body::Male};
+  wool[people::Slot::Legs]={Quality::Sturdy,Pattern::Checks,Dye::Umber,2,Body::Male};
+  look.clothes.outfit=wool;
+  std::vector<iso_crowd_piece> parts;
+  iso_crowd_instance out{};
+  auto count=[&](const char* name){
+    return std::ranges::count(parts,pack.id(name),&iso_crowd_piece::joint);
+  };
+  for(int i=0;i<60;++i){
+    m.phase=i/59.f;
+    parts.clear();
+    wearer.compose(p,look,m,{},1,step*i,7,{1,1,1},out,parts);
+    check(count("boot2")==2&&count("trousers")==2&&count("turnshoe")==2,
+          "cuirass hid the raider's own boots or legwear");
+    check(present(out.joints[20])&&present(out.joints[23]),"raider lost axe or round shield during swing");
+    for(const auto& part:parts)check(present(part.transform),"detached raider equipment");
+  }
+}
 }
 
 int main(int argc,char** argv){
   check(argc==2,"need directory of the actual runtime assets");
+  raiderOutfit(argv[1]);
   Assets assets(argv[1],{"company","equipment"});
   Characters people(assets);
   iso_crowd_instance out{},skeleton{};
@@ -52,6 +80,13 @@ int main(int argc,char** argv){
     const char* head=b==Body::Male?"m-head":"f-head";
     Loadout worker=loadout(Kind::Worker,Faction::Medieval,7,Kind::Tree,true);
     Loadout soldier=loadout(Kind::Guard,Faction::Medieval,7);
+    if(b==Body::Male){
+      auto raider=loadout(Kind::Guard,Faction::Barbarian,7);
+      check(raider.gear.shield==Shield::Round&&raider.gear.weapon==Weapon::Axe&&
+            raider.grip()==Grip::BattleAxe,"raider used the woodcutting grip");
+      put(raider);
+      check(present(out.joints[20])&&present(out.joints[23]),"raider lost axe or round shield");
+    }
     put({});
     check(piece(head)&&piece(b==Body::Male?"m-tunic":"f-tunic")&&piece("rest-r")&&piece("rest-l"),"missing base model");
     check(!piece(b==Body::Male?"f-head":"m-head"),"two heads");

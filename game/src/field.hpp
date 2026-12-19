@@ -12,7 +12,8 @@ namespace battle {
 // remove a single stand without growing the forest again.
 enum class FloraKind {
   Trodden,Clover,Dogstail,Fescue,Poppy,Cornflower,Oak,Birch,Hawthorn,Maple,Poplar,Boulder,Fern,
-  Pebble,Bilberry,Stump,LeafLitter,Granite,Limestone,Wheat,Pine,Apple,Grapevine,Ivy,BreadWheat,Barley,GardenPea,Daisy,Count
+  Pebble,Bilberry,Stump,LeafLitter,Granite,Limestone,Wheat,Pine,Apple,Grapevine,Ivy,BreadWheat,Barley,GardenPea,Daisy,
+  Gorse,Lavender,Count
 };
 struct Planting {
   FloraKind kind;
@@ -20,7 +21,16 @@ struct Planting {
   uint32_t seed;
   float sink=0;
 };
-struct Track {float x,z,toX,toZ,width;};
+enum class Surface { Yard, Path, Market, Cart, Litter, Green, Workshop, Field, Furrow, Worn };
+struct Track {
+  float x,z,toX,toZ,width;
+  Surface surface=Surface::Yard;
+  // A strip also clips the three-metre TreeGen grass patches at its verge.
+  bool clipsGrass()const{
+    return surface!=Surface::Litter&&surface!=Surface::Worn&&surface!=Surface::Green&&surface!=Surface::Furrow;
+  }
+  float extent()const{return width+(clipsGrass()?1.72f:1.04f);}
+};
 struct Landscape {
   Landscape(iso_engine*,iso_frame&,const std::function<void()>&,bool settlement=true);
   ~Landscape();
@@ -29,6 +39,7 @@ struct Landscape {
   // Handle identifies the first stem, which can be felled independently.
   void plant(int handle,std::span<const Planting> patch);
   void tilt(int handle,float angle,float heading);
+  void focus(float x,float z);
   void flush();
  private:
   struct State;

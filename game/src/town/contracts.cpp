@@ -64,6 +64,11 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
   }else{
     if(!w.valid(site))return false;
     const auto& b=w.objects[site];
+    // A shift includes the walk to work. Leave time for detours and the
+    // contracted work itself. Returning goods already have a separate stage.
+    const float metres=std::max(0.f,distance(u.p,b.p)-b.radius());
+    const int budget=int(std::ceil(metres*1.1f))+14;
+    a.due=std::max(a.due,w.tick+tickRate*std::min(3*day/tickRate,budget));
     if(harvest(job)){
       if(!resource(b.kind)||!b.complete()||!b.amount||!w.sight[u.owner].at(b.p))return false;
       if(b.kind==Farm&&(b.owner!=u.owner||personal))return false;
@@ -88,14 +93,15 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
         Kind required=job==Job::Smith?Forge:job==Job::Watch?Barracks:job==Job::Archer?Range:
                       job==Job::Trade?Market:job==Job::Shepherd?Pasture:job==Job::Weave?Weaver:
                       job==Job::Tan?Tannery:job==Job::Tailor?Tailor:job==Job::Sow?Farm:job==Job::Cook?Town:Count;
-        if(b.kind!=required||!b.complete())return false;
+        const bool drill=job==Job::Watch&&b.kind==Town&&site==side.base&&t.emergencyDrill(w,u.owner);
+        if((b.kind!=required&&!drill)||!b.complete())return false;
         a.quota=job==Job::Trade?1:6*tickRate;
         a.good=job==Job::Trade?Resource::Gold:Resource::Kit;
         if((job==Job::Sow||job==Job::Cook)&&!prepareFood(u,job,site,a))return false;
         if(textileJob(job)&&!prepare(r,u,job,site,a))return false;
         if(job==Job::Smith){a.wood=2;a.ore=4;}
         if(job==Job::Watch||job==Job::Archer){
-          a.wood=job==Job::Archer?6:0;
+          a.wood=job==Job::Archer?bowTimber:0;
           a.kit=true;a.ownKit=r.possessions[Resource::Kit]>0;
           if(!a.ownKit&&!t.armour)return false;
         }
@@ -147,12 +153,14 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
   if(job!=Job::Explore){
     Task action=job==Job::Sow?Task::Sow:job==Job::Shepherd?Task::Tend:harvest(job)?Task::Gather:job==Job::Build?Task::Build:Task::Garrison;
     w.issue(u,{action,site,w.objects[site].p});
+    if((job==Job::Watch||job==Job::Archer)&&t.watch.alert(w.tick))u.urgent=true;
   }
   return true;
 }
 void Community::settle(Resident& r,Object& u,bool success){
   const Agreement a=r.agreement;
   if(!a.active())return;
+  const int previousIncome=r.earned;
   auto& t=towns[u.owner];
   auto& f=t.families[r.family];
   auto& side=w.sides[u.owner];
@@ -214,6 +222,7 @@ void Community::settle(Resident& r,Object& u,bool success){
     if(harvest(r.job))practice=25*std::min(a.progress,a.quota)/std::max(1,a.quota);
     if(r.job==Job::Build)practice=std::min(25,a.progress/4);
     r.skills.learn(skillFor(r.job),practice,w.config.skills);
+    ambitions[u.owner].settled(w,t,r,u,previousIncome);
   }
   u.travelBonus=0;
   r.deliverySince=-1;
@@ -330,7 +339,11 @@ bool Community::launchCart(Resident& r,Object& u,int market){
 void Community::finishStation(Resident& r,Object& u){
   auto& t=towns[u.owner];
   auto& a=r.agreement;
-  if(!u.inside||u.inside!=r.workplace||!w.valid(u.inside)){cancel(r,u);return;}
+  // Direct control keeps the resident at the workstation entrance in view.
+  // Both paths advance the same reserved shift and settle it exactly once.
+  const bool hands=u.controlled()&&u.stance==Stance::Work&&u.order.task==Task::Garrison&&
+      u.order.target==r.workplace&&interaction(w,u,u.angle,u.lookPitch)==r.workplace;
+  if(!w.valid(r.workplace)||(!hands&&(!u.inside||u.inside!=r.workplace))){cancel(r,u);return;}
   if(r.job==Job::Trade){
     int home=u.inside;
     leave(u);

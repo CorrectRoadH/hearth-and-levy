@@ -264,6 +264,22 @@ void premium(bool cancelled) {
   g.mirror();
 }
 
+void fortificationMandate(TownGoal goal) {
+  CouncilGame g;
+  g.send({Verb::Project, int(Palisade), 0, g.side.capital + Point{4, -9}});
+  g.send(g.leader(Appoint, g.t.adults.back().id));
+  g.send(g.leader(Goal, int(goal)));
+  g.send(g.leader(Style, int(LeadershipStyle::Reward)));
+  g.send(g.leader(Bonus, 3));
+  g.send({Verb::Pledge, int(Job::Build), 5});
+  g.send({Verb::Release, 0, 0, {}, {g.id}});
+  g.until([&] { return g.w.count(0, Palisade); });
+  const bool defence = goal == TownGoal::Defence;
+  check(g.l.progress == int(defence) && g.l.bonuses == (defence ? 3 : 0),
+        "fortification counted towards the wrong goal or earned the wrong reward");
+  g.mirror();
+}
+
 void refusal(battle::rts::Penalty response, bool pardon) {
   CouncilGame g;
   g.side.stock[1] = 0;
@@ -292,6 +308,9 @@ void refusal(battle::rts::Penalty response, bool pardon) {
   if (response == battle::rts::Penalty::Duty) {
     check(f.civic.duty && g.l.duties == 1, "missing household obligation");
     check(g.r().freeUntil > g.w.tick, "dissenter sent straight back to work");
+    // The household needs a local forage during its protected time off.
+    // A long scouting trip would consume the rest of the working day.
+    f.pantry = 1;
     g.until([&] { return g.r().agreement.conscripted; }, 60);
     g.mirror();
     if (pardon) {
@@ -336,6 +355,8 @@ int main() {
   check(taxDay(true) == taxDay(false), "dismissal forgave unrest or reset the daily goal");
   premium(true);
   premium(false);
+  fortificationMandate(TownGoal::Housing);
+  fortificationMandate(TownGoal::Defence);
   using Policy = battle::rts::Penalty;
   refusal(Policy::Warning, false);
   refusal(Policy::Fine, false);

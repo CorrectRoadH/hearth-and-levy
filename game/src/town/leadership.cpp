@@ -8,12 +8,23 @@ void changeTrust(Family &f, int delta) {
   f.civic.trust = std::clamp(f.civic.trust + delta, 0, 100);
 }
 
-bool contributes(TownGoal goal, Job job) {
+TownGoal buildGoal(const World &w, int workplace) {
+  if (w.valid(workplace)) {
+    auto site = w.objects[workplace].kind;
+    if (fortification(site) || site == Kind::Tower || site == Kind::Barracks || site == Kind::Range)
+      return Defence;
+  }
+  return Housing;
+}
+
+bool contributes(const World &w, TownGoal goal, Job job, int workplace) {
+  if (job == Job::Build)
+    return buildGoal(w, workplace) == goal;
   switch (goal) {
   case Food:
     return job == Job::Cook || job == Job::Food || job == Job::Sow;
   case Housing:
-    return job == Job::Timber || job == Job::Stone || job == Job::Build;
+    return job == Job::Timber || job == Job::Stone;
   case Defence:
     return job == Job::Smith || job == Job::Watch || job == Job::Archer || job == Job::Ore;
   case Trade:
@@ -341,10 +352,10 @@ void Community::countGoal(int player, TownGoal goal, int quantity) {
   w.notify(player, "The town met its daily goal.", w.sides[player].capital);
 }
 
-int Community::influence(const Resident &r, const Object &u, Job job) const {
+int Community::influence(const Resident &r, const Object &u, Job job, int workplace) const {
   const auto &t = towns[u.owner];
   const auto &l = t.leader;
-  if (!l.active() || !contributes(l.current, job))
+  if (!l.active() || !contributes(w, l.current, job, workplace))
     return 0;
   const auto &a = t.families[r.family].civic;
   if (a.duty)
@@ -377,7 +388,8 @@ int Community::influence(const Resident &r, const Object &u, Job job) const {
 bool Community::callForWork(Resident &r, Object &u) {
   auto &t = towns[u.owner];
   auto &l = t.leader;
-  if (!l.active() || r.choice != Job::Auto || !contributes(l.current, r.job) || !r.agreement.publicWork())
+  if (!l.active() || r.choice != Job::Auto || !contributes(w, l.current, r.job, r.workplace) ||
+      !r.agreement.publicWork())
     return true;
   auto &f = t.families[r.family];
   auto &a = f.civic;
@@ -472,6 +484,6 @@ void Community::releasePremium(Resident &r, Object &u, bool success) {
   if (r.job == Job::Trade && a.progress)
     countGoal(u.owner, Trade, 1);
   if (r.job == Job::Build)
-    countGoal(u.owner, Housing, 1);
+    countGoal(u.owner, buildGoal(w, r.workplace), 1);
 }
 } // namespace battle::rts

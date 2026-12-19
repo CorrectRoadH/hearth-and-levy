@@ -67,6 +67,8 @@ void Council::recallGroup(int slot){
 }
 
 void Council::setPage(Page next){
+  drawer=-1;quick=false;
+  if(next!=Page::Residents)workOrders=false;
   if(next!=Page::War)offer={};
   if(page!=next){showTip=false;confirmSave=false;}
   manoeuvre=Verb::Go;
@@ -108,37 +110,11 @@ Point Council::ground(Point mousePoint)const{
 Point Council::project(Point p,float height)const{
   return g.ui(screen.project(p,heightAt(p.x,p.z)+height));
 }
-int Council::under(Point p)const{
-  const auto& w=world();
-  auto hit=[&](const Object& o){return o.active()&&(o.owner==session.local||w.sight[session.local].at(o.p)==2);};
-  float scale=g.height/screen.cam.view_height;
-  int result=0;
-  float best=std::max(16.f,.87f*scale);
-  for(auto id:w.actors){
-    auto& o=w.objects[id];
-    if(!hit(o))continue;
-    float dist=distance(p,project(o.p,.98f));
-    if(dist<best){best=dist;result=id;}
-  }
-  if(result)return result;
-  best=1.24f;
-  for(auto group:{&w.structures,&w.sources})for(auto id:*group){
-    auto& o=w.objects[id];
-    if(!hit(o))continue;
-    Point v=p-project(o.p);
-    float r=std::max(8.f,o.radius()*scale);
-    float above=building(o.kind)||o.kind==Kind::Tree?1.21f:.42f;
-    v.z-=std::clamp(v.z,-r*above,0.f);
-    float d=std::sqrt(v.x*v.x+v.z*v.z*2.15f)/r;
-    if(d<best){best=d;result=id;}
-  }
-  return result;
-}
 bool Council::covered(Point p)const{
   return std::ranges::any_of(surfaces,[p](Box b){return b.has(p);});
 }
 void Council::mapMove(Point p){
-  centre({edge*(2*(p.x-map.x)/map.w-1),edge*(2*(p.z-map.y)/map.h-1)});
+  centre(chart.locate(map,p));
   follow=false;
 }
 void Council::direct(Point p){
@@ -149,8 +125,8 @@ void Council::select(Point p,bool extend){
   if(manoeuvre!=Verb::Go){direct(ground(p));return;}
   if(plan!=Kind::Count){
     auto where=ground(p);
-    if(plan==Kind::Wall){
-      Command order{Verb::WallLine,int(queue),0,planStart};
+    if(barrier(plan)){
+      Command order{Verb::WallLine,int(queue),int(plan),planStart};
       order.end=where;
       command(order);
     }else command({queue?Verb::Plan:Verb::Project,int(plan),0,where});
@@ -160,19 +136,9 @@ void Council::select(Point p,bool extend){
   activeGroup=-1;
   if(distance(p,down)<6){
     if(int id=under(p)){
-      pick(id,extend);
-      if(!town().find(id)){
-        auto& o=world().objects[id];
-        if(o.owner==session.local&&o.kind==Kind::Market)setPage(Page::Market);
-        if(o.owner==session.local&&o.kind==Kind::Farm){plot=id;setPage(Page::Fields);}
-        if(o.owner==session.local&&residence(o.kind)){
-          for(auto& r:town().adults)if(town().families[r.family].house==id){pick(r.id);break;}
-          site=id;
-          stores(Store::Home,id);
-        }
-      }
+      focusObject(id,extend);
     }else if(!extend){
-      selected.clear();site=0;follow=false;
+      quick=false;selected.clear();site=0;follow=false;
       if(page==Page::Residents)setPage(Page::None);
     }
     return;
@@ -208,7 +174,7 @@ void Council::rightClick(Point p){
   if(selected.empty())return;
   if(map.has(p)){
     if(keys[VK_CONTROL])manoeuvre=Verb::AttackMove;
-    direct({edge*(2*(p.x-map.x)/map.w-1),edge*(2*(p.z-map.y)/map.h-1)});
+    direct(chart.locate(map,p));
     return;
   }
   if(covered(p))return;
@@ -223,6 +189,8 @@ void Council::key(int v){
     return;
   }
   if(v==VK_ESCAPE){
+    if(drawer>=0){drawer=-1;return;}
+    if(quick){quick=false;selected.clear();site=0;follow=false;return;}
     if(confirmSave){confirmSave=false;return;}
     if(offer.confirming){offer.confirming=false;return;}
     if(manoeuvre!=Verb::Go){manoeuvre=Verb::Go;return;}
@@ -247,6 +215,9 @@ void Council::key(int v){
   }
   if(v==VK_TAB){hud=!hud;plan=Kind::Count;bag.menu={};}
   if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
+  if(v==VK_OEM_PLUS||v==VK_ADD)session.cycleRate();
+  if(v==VK_OEM_MINUS||v==VK_SUBTRACT)session.cycleRate(-1);
+  if(v=='0')session.rate(1.f);
   if(v>='1'&&v<='9')setPage(Page(v-'0'));
   if(v=='I')setPage(page==Page::Inventory?Page::None:Page::Inventory);
   if(v=='L')setPage(Page::Skills);
@@ -271,7 +242,7 @@ void Council::input(const Input& e){
     errandKey();
     return;
   }
-  if(viewControl.input(e)){
+  if(viewControl.input(e,hud)){
     drag=mapDrag=pan=false;keys.fill(false);
     return;
   }
@@ -298,6 +269,11 @@ void Council::input(const Input& e){
     return;
   }
   if(e.event==WM_MOUSEWHEEL){
+    if(playing()&&hud&&map.has(mouse)){
+      if(!mapDrag)chart.zoom(chart.level+(GET_WHEEL_DELTA_WPARAM(e.key)>0?-1:1),
+                             {float(screen.cam.target[0]),float(screen.cam.target[2])});
+      return;
+    }
     if(playing()&&hud&&page==Page::Inventory&&covered(mouse)){
       int scroll=GET_WHEEL_DELTA_WPARAM(e.key)>0?-1:1;
       if(bag.menu.active()&&bag.popover.has(mouse))
@@ -316,7 +292,11 @@ void Council::input(const Input& e){
     return;
   }
   if(e.event==WM_CHAR)return;
-  if(e.event==WM_MOUSEMOVE)showTip=true;
+  if(e.event==WM_MOUSEMOVE){
+    auto now=g.ui(e.at);
+    if(distance(now,hintOrigin)>5){hoverTime=0;hintOrigin=now;}
+    showTip=true;
+  }
   mouse=g.ui(e.at);
   if(e.event==WM_LBUTTONDOWN){
     focus=Field::None;
@@ -331,8 +311,9 @@ void Council::input(const Input& e){
       return;
     }
     if(!playing())return;
+    if(drawer>=0){drawer=-1;return;}
     if(map.has(mouse)){
-      if(manoeuvre!=Verb::Go)direct({edge*(2*(mouse.x-map.x)/map.w-1),edge*(2*(mouse.z-map.y)/map.h-1)});
+      if(manoeuvre!=Verb::Go)direct(chart.locate(map,mouse));
       else{mapDrag=true;mapMove(mouse);}
       return;
     }
@@ -357,6 +338,7 @@ void Council::input(const Input& e){
   }
 }
 void Council::move(float dt){
+  hoverTime+=dt;
   if(!playing())return;
   refreshGroups();
   // A selected party can agree to terms or collect supplies between

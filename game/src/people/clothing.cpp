@@ -60,7 +60,9 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
   const bool woman=body==Body::Female;
   const bool labour=clothes.coat==Coat::Apron;
   const bool fitted=clothes.outfit&&clothes.outfit->fits(body);
-  const auto* g=garments&&(fitted||labour)&&!plate?&*garments:nullptr;
+  // A cuirass covers the torso. Fitted boots and legwear remain visible
+  // when the issued kit leaves those slots unarmoured.
+  const auto* g=garments&&(fitted||labour)?&*garments:nullptr;
   const auto style=[&](Slot slot){
     if(fitted)return (*clothes.outfit)[slot];
     constexpr Dye samples[]{Dye::Flax,Dye::Flax,Dye::Woad,Dye::Umber};

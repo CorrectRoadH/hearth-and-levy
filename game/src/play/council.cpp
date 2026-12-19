@@ -8,8 +8,10 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
   viewControl(match,s),hud(visible),session(match),screen(s),g(portraits),nickname(match.settings.slots[0].name){
   g.begin(s);
   if(match.mode==Mode::Local)localRivals=match.settings.muster?players-1:std::clamp(match.settings.count()-1,1,players-1);
+  localSetup=match.settings.muster||match.settings.map!=Map::Plains||match.settings.slots[1].raiders();
   limitChosen=match.settings.limit!=(match.settings.map==Map::Frontier?200:120);
-  if(start=="people"||start=="residents")page=Page::Residents;
+  if(start=="town")page=Page::Town;
+  else if(start=="people"||start=="residents")page=Page::Residents;
   else if(start=="contracts")page=Page::Contracts;
   else if(start=="market")page=Page::Market;
   else if(start=="projects")page=Page::Projects;
@@ -37,7 +39,7 @@ void Council::enter(bool match){
   confirmSave=false;saveMode.reset();
   offer={};
   viewControl.reset();
-  showTip=false;
+  showTip=quick=hideGoal=false;drawer=-1;hovered=cardSide=0;
   for(auto& group:controlGroups)group.clear();
   activeGroup=-1;
   selected.clear();inspected=site=index=ledgerPage=0;plan=Kind::Count;
@@ -46,6 +48,8 @@ void Council::enter(bool match){
   familyPage=rosterPage=0;
   if(!match){familyId=0;showCivic=false;}
   hits.clear();surfaces.clear();map={};follow=drag=pan=mapDrag=false;
+  chart={};
+  if(match)chart.frame(side().capital);
   keys.fill(false);
   bag.menu={};bag.building=bag.offset=plot=fittingResident=0;
   if(match&&page==Page::Residents&&!town().adults.empty())pick(town().adults[0].id);
@@ -95,6 +99,7 @@ void Council::button(Box b,std::string_view txt,Action cb,bool active,std::strin
   auto f=g.length(txt,Font::Bold)>b.w-9?Font::Tiny:Font::Bold;
   g.text(b.centre().x,b.centre().z,txt,!enabled?dim:active?dark:cream,f,Aln::Middle);
   hit(b,enabled?std::move(cb):Action{},hint,enabled?std::move(context):Action{});
+  hits.back().label=txt;
 }
 void Council::heading(std::string_view title,Mark mark,float height){
   panel({20,96,394,height});
@@ -113,63 +118,8 @@ void Council::stepper(Box b,std::string_view value,Action minus,Action plus){
   button({b.x+b.w-30,b.y,30,b.h},"+",std::move(plus));
   g.text(b.centre().x,b.centre().z,value,cream,Font::Bold,Aln::Middle);
 }
-void Council::top(){
-  auto& t=town();
-  auto& w=world();
-  float width=g.width;
-  panel({20,16,width-40,64});
-  auto faction=w.config.slots[session.local].faction;
-  g.mark(faction==Faction::Medieval?Mark::Castle:faction==Faction::Rome?Mark::Eagle:Mark::Helmet,{53,47},36);
-  g.label(85,34,session.online()?(session.authority()?"HOST":"GUEST"):"LOCAL");
-  g.text(84,57,name(faction),cream,Font::Button);
-  hit({20,16,174,64},[this]{centre(side().capital);},"Return to the town centre   Home");
-  float stride=(width-546)/7.f;
-  int count=int(t.adults.size());
-  for(auto& f:t.families)count+=int(f.children.size());
-  for(int i=0;i<7;++i){
-    float x=203+i*stride;
-    g.rect({x,30,1,37},line,.66f);
-    bool pop=i==6;
-    Resource item=pop?Resource::Gold:Resource(i);
-    static constexpr const char* titles[]{"FOOD","WOOD","STONE","COINS","ORE","ARMOUR","PEOPLE"};
-    g.label(x+17,33,titles[i],brass);
-    int units=pop?count:t.balance(side(),item);
-    g.text(x+16,57,pop?format("{} / {}",units,w.config.limit):std::to_string(units),
-           !pop&&t.market.wanted[item]?gold:cream,Font::Button);
-    if(!pop&&t.market.wanted[item])g.text(x+stride-14,57,format("-{}",t.market.wanted[item]),red,Font::Tiny,Aln::Right);
-    hit({x,21,stride,54},[this,pop,item]{
-      if(pop)openFamily(0);
-      else if(item==Resource::Kit)setPage(Page::Watch);
-      else{good=item==Resource::Gold?Resource::Wood:item;setPage(item==Resource::Gold?Page::Accounts:Page::Market);}
-    },pop?"Adults and children   View households":item==Resource::Kit?"Watch strength, patrols and armour   G":item==Resource::Gold?"Spendable treasury after wages and trade   View accounts":
-        "Public stock and outstanding demand   View market");
-  }
-  int minutes=(360+(w.tick%Community::day)*1440/Community::day)%1440;
-  float x=width-337;
-  g.rect({x,30,1,37},line,.6f);
-  g.label(x+17,33,format("DAY {}",1+w.tick/Community::day));
-  g.text(x+16,57,format("{:02}:{:02}",minutes/60,minutes%60),cream,Font::Button);
-  x+=103;
-  button({x,29,78,37},session.paused?"Resume":"Pause",[this]{session.pause(!session.paused);},
-         session.paused,"Only the host controls time   Space",session.authority());
-  button({x+84,29,49,37},session.authority()?format("{}x",int(session.speed)):"Live",
-    [this]{session.speed=session.speed==1?2.f:session.speed==2?4.f:1.f;},false,"Change host speed",session.authority());
-  button({x+139,29,60,37},"Menu",[this]{setPage(Page::Menu);});
-}
-void Council::bar(){
-  static constexpr const char* labels[]{"Town","Residents","Contracts","Market","Projects","Accounts","Inventory","Clothing","Help"};
-  constexpr int count=int(std::size(labels));
-  float w=std::clamp((g.width-527)/count-6,91.f,122.f),h=47,y=g.height-74;
-  float total=count*w+(count-1)*6,x=(g.width-total)*.5f;
-  panel({x-10,y-10,total+20,h+20});
-  for(int i=0;i<count;i++){
-    Page next=Page(i+1);
-    button({x+i*(w+6),y,w,h},labels[i],[this,next]{setPage(page==next?Page::None:next);},page==next,
-      format("{}   {}",labels[i],i+1));
-  }
-}
 void Council::tip(){
-  if(!showTip)return;
+  if(!showTip||hoverTime<.28f)return;
   if(bag.menu.active()&&!bag.popover.has(mouse))return;
   for(auto it=hits.rbegin();it!=hits.rend();++it){
     if(!it->box.has(mouse))continue;
@@ -191,10 +141,10 @@ void Council::status(){
     if(world().finished())text=world().winner==players?"Draw":
         world().winner==world().config.slots[session.local].team?"Victory":"Defeat";
     else if(manoeuvre!=Verb::Go)text=manoeuvre==Verb::Patrol?"Choose a patrol point     /     Esc to cancel":"Choose where to advance     /     Esc to cancel";
-    else if(plan==Kind::Wall)text="Drag a wall   /   Shift to continue   /   Right click to cancel";
+    else if(barrier(plan))text=format("Drag a {}    Shift to continue    Right click to cancel",objectName(plan));
     else if(plan!=Kind::Count)text=format("{}   /   Left click to place   /   Right click to cancel",objectName(plan));
     else if(side().defeated>=0)text="Your town has fallen";
-    else if(session.paused)text="Paused by host";
+    else if(session.paused)text=session.mode==Mode::Local?"Paused":"Paused by host";
     else if(page!=Page::War&&!(text=warNotice()).empty())council=true;
     else if(town().watch.alert(world().tick))text=town().watch.hostiles?"Enemies sighted   /   G to inspect the watch":"Watch on alert   /   G to inspect";
   }
@@ -223,7 +173,12 @@ iso_overlay Council::draw(){
     }
     if(world().config.fog)g.fog(screen,world().sight[session.local].tiles.data(),Vision::side);
     if(hud){
-      markers();top();bar();mapView();
+      hovered=!drag&&plan==Kind::Count&&showTip?under(mouse):0;
+      markers();top();mapView();
+      if(page==Page::None&&plan==Kind::Count){
+        if(quick)selectionCard();
+        else openingGoal();
+      }
       switch(page){
         case Page::Town:case Page::Leader:overview();break;
         case Page::Residents:residents();break;
@@ -244,7 +199,8 @@ iso_overlay Council::draw(){
       }
       if(formationVisible())formations();
       groupButtons();
-      status();
+      if(drawer<0)status();
+      bar();
     }
   }else{
     lobby();status();

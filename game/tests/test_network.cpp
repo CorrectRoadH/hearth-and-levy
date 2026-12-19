@@ -85,7 +85,7 @@ int main(int argc,char** argv){
   check(guest.mode==Mode::Local,"host drop");
   check(host.start(false),"solo game");
   host.command(train(host));host.update(30);
-  auto f=std::filesystem::temp_directory_path()/"iso-battle-test-roundtrip.bin";
+  auto f=std::filesystem::temp_directory_path()/"hearth-and-levy-test-roundtrip.bin";
   check(host.save(f),"save");
   auto before=host.world->digest();host.update(12);
   check(host.load(f)&&host.world->digest()==before,"restore snapshot");

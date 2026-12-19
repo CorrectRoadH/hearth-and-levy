@@ -41,7 +41,7 @@ if (Test-Path -LiteralPath $destination) { throw "Choose a new output directory.
 
 # Allowlist the inputs. The build tree can contain tests, captures and other tools.
 $inputsToShip = [ordered]@{}
-foreach ($name in 'battle.exe', 'iso.dll', 'treegen.dll') {
+foreach ($name in 'HearthAndLevy.exe', 'iso.dll', 'treegen.dll') {
     $path = Join-Path $bin $name
     Assert-ReleaseImage $path
     $inputsToShip[$name] = $path
@@ -62,8 +62,8 @@ foreach ($path in $inputsToShip.Values) {
     if ((Get-Item -LiteralPath $path).Length -eq 0) { throw "Empty packaging input $path" }
 }
 
-$folder = Join-Path $destination 'iso-battle'
-$archive = Join-Path $destination 'iso-battle-win64.zip'
+$folder = Join-Path $destination 'hearth-and-levy'
+$archive = Join-Path $destination 'hearth-and-levy-win64.zip'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 New-Item -ItemType Directory -Path $destination | Out-Null
 $hashes = @{}
@@ -89,7 +89,7 @@ $zip = [System.IO.Compression.ZipFile]::Open($archive, 'Create')
 try {
     foreach ($name in ($hashes.Keys | Sort-Object)) {
         $source = Join-Path $folder $name
-        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, "iso-battle/$name")
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $source, "hearth-and-levy/$name")
     }
 } finally {
     $zip.Dispose()
@@ -99,7 +99,7 @@ try {
     if ($zip.Entries.Count -ne $hashes.Count) { throw 'Unexpected archive contents' }
     $bytes = 0L
     foreach ($name in $hashes.Keys) {
-        $entry = $zip.GetEntry("iso-battle/$name")
+        $entry = $zip.GetEntry("hearth-and-levy/$name")
         if (!$entry) { throw "Missing ZIP entry $name" }
         $stream = $entry.Open()
         try {
@@ -116,7 +116,7 @@ try {
 }
 
 $digest = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
-[System.IO.File]::WriteAllLines("$archive.sha256", [string[]] @("$digest  iso-battle-win64.zip"), $utf8)
+[System.IO.File]::WriteAllLines("$archive.sha256", [string[]] @("$digest  hearth-and-levy-win64.zip"), $utf8)
 [pscustomobject]@{
     Folder = $folder
     Files = $hashes.Count

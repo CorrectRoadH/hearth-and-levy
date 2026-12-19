@@ -27,9 +27,9 @@ void Community::deliberate(int player, TownView &t, Kind project, const Inventor
   // A funded foundation, desired market reserve or unused training yard
   // has no claim. Only the next project and unfilled jobs need materials.
   if (project != Kind::Count) {
-    const auto &cost = spec(project).cost;
+    const auto cost = t.plans.empty() ? spec(project).cost : t.plans.front().cost();
     need[Wood] += cost[1];
-    need[Stone] += t.plans.empty() ? cost[2] : t.plans.front().stone();
+    need[Stone] += cost[2];
   }
   const auto watch = t.watchReport(w, player);
   if (watch.eligible) {
@@ -78,6 +78,10 @@ void Community::deliberate(int player, TownView &t, Kind project, const Inventor
       int change = -4;
       if (gap && home.people && (stalled || hardship)) {
         change = 1 + std::min(2, hardship);
+        // A blocked supply line prompts a faster petition. A local source
+        // or funded delivery still gives the ordinary economy first call.
+        if (w.config.slots[player].raiders() && stalled && !d.arriving)
+          ++change;
         if (meals || fuel || (good == Wood && !f.house) || f.memory > 25)
           ++change;
         if (f.policy.trade != Shopping::Closed && (meals + fuel) * t.market.price[good] > f.coins)

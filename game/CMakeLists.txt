@@ -7,10 +7,10 @@ target_include_directories(tactics PUBLIC src)
 target_link_libraries(tactics PUBLIC motion)
 
 add_library(strategy STATIC
-  src/town/community.cpp src/town/grievances.cpp src/town/conflict.cpp src/town/expedition.cpp src/town/terms.cpp src/town/errands.cpp src/town/leadership.cpp src/town/frontier.cpp src/town/muster.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
+  src/town/layout.cpp src/town/community.cpp src/town/ambitions.cpp src/town/grievances.cpp src/town/conflict.cpp src/town/expedition.cpp src/town/terms.cpp src/town/errands.cpp src/town/leadership.cpp src/town/frontier.cpp src/town/muster.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
   src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/trader.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
-  src/rts/direct.cpp src/town/control.cpp src/town/duel.cpp
-  src/town/orders.cpp src/town/schedule.cpp src/town/watch.cpp src/town/walls.cpp
+  src/rts/direct.cpp src/town/control.cpp src/town/duel.cpp src/town/districts.cpp src/town/streets.cpp
+  src/town/orders.cpp src/town/counters.cpp src/town/schedule.cpp src/town/watch.cpp src/town/walls.cpp src/town/defences.cpp
   src/rts/rules.cpp src/rts/navigation.cpp src/rts/world.cpp src/rts/orders.cpp
   src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/ballistics.cpp src/rts/archery.cpp src/rts/director.cpp src/rts/digest.cpp)
 target_link_libraries(strategy PUBLIC tactics)
@@ -23,8 +23,9 @@ add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woo
   src/rts/actors.cpp src/rts/loadouts.cpp src/play/architecture.cpp src/play/daylight.cpp)
 target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
 add_executable(battle src/main.cpp
+  src/play/navigation.cpp src/play/selection.cpp src/play/game_link.cpp src/play/game_actions.cpp
   src/play/town_app.cpp src/play/first_person.cpp src/play/eye_hud.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
-  src/play/households.cpp src/play/errands.cpp src/play/leadership.cpp src/play/watch.cpp src/play/war.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
+  src/play/households.cpp src/play/residents.cpp src/play/errands.cpp src/play/leadership.cpp src/play/watch.cpp src/play/war.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
   src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
 add_custom_target(battle_assets
@@ -33,9 +34,34 @@ add_custom_target(battle_assets
     "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/inventory.rgba" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
   VERBATIM)
 add_dependencies(battle battle_assets)
-target_link_libraries(battle PRIVATE battle_art multiplayer)
+set_target_properties(battle PROPERTIES OUTPUT_NAME "HearthAndLevy")
+target_link_libraries(battle PRIVATE battle_art multiplayer advapi32)
 
 if(BUILD_TESTING)
+  add_executable(test_counter_network tests/test_counter_network.cpp)
+  target_link_libraries(test_counter_network PRIVATE multiplayer)
+  add_test(NAME counter_network COMMAND test_counter_network)
+  add_executable(test_window tests/test_window.cpp)
+  target_link_libraries(test_window PRIVATE battle_art)
+  add_test(NAME terrain_window COMMAND test_window)
+  add_executable(test_visibility tests/test_visibility.cpp)
+  target_link_libraries(test_visibility PRIVATE multiplayer)
+  add_test(NAME visibility COMMAND test_visibility)
+
+  add_executable(test_flock tests/test_flock.cpp)
+  target_link_libraries(test_flock PRIVATE multiplayer)
+  add_test(NAME flock COMMAND test_flock)
+  add_executable(test_interaction tests/test_interaction.cpp src/play/first_person.cpp)
+  target_link_libraries(test_interaction PRIVATE battle_art multiplayer)
+  add_test(NAME interaction COMMAND test_interaction)
+  foreach(topic IN ITEMS ambitions raiders)
+    add_executable(test_${topic} tests/test_${topic}.cpp)
+    target_link_libraries(test_${topic} PRIVATE multiplayer)
+    add_test(NAME ${topic} COMMAND test_${topic})
+  endforeach()
+  add_executable(test_landscape tests/test_landscape.cpp)
+  target_link_libraries(test_landscape PRIVATE multiplayer)
+  add_test(NAME landscape COMMAND test_landscape)
   add_executable(test_battle tests/test_battle.cpp)
   target_link_libraries(test_battle PRIVATE tactics)
   add_test(NAME tactics COMMAND test_battle)

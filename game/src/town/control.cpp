@@ -1,4 +1,5 @@
 #include "community.hpp"
+#include "handwork.hpp"
 
 namespace battle::rts {
 using enum Kind;
@@ -41,7 +42,14 @@ std::string Community::control(int player, const Command &c) {
     }
     if (r->visit.active())
       finishVisit(*r, u, false);
-    if (!u.load && r->agreement.active())
+    // Preserve the actual seed and the paid work already done by the
+    // resident we are stepping into. Another worker must not claim the
+    // same row while the camera settles. Time spent idle earns no progress.
+    const bool sowing = r->job == Job::Sow && u.order.task == Task::Sow && !u.inside && !u.load &&
+                        r->agreement.active() && w.valid(u.order.target) &&
+                        w.objects[u.order.target].field.sower == u.id &&
+                        interaction(w, u, u.angle, 0) == u.order.target;
+    if (!sowing && !u.load && r->agreement.active())
       cancel(*r, u);
     leave(u);
     if (atHome) {
@@ -53,7 +61,7 @@ std::string Community::control(int player, const Command &c) {
     if (u.load) {
       if (r->agreement.stage != Delivery::Import && r->agreement.stage != Delivery::Export)
         returnLoad(*r, u);
-    } else
+    } else if (!sowing)
       w.issue(u, {});
     r->manualUntil = 0;
     clearPost(t, *r);
@@ -64,6 +72,8 @@ std::string Community::control(int player, const Command &c) {
     pilot = {};
     pilot.received = w.tick;
     pilot.yaw = u.angle;
+    if (sowing)
+      pilot.sowUntil = std::min(w.tick + 8 * tickRate, r->agreement.due);
     return {};
   }
   if (state.resident != c.target || !u.controlled())
@@ -75,6 +85,12 @@ std::string Community::control(int player, const Command &c) {
   if ((c.value & ~drive::Mask) || std::abs(c.p.x) > pi + .0001f || std::abs(c.p.z) > drive::pitchLimit ||
       ((c.value & drive::Use) && (c.value & drive::Personal)))
     return "Invalid control input.";
+  if (u.inside) {
+    if (c.value)
+      return "Leave the shelter first.";
+    pilot.received = w.tick;
+    return {};
+  }
   // Preserve edges even when a complete click arrives in a single TCP batch.
   pilot.pressed |= c.value & ~pilot.buttons;
   pilot.released |= (pilot.buttons & drive::Attack) && !(c.value & drive::Attack);
@@ -92,6 +108,7 @@ void Community::relinquish(int player) {
     return;
   controllers[player] = {};
   t.control = {};
+  t.counter = {};
   if (id >= int(w.objects.size()))
     return;
   auto &u = w.objects[id];
@@ -115,56 +132,70 @@ void Community::relinquish(int player) {
 }
 
 void Community::operate(Resident &r, Object &u, bool personal) {
+  auto &pilot = controllers[u.owner];
   auto &a = r.agreement;
-  const int id = interaction(w, u, u.angle, u.lookPitch);
-  const bool first = u.stance != Stance::Work;
+  const auto target = focusAt(w, u, u.angle, u.lookPitch);
+  const int id = target.site;
   if (!id) {
-    if (first && (controllers[u.owner].pressed & (drive::Use | drive::Personal)))
+    if (pilot.pressed & (drive::Use | drive::Personal))
       feedback(u, Result::Unavailable);
     return;
   }
+  auto &site = w.objects[id];
   if (!a.active()) {
-    const auto &o = w.objects[id];
-    const bool repair = !o.complete() || o.hp < o.maxHp;
-    if (!repair && o.kind == Market) {
-      // An individual press takes one funded order at the market. Holding
-      // E while unloading cannot start a second trip or reserve it twice.
+    const auto job = handJob(w, towns[u.owner], r, u, site, target.animal);
+    if (job == Job::Trade) {
+      // Press once to load one funded order. Keeping a key down at the
+      // market cannot repeatedly reserve goods or start a second trip.
       auto &town = towns[u.owner];
-      int officer = town.market.office.resident;
-      if (!(controllers[u.owner].pressed & (drive::Use | drive::Personal)))
-        return;
-      if (personal || o.owner != u.owner || (officer && officer != u.id) ||
-          !shipment(u.owner, town, r).quantity || !accept(r, u, Job::Trade, id) || !launchCart(r, u, id)) {
+      pilot.finishedUse = true;
+      if (personal || !quote(town, r, u, id).quantity || !accept(r, u, job, id) || !launchCart(r, u, id)) {
         feedback(u, Result::NoShipment);
         return;
       }
       feedback(u, Result::Dispatched);
       return;
     }
-    const bool seed = !repair && o.kind == Farm && !o.amount;
-    Job job = repair ? Job::Build
-              : seed ? Job::Sow
-                     : gathering(o.kind == Farm ? o.field.planted : material(o.kind));
-    if ((personal && (repair || o.kind == Farm)) || (!repair && !seed && (!o.amount || !harvest(job))) ||
-        (seed && (!o.field.empty() || o.field.sower)) || !accept(r, u, job, id, personal)) {
-      if (first)
-        feedback(u, Result::Unavailable);
+    if (handBlock(w, towns[u.owner], r, u, site, job, personal) != HandBlock::None ||
+        !accept(r, u, job, id, personal)) {
+      feedback(u, Result::Unavailable);
+      pilot.finishedUse = true;
       return;
     }
-  } else if (u.order.target != id)
-    return;
+  } else if (u.order.target != id) {
+    // Only returning public cargo can use a different counter. The
+    // destination of a trade or a private delivery is part of its contract.
+    if (u.order.task != Task::Deposit || a.stage != Delivery::Returning || !a.publicWork() || a.client ||
+        !u.load || site.owner != u.owner || !site.complete() ||
+        (!store(site.kind) && !(site.kind == Market && u.kind == Trader)))
+      return;
+    u.order.target = id;
+    u.order.p = site.p;
+  }
   const bool delivery = u.order.task == Task::Deposit || u.order.task == Task::Trade;
   if (!delivery && a.personal() != personal)
     return;
   u.pose(Stance::Work, w.tick);
   const float yaw = u.angle;
-  work(u);
+  const Job job = r.job;
+  if (u.order.task == Task::Garrison)
+    finishStation(r, u);
+  else
+    work(u);
   u.angle = yaw;
   u.velocity = {};
-  if (delivery && (!u.load || u.order.target != id))
-    feedback(u, Result::Delivered);
-  if (!a.active() || u.order.target != id)
+  if (!a.active() || u.order.target != id || (!delivery && a.stage != Delivery::Work)) {
     u.pose(Stance::Ready, w.tick);
+    // Allow continuous construction of the same foundation in paid shifts.
+    // Completing a hall must never spend the next batch of grain by accident.
+    const bool buildingMore =
+        job == Job::Build && w.valid(id) && (!site.complete() || site.hp < site.maxHp);
+    pilot.finishedUse = !buildingMore;
+    if (delivery)
+      feedback(u, Result::Delivered);
+    else if (!a.active() && !buildingMore)
+      feedback(u, Result::Completed);
+  }
 }
 
 void Community::driveResident(Object &u) {
@@ -185,17 +216,32 @@ void Community::driveResident(Object &u) {
   const int keys = input.buttons;
   const Point direction = drive::direction(u.angle, keys);
   const bool moving = direction.sq() > .1f;
-  const int use = (keys | input.pressed) & (drive::Use | drive::Personal);
-  const bool working = use && !moving && !striking(u.stance) && u.stance != Stance::WindUp &&
-                       !(keys & (drive::Attack | drive::Guard)) && !u.delay;
+  const int held = keys & (drive::Use | drive::Personal);
+  const int use = held ? held : input.pressed & (drive::Use | drive::Personal);
+  if (input.sowUntil) {
+    if (moving || w.tick >= input.sowUntil || w.tick - input.received > drive::stale ||
+        (keys & (drive::Attack | drive::Guard)) || interaction(w, u, u.angle, u.lookPitch) != r.workplace) {
+      cancel(r, u);
+      input.sowUntil = 0;
+    } else if (use == drive::Use)
+      input.sowUntil = 0;
+  }
+  if (!use || (input.pressed & use))
+    input.finishedUse = false;
+  const bool working = use && !input.finishedUse && !moving && !striking(u.stance) &&
+                       u.stance != Stance::WindUp && !(keys & (drive::Attack | drive::Guard)) && !u.delay;
+  const auto focus =
+      u.stance == Stance::Work && working ? focusAt(w, u, u.angle, u.lookPitch) : Interaction{};
   if (u.stance == Stance::Work &&
-      (!working || interaction(w, u, u.angle, u.lookPitch) != u.order.target ||
+      (!working || focus.site != u.order.target ||
+       (u.order.task == Task::Tend && focus.animal != r.agreement.craft.animal) ||
        (r.agreement.stage == Delivery::Work && r.agreement.personal() != bool(use & drive::Personal)))) {
     if (r.agreement.stage == Delivery::Work)
       cancel(r, u);
     u.pose(Stance::Ready, w.tick);
+    input.finishedUse = use && !moving;
   }
-  if (working)
+  if (working && !input.finishedUse)
     operate(r, u, use & drive::Personal);
   else if (!u.load && u.kind != Trader)
     fight(u, input);
@@ -211,14 +257,17 @@ void Community::driveResident(Object &u) {
       u.recover = w.tick + 14;
     } else if (u.stance == Stance::Sprint)
       u.pose(Stance::Ready, w.tick);
-    float factor = fast ? 1.39f : (keys & drive::Back) ? .68f : (keys & drive::Forward) ? .91f : .8f;
+    float factor = fast ? 4.6f : (keys & drive::Back) ? 1.22f : (keys & drive::Forward) ? 1.70f : 1.42f;
     if (u.stance == Stance::Guard || u.stance == Stance::WindUp)
       factor *= .48f;
     if (striking(u.stance))
       factor *= .62f;
     if (u.load)
       factor *= .72f;
-    u.velocity = direction * (spec(u.kind).speed * factor);
+    // A sprint key is a committed first push, followed by two accelerating
+    // steps. Regular walking still eases in from rest.
+    const float pickup = fast ? std::max(2.6f, u.entrySpeed + 1.2f) : u.entrySpeed + .48f;
+    u.velocity = direction * std::min(factor, pickup);
   } else if (u.stance == Stance::Sprint)
     u.pose(Stance::Ready, w.tick);
   t.control.stamina = u.endurance;

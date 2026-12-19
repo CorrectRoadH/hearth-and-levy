@@ -47,7 +47,7 @@ class Canvas {
   static constexpr int sheetWidth=tileSize*sheetColumns,sheetHeight=tileSize*sheetRows;
   static constexpr int atlasWidth=2048,atlasHeight=2048;
   static constexpr float dpi=1.45f;
-  std::vector<uint8_t> atlas,sheet;
+  std::vector<uint8_t> atlas,sheet,fogRows,fogMask;
   std::vector<iso_sprite> sprites;
   Box glyphs[int(Font::Count)][128]{},marks[int(Mark::Count)]{};
   Box gradient[2][2]{},circle{},blur{},oval{};

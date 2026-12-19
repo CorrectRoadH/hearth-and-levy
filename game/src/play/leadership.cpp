@@ -72,7 +72,7 @@ void Council::leadership() {
     button({42, 265, 170, 33}, format("{} {}", leader ? "Choose" : "Appoint", residentName(candidate->id)),
            order(LeadershipOrder::Appoint, candidate->id), true, candidateHint, enabled);
   }
-  button({221, 265, 170, 33}, leader ? "Dismiss " + residentName(l.resident) : "Dismiss",
+  if (leader) button({221, 265, 170, 33}, "Dismiss " + residentName(l.resident),
          order(LeadershipOrder::Appoint, 0), false,
          "Pause recruitment for the goal. The deadline and accrued taxes still stand.", appointed);
 
@@ -87,6 +87,30 @@ void Council::leadership() {
       {42, 305, 349, 38}, [this] { openFamily(0); },
       "Families support the leader at 50% trust. Review their needs.");
 
+  if (!leader) {
+    // Make appointment a decision about a person. Ordinances belong to
+    // the incumbent, so no inactive wall of taxes and punishments here.
+    button({221, 265, 170, 33}, "View resident", [this, id = candidate->id] { pick(id); },
+           false, "Inspect their household, skills and current work.");
+    const auto &family = t.families[candidate->family];
+    const auto &u = world().objects[candidate->id];
+    g.label(42, 370, "CANDIDATE");
+    g.mark(Mark::Laurel, {70, 409}, 39, brass);
+    g.text(104, 397, fit(skill, 285, Font::Bold), cream, Font::Bold);
+    auto role = candidate->job == Job::Auto ? objectName(u.kind) : std::string(name(candidate->job));
+    g.text(104, 422, fit(format("{}     Household trust {}%", role, family.civic.trust), 285),
+           muted, Font::Body);
+    divider(454);
+    g.label(42, 480, "AFTER APPOINTMENT");
+    g.text(42, 511, "Your leader keeps their usual work.", cream);
+    g.text(42, 539, "They propose town goals and recruit help.", muted);
+    g.text(42, 567, "Their goal guides where new districts grow.", muted);
+    if (l.until > world().tick)
+      g.text(42, 599, "The next leader inherits today's goal.", gold, Font::Tiny);
+    button({42, 613, 349, 36}, "Household records", [this, id = family.id] { openFamily(id, true); },
+           false, "Review local support and outstanding duties.");
+    return;
+  }
   const auto seconds = std::max(0, (l.until - world().tick + tickRate - 1) / tickRate);
   const bool complete = l.target && l.progress == l.target;
   g.label(42, 361, complete ? "NEXT GOAL" : "DAILY GOAL");
@@ -162,7 +186,9 @@ void Council::leadership() {
            Font::Bold, Aln::Middle);
     hit({at + 30, 554, 52, 32}, {}, hint);
   };
-  adjust(42, "Bonus", LeadershipOrder::Bonus, l.reward, 1, 5, 1,
+  if (l.style != LeadershipStyle::Reward && !l.entrusted()) {
+    g.text(42, 570, l.style == LeadershipStyle::Compel ? "Duty shifts" : "Volunteers", brass, Font::Bold);
+  } else adjust(42, "Bonus", LeadershipOrder::Bonus, l.reward, 1, 5, 1,
          appointed && (l.style == LeadershipStyle::Reward || l.entrusted()),
          l.entrusted()
              ? "Maximum bonus for urgent or delayed work. Compulsion is never automatic."
@@ -177,7 +203,7 @@ void Council::leadership() {
     g.text(42, 603, "Tax protects savings and the next meal.", muted, Font::Tiny);
 
   const bool compel = l.style == LeadershipStyle::Compel;
-  g.label(42, 632, "ON REFUSAL");
+  g.label(42, 632, compel ? "ON REFUSAL" : "HOUSEHOLDS");
   const auto &record = *std::ranges::max_element(t.families, {}, [](const Family &f) {
     return std::tuple{f.civic.duty, f.civic.refusals, 100 - f.civic.trust};
   });
@@ -185,13 +211,20 @@ void Council::leadership() {
       {178, 617, 111, 29}, l.duties ? format("{} owed   >", l.duties) : "Records",
       [this, id = record.id] { openFamily(id, true); }, false,
       "Review household taxes, fines and duties or pardon one family.");
-  button({297, 617, 94, 29}, "Pardon all", order(LeadershipOrder::Pardon, 0), false,
+  if (l.duties) button({297, 617, 94, 29}, "Pardon all", order(LeadershipOrder::Pardon, 0), false,
          "Release all households from outstanding compulsory duty.", appointed && l.duties > 0);
-  for (int i = 0; i < int(penalties.size()); ++i)
+  if (!compel) {
+    constexpr std::array districtHints{
+        "Market and homes along the main road", "Reserve good ground for fields",
+        "Fill gaps along residential lanes", "Cluster defenders near the gate", "Keep stalls near the market"};
+    g.label(42, 664, "TOWN PLAN");
+    g.text(42, 691, districtHints[int(l.current)], cream, Font::Body);
+    hit({42, 651, 349, 56}, [this] { setPage(Page::Projects); },
+        "Review building plans. Your own sites take priority.");
+  } else for (int i = 0; i < int(penalties.size()); ++i)
     button({42 + i * 118.f, 654, 113, 32}, penalties[i], order(LeadershipOrder::Penalty, i),
            i == int(l.penalty), penaltyHints[i], appointed && compel);
-  g.text(42, 703,
-         compel ? penaltyHints[int(l.penalty)] : "Penalties apply only to refused compulsory shifts.",
+  if (compel) g.text(42, 703, penaltyHints[int(l.penalty)],
          muted, Font::Tiny);
   divider(720);
   const auto totals = format("Tax {}    /    Fines {}    /    Bonuses {}", l.taxes, l.fines, l.bonuses);

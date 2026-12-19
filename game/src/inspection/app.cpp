@@ -157,7 +157,7 @@ int inspectCharacters(int argc,char** argv){
   frame.sun_elevation=.609f;frame.sun_azimuth=-2.163f;
   Landscape landscape(engine,frame,[]{pump();if(!open)throw std::runtime_error("Closed during load");});
   Woodland woods(landscape);
-  if(hwnd)SetWindowTextW(hwnd,player?L"iso-battle | Motion":fitting?L"iso-battle | Wardrobe":L"Battle");
+  if(hwnd)SetWindowTextW(hwnd,player?L"Hearth & Levy  |  Motion":fitting?L"Hearth & Levy  |  Wardrobe":L"Hearth & Levy  |  Battlefield");
   if(o.screen=="clash" || o.screen=="company"){
       const bool duel=o.screen=="clash";
       world.config.fog=false;
@@ -196,7 +196,7 @@ int inspectCharacters(int argc,char** argv){
         for(int n=0;n<4;++n){
           auto& a=world.sheep.emplace_back();
           a.id=n+1;a.pen=id;a.born=n==2?-Community::day/5:-Community::day;
-          a.facing=n*1.922f+.42f;a.fleece=n==1?0:100;
+          a.facing=a.previousFacing=n*1.922f+.42f;a.fleece=n==1?0:100;
           a.p=a.prev={n%2?.72f:-.829f,n<2?.949f:-.467f};
         }
       }

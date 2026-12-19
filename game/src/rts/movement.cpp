@@ -5,6 +5,36 @@
 namespace battle::rts {
 using enum Kind;
 
+namespace {
+Passage passage(bool managed,const Object& u){
+  return managed&&u.kind==Trader?Passage::Cart:Passage::Foot;
+}
+// A unit's catalogue speed is its dash. Ordinary travel, carrying and
+// quiet watch duty have different paces, all measured in metres / second.
+float journey(const Object& u){
+  const bool urgent=u.urgent||u.enemy||u.order.raid||u.order.response||
+                    u.order.task==Task::Attack||u.order.task==Task::AttackMove;
+  if(urgent)return spec(u.kind).speed*(u.load?.82f:1.f);
+  const float build=people::bodyScale(u.appearance);
+  const float personal=(random(u.appearance+337)-.5f)*.18f;
+  float pace=u.kind==Trader?1.6f:u.order.task==Task::Patrol?1.31f:
+             military(u.kind)?1.65f:u.order.task==Task::Move?1.56f:1.44f;
+  if(u.load)pace*=u.kind==Trader?.93f:.84f;
+  return (pace+personal)*build;
+}
+void steer(Object& u,Point to,float limit,float stop){
+  const float length=std::sqrt(to.sq());
+  u.angle=std::atan2(to.x,to.z);
+  const float yaw=std::abs(wrap(u.angle-u.lastAngle));
+  const float acceleration=limit>2.1f?10.f:5.5f;
+  // Turn in place on a reversal. Round a shallow corner at walking speed.
+  const float turn=ease((2.20f-yaw)/1.55f);
+  const float brake=std::sqrt(2*acceleration*std::max(.013f,length-stop));
+  const float pace=std::min({u.entrySpeed+acceleration*tickSeconds,brake,
+                             limit*turn,length*tickRate});
+  u.velocity=to.unit()*pace;
+}
+}
 // The navigation obstacle encloses even recessed entrances. Route to a
 // clear landing first, then traverse the short private path to the door.
 Point World::streetLanding(const Object& house)const{
@@ -31,8 +61,7 @@ bool World::walkToDoor(Object& u,const Object& house){
   }
   auto d=door-u.p;
   if(d.sq()<sq(.106f)){u.doorway=0;u.velocity={};return true;}
-  u.angle=std::atan2(d.x,d.z);
-  u.velocity=d.unit()*std::min(2.12f,distance(door,u.p)*tickRate);
+  steer(u,d,u.urgent?2.35f:1.18f,.106f);
   return false;
 }
 bool World::approach(Object& u,const Object& target,float reach){
@@ -46,8 +75,9 @@ bool World::approach(Object& u,const Object& target,float reach){
   // Retain that destination through turns, even on the far side of a site.
   Point goal=target.p+delta.unit()*(target.radius()+std::min(.69f,reach*.55f));
   if(!mobile(target.kind)){
+    const auto via=passage(managed,u);
     bool onRoute=u.route.revision==nav.revision()&&!u.route.corners.empty()&&
-        (u.route.goal-target.p).sq()<sq(target.radius()+reach)&&nav.clear(u.route.goal);
+        (u.route.goal-target.p).sq()<sq(target.radius()+reach)&&nav.clear(u.route.goal,via);
     if(onRoute)goal=u.route.goal;
     else if(managed){
       float angle=std::atan2(delta.x,delta.z);
@@ -56,7 +86,7 @@ bool World::approach(Object& u,const Object& target,float reach){
       for(int n=0;n<32;++n){
         float a=angle+(n%2?1.f:-1.f)*((n+1)/2)*(pi/16);
         auto p=target.p+Point{std::sin(a),std::cos(a)}*radius;
-        if(!nav.clear(p))continue;
+        if(!nav.clear(p,via))continue;
         goal=p;break;
       }
     }
@@ -66,22 +96,28 @@ bool World::approach(Object& u,const Object& target,float reach){
 }
 bool World::walk(Object& u,Point goal,float tolerance){
   if((u.p-goal).sq()<sq(tolerance))return true;
+  const auto via=passage(managed,u);
   auto& route=u.route;
   if(route.revision!=nav.revision() || (route.goal-goal).sq()>1.f ||
       (route.corners.empty() && tick>=route.retry)){
-    if(!nav.find(u.p,goal,route)){
+    const bool stroll=managed&&!u.urgent&&!u.enemy&&!u.order.raid&&!u.order.response&&
+      u.order.task!=Task::Attack&&u.order.task!=Task::AttackMove&&
+      (!military(u.kind)||u.order.sentry);
+    if(!nav.find(u.p,goal,route,stroll?u.owner:-1,via)){
       route.retry=tick+20+u.id%11;
       return false;
     }
   }
   if(route.corners.empty())return false;
   while(route.corners.size()>1 && distance(route.corners.back(),u.p)<.31f){
+    if(managed&&!nav.straight(u.p,route.corners[route.corners.size()-2],via))break;
     route.corners.pop_back();
-    while(route.corners.size()>1 && nav.straight(u.p,route.corners[route.corners.size()-2]))route.corners.pop_back();
+    while(route.corners.size()>1&&nav.shortcut(u.p,route.corners.back(),
+        route.corners[route.corners.size()-2],route.lanes,via))route.corners.pop_back();
   }
   Point target=route.corners.back();
   if(route.corners.size()==1){
-    if((target-goal).sq()<2.f && nav.clear(goal))target=goal;
+    if((target-goal).sq()<2.f && nav.clear(goal,via))target=goal;
     if((target-u.p).sq()<sq(tolerance+(managed?.005f:.1f))){
       route.clear();
       return true;
@@ -89,13 +125,19 @@ bool World::walk(Object& u,Point goal,float tolerance){
   }
   Point to=target-u.p;
   float speed=spec(u.kind).speed*(u.kind==Worker && u.load?.91f:1.f);
+  if(managed&&u.kind!=Ram)speed=journey(u);
   speed*=1+.01f*u.travelBonus;
   if(u.stagger>tick-4)speed*=.52f;
+  if(managed&&u.kind!=Ram){
+    steer(u,to,speed,route.corners.size()==1?tolerance:0.f);
+    return false;
+  }
   u.velocity=to.unit()*std::min(speed,distance(u.p,target)*tickRate);
   if(u.velocity.sq()>.16f)u.angle=std::atan2(to.x,to.z);
   return false;
 }
 void World::unit(Object& u,Community* host){
+  u.entrySpeed=std::min(std::sqrt(u.velocity.sq()),distance(u.p,u.prev)*tickRate);
   u.prev=u.p;u.lastAngle=u.angle;
   u.velocity={};
   if(u.delay>0)--u.delay;
@@ -103,9 +145,10 @@ void World::unit(Object& u,Community* host){
     u.endurance=std::min(drive::full,u.endurance+9);
   if(u.doorway<0){
     Point d=u.landing-u.p;
-    if(valid(-u.doorway)&&d.sq()>sq(.071f)){
-      u.angle=std::atan2(d.x,d.z);
-      u.velocity=d.unit()*std::min(2.19f,distance(u.landing,u.p)*tickRate);
+    // The last few centimetres can cross a blocked tile boundary.
+    // Keep walking until normal navigation can actually take over.
+    if(valid(-u.doorway)&&(d.sq()>sq(.071f)||(!nav.clear(u.p)&&nav.clear(u.landing)))){
+      steer(u,d,1.25f,.071f);
       return;
     }
     u.doorway=0;
@@ -160,9 +203,20 @@ void World::unit(Object& u,Community* host){
         approach(u,objects[u.order.target],1.45f);
         break;
       }
+      if(managed&&u.order.task==Task::Patrol&&u.order.sentry&&u.watchUntil>tick){
+        auto watch=u.anchor-u.p;
+        u.angle=std::atan2(watch.x,watch.z)+.27f*std::sin((tick+u.id*17)*.071f);
+        break;
+      }
       if(walk(u,u.order.p,.32f)||(u.stuck>25&&distance(u.order.p,u.p)<3.5f)){
         if(u.order.raid)break; // Hold the ranks until the host redirects the party.
-        if(u.order.task==Task::Patrol&&u.pending.empty()){
+        if(managed&&u.order.task==Task::Patrol&&u.order.sentry&&u.pending.empty()){
+          // Autonomous guards watch approaches from a series of posts.
+          // The town dispatcher chooses another point after the stop.
+          if(!u.watchUntil)
+            u.watchUntil=tick+tickRate*((u.kind==Bowman?6:3)+int(hash(u.id*29u+u.watchStep*137u)%4));
+          u.route.clear();
+        }else if(u.order.task==Task::Patrol&&u.pending.empty()){
           std::swap(u.anchor,u.order.p);u.route.clear();
         }else next(u);
       }
@@ -199,6 +253,10 @@ void World::motion(){
     Point push{};
     float speed=std::sqrt(u.velocity.sq());
     const bool soldier=managed&&infantry(u);
+    // A newly loaded cart can start on a pedestrian tile. Let it leave
+    // that tile, while still blocking steps into a solid wall.
+    auto via=passage(managed,u);
+    if(via==Passage::Cart&&!nav.clear(u.p,via))via=Passage::Foot;
     // Include pairs that could close the gap in this tick. Ordinary
     // movement needs only the widest passing margin (.072 + .51).
     if(!u.doorway)space.contacts(u.prev,u.radius()+(soldier?opposing+2*stride:.59f),[&](int other){
@@ -206,7 +264,7 @@ void World::motion(){
       auto& v=objects[other];
       if(!v.active())return;
       if((v.kind==Pasture||(managed&&v.kind==Farm))&&v.complete())return;
-      if(managed&&v.kind==Kind::Wall&&!v.raisedWall())return;
+      if(managed&&fortification(v.kind)&&!v.raisedWall())return;
       bool fixed=building(v.kind);
       Point delta=u.prev-(fixed?v.p:v.prev);
       float gap=u.radius()+v.radius()+(fixed?.03f:enemy(u.owner,v.owner)?.39f:.072f);
@@ -224,20 +282,35 @@ void World::motion(){
       }
       if(d<.00001f){delta={u.id%2?.04f:-.04f,.016f};d=delta.sq();}
       if(d<gap*gap)push=push+delta*((gap/std::sqrt(d)-1)*(fixed?.84f:.37f));
-      if(!fixed && speed>1 && d<sq(gap+.51f) && dot(delta,u.velocity)<0 && allied(u.owner,v.owner)){
+      if(!fixed && speed>(managed&&!soldier?.16f:1.f) && d<sq(gap+.51f) && dot(delta,u.velocity)<0 && allied(u.owner,v.owner)){
         Point tangent=right(u.velocity)*(1.f/speed);
         float drift=dot(tangent,delta);
-        push=push+tangent*((drift<-.01f?-.034f:.034f)*(1.f-std::min(1.f,std::abs(drift)/gap)));
+        float amount=.034f;
+        if(managed&&!soldier){
+          // Commit to the side already taken. At a narrow door, test the
+          // next half-step instead of bouncing back into opposing traffic
+          // when the eventual destination lies beyond the edge of a tile.
+          amount=.042f;
+          auto side=tangent*(drift<-.01f?-1.f:1.f);
+          if(!nav.clear(u.p+side*.10f,via)){
+            if(std::abs(drift)<.08f&&nav.clear(u.p-side*.32f,via))amount=-amount;
+            else amount=0;
+          }
+        }
+        push=push+tangent*((drift<-.01f?-amount:amount)*(1.f-std::min(1.f,std::abs(drift)/gap)));
       }
     });
-    if(push.sq()>.053f)push=push.unit()*.23f;
+    // Limit a pedestrian's sideways yield. A nudge at a workshop door
+    // must not propel a stationary worker several metres per second.
+    const float maxPush=managed&&!inRanks(u)?(speed>.1f?.047f:.033f):.23f;
+    if(push.sq()>sq(maxPush))push=push.unit()*maxPush;
     Point move=u.velocity*tickSeconds;
     Point p=clampToMap(u.p+move+push,1.1f);
-    if(!u.doorway && !nav.clear(p) && nav.clear(u.p)){
+    if(!u.doorway && !nav.clear(p,via) && nav.clear(u.p,via)){
       Point q=u.p+move;
-      if(nav.clear(q))p=q;
-      else if(nav.clear({p.x,u.p.z}))p={p.x,u.p.z};
-      else if(nav.clear({u.p.x,p.z}))p={u.p.x,p.z};
+      if(nav.clear(q,via))p=q;
+      else if(nav.clear({p.x,u.p.z},via))p={p.x,u.p.z};
+      else if(nav.clear({u.p.x,p.z},via))p={u.p.x,p.z};
       else p=u.p;
     }
     u.p=p;
@@ -265,12 +338,24 @@ void World::motion(){
   for(int id:actors){
     auto& u=objects[id];
     if(!u.active())continue;
-    if((u.p-u.prev).sq()<sq(.027f)&&u.velocity.sq()>sq(.5f)){
-      if(++u.stuck%19==0)u.route.clear();
+    // Detect a stalled first step too. At 20 Hz a walker accelerating
+    // away from a blocked tile may never reach half a metre per second.
+    const float intended=u.velocity.sq();
+    const float minimum=managed?std::min(sq(.027f),intended*sq(.61f*tickSeconds)):sq(.027f);
+    if((u.p-u.prev).sq()<minimum&&intended>(managed?sq(.10f):sq(.5f))){
+      ++u.stuck;
+      if(u.stuck%19==0||(managed&&u.stuck==5&&!u.route.corners.empty()&&
+                         !nav.straight(u.p,u.route.corners.back(),passage(managed,u))))u.route.clear();
     }else u.stuck=0;
     float turn=std::clamp(wrap(u.angle-u.lastAngle),-.41f,.41f);
     if(!u.controlled())u.angle=wrap(u.lastAngle+turn);
-    u.gait=std::fmod(u.gait+distance(u.p,u.prev)*4.31f,2*pi);
+    if(u.kind!=Ram){
+      const float dist=distance(u.p,u.prev);
+      const float size=people::bodyScale(u.appearance);
+      u.lastStride=u.stride;
+      u.stride.advance(dist,tickSeconds,size);
+      if(u.kind==Trader)u.wheel=std::fmod(u.wheel+dist/(.36f*size),2*pi);
+    }
   }
 }
 } // namespace battle::rts

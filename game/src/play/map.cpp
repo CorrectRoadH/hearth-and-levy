@@ -22,44 +22,88 @@ std::optional<Point> Council::expeditionCentre() const {
   return sum*(1.f/count);
 }
 void Council::mapView(){
-  auto& w=world();
+  const auto& w=world();
+  const auto& sight=w.sight[session.local];
+  const Point camera{float(screen.cam.target[0]),float(screen.cam.target[2])};
   map=miniMap(g);
-  panel(map.inset(-10));
-  g.rect(map,0x0a161b);
-  auto& sight=w.sight[session.local];
-  auto point=[&](Point p){
-    return Point{map.x+map.w*(p.x+edge)/(2*edge),map.y+map.h*(p.z+edge)/(2*edge)};
-  };
-  // Horizontal runs keep the map's sprite cost proportional to the frontier.
-  float cell=map.w/Vision::side;
-  for(int row=0;row<Vision::side;row++){
-    for(int x=0;x<Vision::side;){
+  if(!mapDrag)chart.track(camera);
+  panel({map.x-10,map.y-43,map.w+20,map.h+53});
+  constexpr std::string_view modes[]{"Local","Region","World"};
+  for(int i=0;i<3;i++){
+    button({map.x+70*i,map.y-34,67,27},modes[i],[this,i]{
+      chart.zoom(i,{float(screen.cam.target[0]),float(screen.cam.target[2])});
+    },chart.level==i,format("Show {:.0f} m   /   Scroll the map to change scale",Overview::spans[i]));
+  }
+  g.rect(map,0x0c1d22);
+  auto point=[&](Point p){return chart.project(map,p);};
+  const float scale=map.w/chart.span(),cell=scale*2.f;
+  auto corner=point({-edge,-edge});
+  auto start=[&](float first,float off){return std::max(0,int(std::floor((first-off)/cell)));};
+  const int x0=start(map.x,corner.x),y0=start(map.y,corner.z);
+  const int x1=std::min(Vision::side,x0+int(chart.span()*.5f)+2);
+  const int y1=std::min(Vision::side,y0+int(chart.span()*.5f)+2);
+  // Only read the rows in this view. Merge runs of the same sight value.
+  for(int row=y0;row<y1;++row){
+    float top=std::max(map.y,corner.z+row*cell);
+    float bottom=std::min(map.y+map.h,corner.z+(row+1)*cell+.2f);
+    if(top>=bottom)continue;
+    for(int x=x0;x<x1;){
       auto v=sight.tiles[x+row*Vision::side];
       int end=x+1;
-      while(end<Vision::side&&sight.tiles[end+row*Vision::side]==v)++end;
-      if(v)g.rect({map.x+x*cell,map.y+row*cell,(end-x)*cell,cell+.18f},v==2?0x626449:0x303f39);
+      while(end<x1&&sight.tiles[end+row*Vision::side]==v)++end;
+      if(v){
+        float first=std::max(map.x,corner.x+x*cell);
+        float last=std::min(map.x+map.w,corner.x+end*cell);
+        if(last>first)g.rect({first,top,last-first,bottom-top},v==2?0x64694c:0x34473d);
+      }
       x=end;
     }
   }
+  for(int i=1;i<4;++i){
+    float d=map.w*i*.25f;
+    g.line({map.x+d,map.y},{map.x+d,map.y+map.h},muted,.082f);
+    g.line({map.x,map.y+d},{map.x+map.w,map.y+d},muted,.082f);
+  }
+  if(chart.level<2)for(int id:w.structures){
+    const auto& o=w.objects[id];
+    if(!o.alive()||o.owner!=session.local)continue;
+    for(size_t i=1;i<o.street.size();++i){
+      auto a=point(o.street[i-1]),b=point(o.street[i]);
+      if(Overview::clip(map.inset(1),a,b))g.line(a,b,0xe8c994,.67f,chart.level==0?2.6f:1.45f);
+    }
+  }
   auto plotItem=[&](int id){
-    auto& o=w.objects[id];
+    const auto& o=w.objects[id];
     if(!o.active()||(o.owner!=session.local&&sight.at(o.p)!=2))return;
     auto p=point(o.p);
+    if(!map.has(p))return;
     if(o.owner<0){
-      Colour c=o.kind==Kind::Tree?0x27523f:o.kind==Kind::Ore?0xd99951:o.kind==Kind::Berries?0xb2bf68:0xb7bcab;
-      if(o.kind==Kind::Post)g.mark(Mark::Coin,p,9,gold);
-      else g.disc(p,o.kind==Kind::Tree?2.1f:2.5f,c,1,false);
+      Colour c=o.kind==Kind::Tree?0x274e37:o.kind==Kind::Ore?0xe99e55:o.kind==Kind::Berries?0xbad574:0xc6bca9;
+      if(o.kind==Kind::Post)g.mark(Mark::Coin,p,11,gold);
+      else g.disc(p,o.kind==Kind::Tree?std::clamp(1.2f*scale,1.35f,3.f):2.25f,c,1,false);
     }else if(building(o.kind)){
-      float radius=o.kind==Kind::Town?5.f:2.6f;
-      g.rect({p.x-radius,p.z-radius,radius*2,radius*2},sides[o.owner]);
-    }else g.disc(p,2.f,sides[o.owner],1,false);
+      const float radius=std::clamp(o.radius()*scale,1.5f,6.5f);
+      const auto sideColour=sides[o.owner];
+      if(o.kind==Kind::Town){
+        g.disc(p,8,dark,1,false);
+        g.mark(Mark::Castle,p,14,sideColour);
+      }else{
+        g.rect({p.x-radius-.5f,p.z-radius-.5f,radius*2+1,radius*2+1},dark,.8f);
+        g.rect({p.x-radius,p.z-radius,radius*2,radius*2},o.kind==Kind::Farm?0xd2a354:sideColour,o.complete()?1.f:.57f);
+      }
+    }else{
+      if(o.owner==session.local&&chart.level==0&&std::ranges::find(selected,id)!=selected.end())
+        g.disc(p,3.5f,cream,1,false);
+      g.disc(p,military(o.kind)?2.05f:1.28f,sides[o.owner],1,false);
+    }
   };
   for(int id:w.sources)plotItem(id);
   for(int id:w.structures)plotItem(id);
   for(int id:w.actors)plotItem(id);
+  auto pin=[&](Point target){return Overview::pin(map,point(target),12);};
   if(town().errand.active()||page==Page::Town){
     if(auto target=errandTarget()){
-      auto p=point(*target);
+      auto p=pin(*target);
       g.disc(p,9,dark,.93f,false);
       g.mark(Mark::Diamond,p,16,green);
     }
@@ -67,26 +111,31 @@ void Council::mapView(){
   const auto& war=town().war;
   if(war.declared()||war.stage==WarStage::Collect||(page==Page::War&&war.rival>=0&&(war.stage==WarStage::Petition||war.stage==WarStage::Scout))){
     // The objective is a remembered location. Never follow a hidden rival.
-    auto p=point(war.objective);
+    auto p=pin(war.objective);
     g.ring(p,10,10,gold);
     g.mark(Mark::Flag,p+Point{0,-8},17,gold);
   }
   if(auto party=expeditionCentre()){
-    auto p=point(*party);
+    auto p=pin(*party);
     g.disc(p,11,dark,.91f,false);
     g.mark(war.stage==WarStage::Scout?Mark::Eye:envoysOut()?Mark::Laurel:Mark::Helmet,p,17,cream);
   }
   if(town().watch.alert(w.tick)){
-    auto p=point(town().watch.lastSeen);
+    auto p=pin(town().watch.lastSeen);
     g.ring(p,10,10,red,.91f);
     g.mark(Mark::Swords,p,16,red);
   }
-  auto onMap=[&](Point p){
-    auto at=point(ground(p));
-    return Point{std::clamp(at.x,map.x,map.x+map.w),std::clamp(at.z,map.y,map.y+map.h)};
-  };
+  auto onMap=[&](Point p){return point(ground(p));};
   Point corners[]{onMap({0,0}),onMap({g.width,0}),onMap({g.width,g.height}),onMap({0,g.height})};
-  for(int i=0;i<4;i++)g.line(corners[i],corners[(i+1)%4],cream,.82f);
+  for(int i=0;i<4;i++){
+    auto a=corners[i],b=corners[(i+1)%4];
+    if(Overview::clip(map,a,b))g.line(a,b,cream,.9f,1.25f);
+  }
+  float length=chart.level==0?10.f:chart.level==1?25.f:50.f;
+  auto a=Point{map.x+9,map.y+map.h-10};
+  g.line(a,a+Point{length*scale,0},cream,.84f,2);
+  g.text(a.x+length*scale+6,a.z-1,format("{:.0f} m",length),cream,Font::Tiny);
+  g.text(map.x+map.w-12,map.y+13,"N",cream,Font::Tiny,Aln::Middle);
   g.border(map,brass,.7f);
 }
 void Council::markers(){
@@ -98,7 +147,8 @@ void Council::markers(){
   for(auto id:w.structures){
     auto& o=w.objects[id];
     if(!o.alive()||o.owner!=session.local||o.complete())continue;
-    auto p=project(o.p,o.radius()+.84f);
+    if((quick&&id==site)||(barrier(o.kind)&&id!=hovered))continue;
+    auto p=project(o.p,pickHeight(o)+.42f);
     if(p.x<58||p.z<15||p.x>g.width-58||p.z>g.height-16)continue;
     if(p.x+58>mapPanel.x&&p.z+16>mapPanel.y)continue;
     Box b{p.x-58,p.z-14,116,31};
@@ -109,6 +159,50 @@ void Council::markers(){
   }
   auto ring=[&](Point p,float radius,Colour colour){
     g.ring(project(p,.04f),radius*factor,radius*factor*.577f,colour,.86f);
+  };
+  // Draw only the visible front of a ground marker. A full screen-space
+  // ellipse cuts across the walls behind the roof in an orthographic view.
+  auto frontage=[&](const Object& o,Colour tint,bool active){
+    const float scale=screen.cam.heading*pi*.25f;
+    const Point forward{std::sin(scale),std::cos(scale)};
+    const Point across{forward.z,-forward.x};
+    const float radius=o.radius()+(building(o.kind)?.38f:.14f);
+    if(active&&o.owner==session.local&&!o.street.empty()){
+      // Trace the real path to the street. Don't draw lines under the house.
+      auto prev=project(o.street.front(),.07f);
+      for(size_t i=1;i<o.street.size();++i){
+        const auto next=project(o.street[i],.07f);
+        g.line(prev,next,dark,.58f,3.6f);
+        g.line(prev,next,tint,.94f,1.55f);
+        prev=next;
+      }
+      g.mark(Mark::Diamond,prev,11,tint);
+    }
+    if(fortification(o.kind)){
+      const Point along{std::cos(o.angle),-std::sin(o.angle)};
+      const Point normal{std::sin(o.angle),std::cos(o.angle)};
+      Point base=o.p+normal*(dot(normal,forward)>=0?.61f:-.61f);
+      Point a=project(base-along*o.radius(),.05f);
+      Point b=project(base+along*o.radius(),.05f);
+      g.line(a,b,dark,.73f,4);
+      g.line(a,b,tint,.95f,2);
+      g.disc(a,2.5f,tint,1,false);g.disc(b,2.5f,tint,1,false);
+      return;
+    }
+    const float span=active?1.25f:.89f;
+    auto at=[&](float t){
+      return project(o.p+(across*std::sin(t)+forward*std::cos(t))*radius,.06f);
+    };
+    const int pieces=std::clamp(int(radius*factor*.18f),9,42);
+    Point a=at(-span);
+    if(active)g.disc(a,2.5f,tint,1,false);
+    for(int i=1;i<=pieces;++i){
+      Point b=at(-span+2*span*i/pieces);
+      g.line(a,b,dark,.58f,active?4.f:3.f);
+      g.line(a,b,tint,active?.94f:.72f,active?2.1f:1.4f);
+      a=b;
+    }
+    if(active)g.disc(a,2.5f,tint,1,false);
   };
   if(page==Page::Town||town().errand.active()){
     if(auto target=errandTarget()){
@@ -138,7 +232,7 @@ void Council::markers(){
     g.mark(Mark::Shield,project(post.p,post.radius()+1.6f),29,gold);
   }
   for(auto& pending:town().plans){
-    if(pending.kind==Kind::Wall){
+    if(barrier(pending.kind)){
       auto a=project(pending.site,.22f);
       for(int i=0;i<pending.sections;++i){
         auto b=project(pending.at(i),.22f);
@@ -148,12 +242,12 @@ void Council::markers(){
     }else ring(pending.site,spec(pending.kind).radius,brass);
     g.mark(Mark::Flag,project(pending.site,1.08f),22,gold);
   }
-  if(plan!=Kind::Count&&!covered(mouse)&&mouse.x>427&&mouse.z>85&&mouse.z<g.height-94){
+  if(plan!=Kind::Count&&mouse.x>(page==Page::None?0:427)&&mouse.z>82&&mouse.z<g.height-94&&!mapPanel.has(mouse)){
     auto p=ground(mouse);
-    if(plan==Kind::Wall){
-      auto path=town().wallLine(w,session.local,drag?planStart:p,p);
+    if(barrier(plan)){
+      auto path=town().wallLine(w,session.local,drag?planStart:p,p,plan);
       bool valid=path.sections>0&&path.sections<=Proposal::maximum;
-      bool funded=side().stock[2]>=path.stone();
+      bool funded=side().stock[2]>=path.stone()&&side().stock[1]>=path.wood();
       for(int i=0;i<std::min(path.sections,Proposal::maximum);++i){
         Point at=path.at(i);
         bool clear=w.canPlace(session.local,plan,at)&&!town().reserved(plan,at);
@@ -166,7 +260,7 @@ void Council::markers(){
         g.disc(b,3,cream,1,false);
       }
       auto text=path.sections>Proposal::maximum?std::string("Maximum 16 sections"):
-        format("{} {}    /    {} stone{}",path.sections,path.sections==1?"section":"sections",path.stone(),
+        format("{} {}    /    {} {}{}",path.sections,path.sections==1?"section":"sections",path.wood()?path.wood():path.stone(),path.wood()?"wood":"stone",
                !valid?"    /    Blocked":!funded?(queue?"    /    Gather":"    /    Short"):"");
       float width=g.length(text,Font::Bold)+26;
       float x=std::clamp(mouse.x,14+width*.5f,g.width-14-width*.5f);
@@ -174,14 +268,39 @@ void Council::markers(){
       g.panel({x-width*.5f,y-16,width,32});
       g.text(x,y,text,valid&&(funded||queue)?gold:red,Font::Bold,Aln::Middle);
     }else{
-      bool clear=w.canPlace(session.local,plan,p)&&!town().reserved(plan,p);
-      ring(p,spec(plan).radius,clear?green:red);
+      Proposal placed=plan==Kind::Gate?town().gateSite(w,session.local,p):Proposal{plan,p};
+      p=placed.site;
+      const bool clear=w.canPlace(session.local,plan,p)&&!town().reserved(plan,p);
+      const auto cost=placed.cost();
+      bool funded=true;
+      for(int i=0;i<4;i++)if(cost[i]>side().stock[i])funded=false;
+      const auto tint=clear?(funded?green:queue?gold:red):red;
+      if(plan==Kind::Gate){
+        const Point delta=placed.along*spec(plan).radius;
+        const Point a=project(p-delta,.1f),b=project(p+delta,.1f);
+        g.line(a,b,dark,.89f,7);g.line(a,b,tint,.93f,3);
+        for(auto sign:{-1.f,1.f}){
+          const auto base=project(p+delta*sign,.1f);
+          const auto top=project(p+delta*sign,2.55f);
+          g.line(base,top,dark,.86f,8);
+          g.line(base,top,tint,.96f,4);
+          g.disc(top,3,cream,.97f,false);
+        }
+        g.line(project(p-delta,2.55f),project(p+delta,2.55f),tint,.93f,2);
+      }else ring(p,spec(plan).radius,tint);
+      const auto statusText=clear?(funded?"":queue?"    Gather first":"    Short of supplies"):"    Blocked";
+      const auto lineText=format("{}    {}{}",objectName(plan),price(cost),statusText);
+      const float wide=g.length(lineText,Font::Bold)+28;
+      const float left=std::clamp(mouse.x-wide*.5f,12.f,g.width-wide-12);
+      const float y=std::max(110.f,mouse.z-std::min(148.f,46.f+factor*spec(plan).radius*.63f));
+      g.panel({left,y-18,wide,36});
+      g.text(left+14,y,lineText,tint,Font::Bold);
     }
   }
   for(int id:selected)if(w.valid(id)){
     auto& o=w.objects[id];
     if(!o.active())continue;
-    auto p=project(o.p,2.29f);
+    auto p=project(o.prev+(o.p-o.prev)*session.alpha,2.29f);
     auto* r=town().find(id);
     if(!r)continue;
     auto& a=r->agreement;
@@ -199,17 +318,24 @@ void Council::markers(){
     Box b{std::min(mouse.x,down.x),std::min(mouse.z,down.z),std::abs(mouse.x-down.x),std::abs(mouse.z-down.z)};
     g.rect(b,blue,.16f);g.border(b,gold);
   }
+  if(plan==Kind::Count&&!drag&&w.valid(hovered)&&hovered!=site&&!mobile(w.objects[hovered].kind)){
+    const auto& o=w.objects[hovered];
+    if(o.complete()&&mouse.z>80&&mouse.z<g.height-98&&mouse.x>(page==Page::None?0:417)&&!mapPanel.has(mouse)){
+      frontage(o,cream,false);
+      if(hoverTime>.35f){
+        const auto label=objectName(o.kind);
+        const float wide=g.length(label,Font::Bold)+24;
+        const float x=std::clamp(mouse.x,wide*.5f+10,g.width-wide*.5f-10);
+        const float y=std::max(101.f,mouse.z-34);
+        g.panel({x-wide*.5f,y-15,wide,30});
+        g.text(x,y,label,cream,Font::Bold,Aln::Middle);
+      }
+    }
+  }
   if(w.valid(site)&&!mobile(w.objects[site].kind)){
     auto& o=w.objects[site];
     if(o.owner!=session.local&&w.sight[session.local].at(o.p)!=2){site=0;return;}
-    ring(o.p,o.radius(),gold);
-    auto label=objectName(o.kind);
-    if(resource(o.kind)&&(o.owner<0||o.owner==session.local))label+=format("   /   {} left",o.amount);
-    else if(building(o.kind))label+=format("   /   {} of {} HP",o.hp,o.maxHp);
-    float width=g.length(label,Font::Bold)+45;
-    float mid=g.width*.5f;
-    g.panel({mid-width*.5f,93,width,37});
-    g.text(mid,111,label,cream,Font::Bold,Aln::Middle);
+    frontage(o,gold,true);
   }
 }
 } // namespace battle::rts

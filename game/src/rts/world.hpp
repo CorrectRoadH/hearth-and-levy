@@ -29,6 +29,7 @@ struct Order {
   bool sentry=false; // Assigned by the town watch. A patrol route is not a declaration of war.
   int8_t passage=-1; // Only for a host-authorised trip to collect agreed supplies.
   bool response=false; // A watch assignment can be withdrawn when peace terms are signed.
+  bool wallCrew=false; // A scheduled shift may cover adjoining bays. Direct orders never do.
 };
 struct Product {
   Kind unit=Kind::Count;
@@ -65,8 +66,11 @@ struct Object {
   Point anchor{},rally{};
   int rallyId=0, source=0,home=0;
   bool hasRally=false;
+  uint8_t traffic=0; // Host counts use of the approach. Guests see its wear grade.
   std::vector<Product> queue;
   std::vector<int> sheltered;
+  static constexpr int streetLimit=12;
+  std::vector<Point> street; // entrance to the existing public or district road
   uint32_t appearance=0; // Independent of the job, clothing and combat role.
   people::Outfit outfit; // Public appearance, without prices, wear or household information.
   Resource cargo=Resource::Food;
@@ -92,13 +96,32 @@ struct Object {
   bool checked=false;
   int lost=0, kills=0;
   Point impact{};
-  float gait=0;
+  Stride lastStride{}, stride{};
+  float wheel=0,entrySpeed=0;
+  int watchUntil=0, watchStep=0;
+  bool urgent=false;
   bool alive()const{return hp>0;}
   bool complete()const{return built>=spec(kind).seconds*tickRate*100;}
   float progress()const{return complete()?1.f:float(built)/(spec(kind).seconds*tickRate*100.f);}
   float radius()const{return spec(kind).radius;}
   bool active() const{return alive()&&!inside;}
-  bool raisedWall()const{return kind==Kind::Wall&&progress()>.41f;}
+  static constexpr int gateTicks=tickRate;
+  static constexpr float hinge=1.73f;
+  uint8_t gate=0,previousGate=0; // Swing of the leaves, from fully open to barred.
+  bool gateOpen()const{return kind==Kind::Gate&&gate==0;}
+  float gateAngle(float alpha=1.f)const{
+    return (1.f-ease(std::lerp(float(previousGate),float(gate),alpha)/gateTicks))*pi*.5f;
+  }
+  bool hasCover()const{return fortification(kind)&&progress()>.41f;}
+  bool raisedWall()const{return hasCover()&&!gateOpen();}
+  bool blocksReach(Point from,Point to)const;
+  float halfSpan()const{return kind==Kind::Gate?1.84f:.946f;}
+  float halfDepth()const{return kind==Kind::Wall?.603f:.19f;}
+  float coverHeight()const{
+    if(kind==Kind::Gate)return 2.36f;
+    if(kind==Kind::Palisade)return 2.14f;
+    return progress()>.84f?2.54f:1.90f;
+  }
   // Fields and bare foundations have no standing wall at shoulder height.
   bool lowTarget()const{
     return kind==Kind::Farm||kind==Kind::Pasture||(building(kind)&&!complete()&&progress()<=.41f);
@@ -108,8 +131,22 @@ struct Object {
 struct Sheep {
   int id=0,owner=0,pen=0,born=0,fleece=0,next=0,shearer=0;
   Point p{},prev{},goal{};
-  float facing=0,gait=0;
+  float facing=0,gait=0,previousFacing=0,previousGait=0;
+  float moving=0,previousMoving=0;
+  // Only the host chooses a pen, a route through its gate, and grazing stops.
+  enum class Yard : uint8_t { Loose, Approach, Enter, Graze };
+  Yard yard=Yard::Loose;
+  float pace=0;
   Route path;
+  float size(float ageDays)const{
+    return (.942f+.108f*random(id+412u))*(.584f+.416f*ease(ageDays));
+  }
+  static constexpr float stride=.796f;
+  void blend(){
+    previousMoving=moving;
+    bool walking=(p-prev).sq()>sq(.001f)||std::abs(wrap(facing-previousFacing))>.021f;
+    moving=std::clamp(moving+(walking?.16f:-.108f),0.f,1.f);
+  }
 };
 struct Realm {
   Stock stock{},collected{};
@@ -158,8 +195,36 @@ struct Effect {
   uint32_t seed=0;
 };
 struct Vision {
-  static constexpr int side=80;
-  std::array<uint8_t,side*side> tiles{};
+  static constexpr int side=int(edge); // two metres per cell
+  static constexpr size_t area=side*side;
+  static_assert(area%4==0); // four visibility values in one packed byte
+  // Each side owns a contiguous, independently copyable heap grid. Most
+  // towns reveal only a few rows, particularly in the opening minutes.
+  class Tiles {
+   public:
+    Tiles():cells(area){}
+    size_t size()const{return area;}
+    const uint8_t* data()const{return cells.data();}
+    auto begin()const{return cells.begin();}
+    auto end()const{return cells.end();}
+    auto begin(){touch(0,area);return cells.begin();}
+    auto end(){return cells.end();}
+    const uint8_t& operator[](size_t i)const{return cells[i];}
+    uint8_t& operator[](size_t i){touch(i,i+1);return cells[i];}
+    void fill(uint8_t value){
+      std::ranges::fill(cells,value);
+      first=value?0:area;
+      last=value?area:0;
+    }
+    bool operator==(const Tiles& other)const{return cells==other.cells;}
+   private:
+    friend struct Vision;
+    std::vector<uint8_t> cells;
+    size_t first=area,last=0;
+    void touch(size_t from,size_t to){first=std::min(first,from);last=std::max(last,to);}
+  } tiles;
+  void remember();
+  void share(Vision&);
   static int cell(Point p){
     return std::clamp(int((p.x+edge)*.5f),0,side-1)+side*std::clamp(int((p.z+edge)*.5f),0,side-1);
   }
@@ -223,6 +288,9 @@ class World {
   Navigation nav;
  private:
   friend class Community;
+  bool settlementRoads=false;
+  void connectStreets();
+  void sampleTraffic();
   Neighbours space;
   bool changed=true,hasWalls=false;
   bool householdVictory=false; // Only founded settlements depend on surviving households.

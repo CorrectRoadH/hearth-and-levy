@@ -46,11 +46,13 @@ bool standDown(const Object& u,const Object& v){
   if(v.controlled()||v.order.task==Task::Attack||v.order.task==Task::AttackMove)return false;
   return v.kind==Worker||v.kind==Trader||building(v.kind);
 }
-// Only an advancing melee formation can switch to a breach. Focus fire,
-// ordinary moves and defensive patrols keep the player's original intent.
-bool behindWall(const Navigation& nav,const Object& u,const Object& target){
-  return u.order.task==Task::AttackMove&&!u.order.sentry&&u.kind!=Bowman&&
-         target.kind!=Wall&&nav.separated(u.p,target.p);
+// An attack-move uses the open gate, even after defeating the last sentry.
+// Only a failed route authorises a breach. A gate opening or a section
+// falling restores the original order. Explicit targets remain in force.
+bool bypass(const Navigation& nav,const Object& u,const Object& target){
+  if(u.order.task!=Task::AttackMove||u.order.sentry)return false;
+  if(target.hasCover())return !nav.separated(u.p,u.order.p);
+  return u.kind!=Bowman&&nav.separated(u.p,target.p);
 }
 }
 int World::acquire(const Object& u,float radius)const{
@@ -60,18 +62,18 @@ int World::acquire(const Object& u,float radius)const{
     const auto& v=objects[id];
     if(!v.active() || !enemy(u.owner,v.owner) || !visible(u.owner,v))return;
     if((managed&&standDown(u,v))||safeConduct(u.owner,v))return;
-    if(u.order.raid&&!military(v.kind)&&v.kind!=Wall&&v.kind!=Tower&&v.order.task!=Task::Attack&&
+    if(u.order.raid&&!military(v.kind)&&!fortification(v.kind)&&v.kind!=Tower&&v.order.task!=Task::Attack&&
        !(v.controlled()&&striking(v.stance)))return;
     if((building(u.kind)&&building(v.kind))||(u.kind==Ram&&!building(v.kind)))return;
     float d=distance(v.p,u.p)-v.radius();
     if(d>radius)return;
-    if(managed&&hasWalls&&behindWall(nav,u,v))return;
+    if(managed&&hasWalls&&bypass(nav,u,v))return;
     if(managed&&hasWalls&&u.order.task==Task::Guard&&u.kind!=Bowman&&wallCover(u.p,v.p))return;
     // Marching units spread along the line. Direct target orders have
     // priority over this preference, including player focus fire.
     if(managed&&mobile(v.kind)&&u.order.task==Task::AttackMove)
       d+=std::min(5,v.pursuers)*1.28f;
-    float preference=d+(!military(v.kind)?3.f:0)+(building(v.kind)&&u.kind!=Ram?10.f:0)+(v.kind==Wall?5.f:0);
+    float preference=d+(!military(v.kind)?3.f:0)+(building(v.kind)&&u.kind!=Ram?10.f:0)+(barrier(v.kind)?5.f:0);
     if(preference<score){score=preference;best=id;}
   });
   return best;
@@ -95,7 +97,7 @@ bool World::attack(Object& u){
   float scan=fixed||u.order.task==Task::Guard?reach:std::max(reach+1, u.order.task==Task::Idle?7.f:10.f);
   if(u.enemy && u.order.task!=Task::Attack && valid(u.enemy)){
     const auto& v=objects[u.enemy];
-    if((managed&&(standDown(u,v)||(hasWalls&&behindWall(nav,u,v))))||safeConduct(u.owner,v)){
+    if((managed&&(standDown(u,v)||(hasWalls&&bypass(nav,u,v))))||safeConduct(u.owner,v)){
       u.enemy=0;u.swing=-1;
     }
   }
@@ -326,6 +328,7 @@ void World::advance(Community* host){
   }
   for(int id:actors)if(objects[id].active())unit(objects[id],host);
   motion();
+  if(host&&settlementRoads&&tick%(tickRate/4)==0)sampleTraffic();
   hurt(host);
   // Settle all casualties in this volley before choosing a winning team.
   // A child can move to a vacant home and grow up there. A foundation

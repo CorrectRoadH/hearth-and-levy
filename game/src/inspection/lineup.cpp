@@ -84,9 +84,13 @@ iso_crowd Fitting::lineup(Actors& renderer,float time) const {
         pose.planted=false;
         pose.burden=set.burden();
         pose.velocity=Point{std::sin(pose.facing),std::cos(pose.facing)}*(activity==0?1.84f:1.47f);
-        pose.running=.57f;
+        pose.running=.36f;
         // Rebuild the same deterministic moving stance at any requested time.
         int frame=int(std::fmod(time,3.f)*60)+60;
+        pose.travel.advance(std::sqrt(pose.velocity.sq())*step,step,pose.scale());
+        pose.travel.phase=std::fmod(time*std::sqrt(pose.velocity.sq())/(1.36f*pose.scale()),1.f);
+        pose.travel.amount=1;
+        pose.travel.reach=1;
         for(int t=-frame;t<=0;t++){
           pose.p=at+pose.velocity*(t/60.f);
           stepFeet(pose,t==-frame,true);

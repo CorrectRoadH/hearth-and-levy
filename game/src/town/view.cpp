@@ -1,4 +1,6 @@
 #include "view.hpp"
+#include "visibility_wire.hpp"
+#include "layout.hpp"
 #include "rts/combat_visibility.hpp"
 #include <bitset>
 #include <cmath>
@@ -6,7 +8,16 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=19;
+constexpr int ledgerVersion=21;
+// Use the same 1/128 m grid as street generation. Relative offsets leave
+// room for both ends of a 512 m map, including the exact positive edge.
+int gridPoint(float value){return int(std::lround(value*128.f));}
+int streetOffset(float value,float origin){
+  if(!std::isfinite(value)||std::abs(value)>edge)throw Error{};
+  const int offset=32768+gridPoint(value)-gridPoint(origin);
+  if(offset<0||offset>65535)throw Error{};
+  return offset;
+}
 int bounded(Reader &r, int maximum) {
   auto x = r.integer();
   if (x > uint32_t(maximum))
@@ -39,9 +50,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   s.byte(int(side.formation));
   writeLedger(s,t);
   auto &sight = w.sight[player];
-  for (size_t i = 0; i < sight.tiles.size(); i += 4)
-    s.byte(sight.tiles[i] | (sight.tiles[i + 1] << 2) | (sight.tiles[i + 2] << 4) |
-           (sight.tiles[i + 3] << 6));
+  writeVisibility(s,sight);
   auto emit = [&](int key, bool remains = false) {
     const Object &o = w.objects[key];
     bool own = o.owner == player;
@@ -57,9 +66,19 @@ Writer snapshot(const World &w, const TownView &t, int player) {
     s.integer(o.built);
     s.small(own||o.owner<0?o.amount:0);
     if(residence(o.kind))s.byte(o.housePlan);
+    if(o.kind==Kind::Gate)s.byte(o.gate);
     if(o.kind==Kind::Farm){
       s.byte(int(o.field.planted));s.integer(o.field.sown);s.integer(o.field.ready);
       if(own){s.byte(int(o.field.plan));s.small(o.field.sower);s.integer(o.field.harvests);}
+    }
+    if(building(o.kind)&&!fortification(o.kind)){
+      const bool show=seenStreet(o,sight,player);
+      static_assert(Object::streetLimit<64&&trafficBands.size()==4);
+      s.byte(show?(wearGrade(o)<<6)|int(o.street.size()):0);
+      if(show)for(auto p:o.street){
+        s.small(streetOffset(p.x,o.p.x));
+        s.small(streetOffset(p.z,o.p.z));
+      }
     }
     if (!mobile(o.kind))
       return;
@@ -69,6 +88,10 @@ Writer snapshot(const World &w, const TownView &t, int player) {
       s.point(o.impact);
     }
     s.integer(o.appearance);
+    s.small(int(o.stride.phase*65535+.5f));
+    s.byte(int(o.stride.amount*255+.5f));s.byte(int(o.stride.run*255+.5f));
+    s.byte(int((o.stride.reach-.65f)*500+.5f));
+    if(o.kind==Kind::Trader)s.small(angle(o.wheel));
     s.small(own ? o.inside : 0);
     s.byte(int(o.order.task));
     int target = o.order.target;
@@ -179,15 +202,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   side.formation=Formation(r.byte());
   if(side.formation>Formation::Loose)throw Error{};
   readLedger(r,t,tick,w.config.limit,w.config.skills);
-  auto &tiles = w.sight[player].tiles;
-  for (size_t i = 0; i < tiles.size(); i += 4) {
-    int bits = r.byte();
-    for (int j = 0; j < 4; j++) {
-      tiles[i + j] = (bits >> (2 * j)) & 3;
-      if (tiles[i + j] == 3)
-        throw Error{};
-    }
-  }
+  readVisibility(r,w.sight[player]);
   // A campaign can use a remembered store, but cannot reveal an undiscovered
   // one or name a friendly seat. No foreign ledger is needed for these checks.
   auto opponent=[&](int seat){return w.config.slots[seat].active()&&w.enemy(player,seat);};
@@ -232,6 +247,12 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     o.amount = r.small();
     o.housePlan=residence(o.kind)?r.byte():0;
     if(o.housePlan>=3)throw Error{};
+    if(o.kind==Kind::Gate){
+      auto next=r.byte();
+      if(next>Object::gateTicks||(!o.complete()&&next))throw Error{};
+      o.previousGate=tracked?o.gate:next;
+      o.gate=next;
+    }
     o.field={};
     if(o.kind==Kind::Farm){
       auto& f=o.field;
@@ -241,6 +262,23 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
          (f.empty()&&(f.ready||f.sown||o.amount))||(!f.empty()&&
          (f.ready-f.sown!=tickRate*cropInfo(f.planted).seconds||f.sower))||
          (o.amount&&!f.mature(tick)))throw Error{};
+    }
+    if(building(o.kind)&&!fortification(o.kind)){
+      const int packed=r.byte(),count=packed&63,grade=packed>>6;
+      if((!count&&grade)||count==1||count>Object::streetLimit)throw Error{};
+      o.traffic=trafficBands[grade];
+      o.street.resize(count);
+      float metres=0;
+      for(int i=0;i<count;++i){
+        auto& p=o.street[i];
+        p={(gridPoint(o.p.x)+r.small()-32768)/128.f,
+           (gridPoint(o.p.z)+r.small()-32768)/128.f};
+        if(clampToMap(p)!=p)throw Error{};
+        if(i)metres+=distance(p,o.street[i-1]);
+        else if(distance(p,o.p)>o.radius()+3.f)throw Error{};
+      }
+      // Each compressed bend is rounded to 1/128 m on both axes.
+      if(metres>maxStreetMetres+.25f||(count&&!seenStreet(o,w.sight[player],player)))throw Error{};
     }
     if (!o.maxHp || o.hp > o.maxHp || (!o.hp && !mobile(o.kind)))
       throw Error{};
@@ -253,6 +291,10 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
           throw Error{};
       }
       o.appearance=r.integer();
+      o.lastStride=o.stride;
+      o.stride={r.small()/65535.f,r.byte()/255.f,r.byte()/255.f,.65f+r.byte()/500.f};
+      if(!tracked)o.lastStride=o.stride;
+      if(o.kind==Kind::Trader)o.wheel=(int(r.small())-32768)*pi/32767.f;
       o.inside = id(r);
       o.order.task = Task(r.byte());
       o.order.target = id(r);
@@ -339,9 +381,17 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     animal.id=key;animal.owner=r.byte();
     animal.p=r.point();animal.prev=animal.p;
     auto prior=std::ranges::lower_bound(w.sheep,key,{},&Sheep::id);
-    if(prior!=w.sheep.end()&&prior->id==key)animal.prev=prior->p;
     animal.facing=(r.small()-32768)*pi/32767.f;
     animal.gait=(r.small()-32768)*pi/32767.f;
+    animal.previousFacing=animal.facing;
+    animal.previousGait=animal.gait;
+    if(prior!=w.sheep.end()&&prior->id==key){
+      animal.prev=prior->p;
+      animal.previousFacing=prior->facing;
+      animal.previousGait=prior->gait;
+      animal.moving=prior->moving;
+      animal.blend();
+    }
     animal.fleece=r.byte();animal.born=tick-bounded(r,tick+3*Community::day);
     animal.pen=id(r);animal.shearer=id(r);
     if(animal.owner>=players||animal.fleece>100)throw Error{};
@@ -384,7 +434,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     a.yaw=(int(r.small())-32768)*pi/32767.f;
     if(tick-a.tick>EmbeddedArrow::life||std::abs(a.pitch)>pi*.5f+.001f||
        (a.surface&&(!w.valid(a.surface)||(w.objects[a.surface].kind!=Kind::Range&&
-           w.objects[a.surface].kind!=Kind::Wall)))||w.shafts.size()>=EmbeddedArrow::limit)throw Error{};
+           !fortification(w.objects[a.surface].kind))))||w.shafts.size()>=EmbeddedArrow::limit)throw Error{};
     w.shafts.push_back(a);
   }
   w.effects.clear();

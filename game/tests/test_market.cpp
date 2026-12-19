@@ -3,8 +3,9 @@
 using namespace town_test;
 namespace {
 struct Trading:Game{
-  int market=spawn(Market,{0,-9});
-  Trading(){
+  int market;
+  explicit Trading(Point at={0,-9}):market(spawn(Market,at)){
+    keepBystanders=true;
     spawn(Farm,{-8,-8});
     send({Verb::Charter,int(Charter::Wages)});
     send({Verb::Reserve,int(Resource::Wood),125});
@@ -68,7 +69,9 @@ void recallAndLoss(){
         dead.side.stock[3]==100&&dead.logged(Entry::Lost),"dead trader sold a lost shipment");
 }
 void localMarket(){
-  Trading g;
+  // A neighbourhood stall lets the seller complete both deliveries
+  // before the second meal creates demand for an unrelated food trip.
+  Trading g({-13,3});
   for(auto& f:g.t.families){
     Command order{Verb::Household,int(HouseRule::Meals),1,{},{f.house}};
     order.serial=f.id;g.send(order);
@@ -151,6 +154,36 @@ void commissionedFirewood(){
   check(!extinct.t.household(customer)&&extinct.r().possessions[Resource::Wood]>0&&
     extinct.family().coins==36&&!extinct.family().held,"orphaned customer liability");
 }
+void cartRoutes(){
+  Navigation nav;
+  nav.obstacle({29,0},spec(Town).radius);
+  nav.obstacle({22,0},spec(House).radius);
+  Point start{24.5f,-7.5f},end{24.5f,7.5f};
+  nav.pave(start,end,1.f,0);
+  Route route;
+  check(nav.straight(start,end)&&!nav.straight(start,end,Passage::Cart),
+        "alley must pass pedestrians only");
+  check(nav.find(start,end,route,0,Passage::Cart)&&route.corners.size()>1,
+        "trader did not route around narrow street");
+  for(auto it=route.corners.rbegin();it!=route.corners.rend();++it){
+    check(nav.straight(start,*it,Passage::Cart),"cart shortcut cuts through town");
+    start=*it;
+  }
+  check(distance(start,end)<.01f,"carter never arrived");
+  nav.rebuild();
+  // A street too narrow for carts must not mark the whole area disconnected.
+  for(int y=-int(edge);y<int(edge);++y){
+    if(y==0)continue;
+    nav.obstacle({.5f,y+.5f},.54f);
+  }
+  start={-3.5f,.5f};end={3.5f,.5f};
+  check(!nav.find(start,end,route,0,Passage::Cart),"cart used a pedestrian gate");
+  const auto visited=nav.visits;
+  check(!nav.find(end,start,route,0,Passage::Cart)&&nav.visits==visited,"repeated cart flood");
+  check(!nav.separated(start,end)&&nav.find(start,end,route,0),"cart failure stranded a walker");
+  nav.rebuild();
+  check(nav.find(start,end,route,0,Passage::Cart),"cart clearance stale after demolition");
+}
 void competingBuyers(){
   auto settings=config();
   settings.slots[2].seat=Seat::Human;
@@ -206,7 +239,12 @@ void competingBuyers(){
         "competing requests not retired");
   check(!host.request(2,{Verb::Withdraw,0,serial,{},{market[2]}}).empty(),"seller withdrew shipped lot");
   check(w.sides[2].stock[3]==100&&w.sides[winner].stock[2]==45,"premature player trade");
-  for(int n=0;n<tickRate*55&&!w.sides[winner].trips;n++)step();
+  // Leave time to detour around the keep on both legs of a 97 m journey.
+  auto& cart=w.objects[worker[winner]];
+  for(int n=0;n<tickRate*80&&!w.sides[winner].trips;n++){
+    step();
+    check(cart.stuck<tickRate,"cart jammed between keep and cottage");
+  }
   check(w.sides[winner].trips==1&&w.sides[winner].stock[2]==55&&w.sides[1-winner].stock[2]==45&&
         w.sides[2].stock[2]==35&&w.sides[2].earned==30,"seller and buyer did not settle once");
 }
@@ -246,6 +284,6 @@ void networkProjection(){
 }
 }
 int main(){
-  honestTrade();recallAndLoss();localMarket();plansAndScarcity();commissionedFirewood();competingBuyers();networkProjection();
+  honestTrade();recallAndLoss();localMarket();plansAndScarcity();commissionedFirewood();cartRoutes();competingBuyers();networkProjection();
   std::puts("Shipment escrow, private sales, loss, projects, pricing and view privacy passed.");
 }

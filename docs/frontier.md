@@ -4,6 +4,8 @@ In the lobby choose **Frontier** for a town with 64 adults, 32 households, farms
 
 The host runs the town clock, votes, contracts, combat and deliveries. Everyone in a multiplayer match needs the same build. Each player controls their own town. Guests receive their own household records and the part of the battlefield they can see. See the [LAN instructions and controls](../README.md#town-systems).
 
+See [Towns and roads](streets.md) for the effect of leader goals on new districts and the way residents use the town's paths.
+
 ## Start with an army
 
 Choose **Muster** for a Frontier game that opens on day 13. The host runs 12 days of growth, production, trade, payroll and training, then gives the watch 24 seconds to reach the field. Watch targets are 42 guards and 18 archers per town. How many actually arrive depends on people, equipment, wages and the route. The town holds back two eligible guards and an archer when available. An ambitious muster can leave your treasury low.
@@ -65,12 +67,12 @@ Use **G** to set watch minimums. Hold **Shift** to change a minimum by five. Sel
 Run from the Release directory. **Space** resumes a paused game. These examples fast-forward the live simulation from a seed. Changing the map, number of rivals, policies or orders can change the result.
 
 ```powershell
-.\battle.exe --screen town --map frontier --rivals 3 --seed 913 --leader reward --tax 10 --panel leader
-.\battle.exe --screen town --map frontier --rivals 3 --seed 913 --leader compel --penalty duty --tax 30 --time 365 --panel leader --paused
-.\battle.exe --screen town --map frontier --seed 925 --time 209 --panel war --paused
-.\battle.exe --screen town --map frontier --rivals 3 --leader entrust --tax 15 --panel leader
-.\battle.exe --screen town --map muster --seed 913 --paused
-.\battle.exe --screen town --as worker --panel errand --time 5
+.\HearthAndLevy.exe --screen town --map frontier --rivals 3 --seed 913 --leader reward --tax 10 --panel leader
+.\HearthAndLevy.exe --screen town --map frontier --rivals 3 --seed 913 --leader compel --penalty duty --tax 30 --time 365 --panel leader --paused
+.\HearthAndLevy.exe --screen town --map frontier --seed 925 --time 209 --panel war --paused
+.\HearthAndLevy.exe --screen town --map frontier --rivals 3 --leader entrust --tax 15 --panel leader
+.\HearthAndLevy.exe --screen town --map muster --seed 913 --paused
+.\HearthAndLevy.exe --screen town --as worker --panel errand --time 5
 ```
 
 For a local military start, add `--goal defence` to a game with a leader. Add `--delegate` to allow your war council to launch expeditions. In multiplayer set policies in town after joining. Players can change their own orders while the host checks ownership, eligibility and available funds.

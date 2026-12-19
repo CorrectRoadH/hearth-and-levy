@@ -62,7 +62,8 @@ float actionPhase(const Object &u, float tick) {
 
 namespace {
 bool openGround(const Object &o) {
-  return ((o.kind == Farm || o.kind == Pasture) && o.complete()) || (o.kind == Wall && !o.raisedWall());
+  return ((o.kind == Farm || o.kind == Pasture) && o.complete()) ||
+         (fortification(o.kind) && !o.raisedWall());
 }
 // Reject a reach through a wall or through the corner of another building.
 // Use the same oriented wall footprint as the arrow sweep.
@@ -72,79 +73,120 @@ bool clearReach(const World &w, const Object &u, const Object &target, Point goa
     return true;
   for (int id : w.structures) {
     const auto &b = w.objects[id];
-    if (id == target.id || !b.alive() || openGround(b) || !w.visible(u.owner, b))
+    if (id == target.id || !b.alive() || !w.visible(u.owner, b))
+      continue;
+    if (fortification(b.kind)) {
+      if (b.blocksReach(u.p, goal))
+        return false;
+      continue;
+    }
+    if (openGround(b))
       continue;
     const Point relative = b.p - u.p;
     float f = std::clamp(dot(relative, d) / d.sq(), 0.f, 1.f);
     if (f <= 0.f)
       continue;
     const Point offset = relative - d * f;
-    if (b.kind == Wall) {
-      auto normal = drive::forward(b.angle);
-      if (std::abs(dot(offset, normal)) < .607f && std::abs(dot(offset, right(normal))) < .95f)
-        return false;
-    } else if (offset.sq() < sq(b.radius() * .92f))
+    if (offset.sq() < sq(b.radius() * .92f))
       return false;
   }
   return true;
 }
 } // namespace
 
-int interaction(const World &w, const Object &u, float yaw, float pitch) {
+Interaction focusAt(const World &w, const Object &u, float yaw, float pitch, float preview) {
   const Point ahead = drive::forward(yaw);
-  int best = 0;
+  const bool delivery = u.order.task == Task::Deposit || u.order.task == Task::Trade;
+  Interaction best;
   float score = 1e6f;
   if (pitch > .87f)
-    return 0;
+    return {};
+  auto consider = [&](const Object &o, Point focus, float radius, float reach, int animal = 0) {
+    const Point delta = focus - u.p;
+    if (delta.sq() > sq(radius + reach + preview))
+      return;
+    const float gap = distance(focus, u.p) - radius;
+    const float alignment = dot(ahead, delta.unit());
+    const bool underfoot = (o.kind == Farm || o.kind == Pasture) && gap < 0;
+    const bool threshold = residence(o.kind) && gap < .7f;
+    if (alignment < (animal ? .72f : .56f) && !underfoot && !threshold)
+      return;
+    // Prefer something reachable to a distant preview. An individual
+    // sheep takes priority over the field below it, even under the nose.
+    const float rank = std::max(0.f, gap) + (1 - alignment) * 2.9f + (gap > reach ? 8.f : 0.f) -
+                       (animal ? 3.5f : 0.f) + (o.kind == Pasture && !animal ? 2.8f : 0.f);
+    if (rank >= score || !clearReach(w, u, o, focus))
+      return;
+    best = {o.id, animal, gap, reach};
+    score = rank;
+  };
   auto inspect = [&](int id) {
     const auto &o = w.objects[id];
     if (!o.alive() || !w.visible(u.owner, o))
       return;
-    const bool deposit = u.order.task == Task::Deposit || u.order.task == Task::Trade;
-    if (deposit) {
-      if (u.order.target != o.id)
-        return;
-    } else {
-      if (u.kind != Worker)
-        return;
+    if (!delivery) {
       if (o.owner >= 0 && o.owner != u.owner)
         return;
-      if (o.complete() && o.hp == o.maxHp && !resource(o.kind) && o.kind != Market)
-        return;
-      if (!o.complete() && !building(o.kind))
+      if (!building(o.kind) && (!resource(o.kind) || !o.amount || u.kind != Worker))
         return;
     }
-    bool door = deposit && residence(o.kind);
+    bool construction = building(o.kind) && (!o.complete() || o.hp < o.maxHp);
+    bool door = residence(o.kind) && (delivery || !construction);
     Point focus = door ? homeDoor(o, w.config.slots[o.owner].faction) : o.p;
-    Point delta = focus - u.p;
-    float gap = std::sqrt(delta.sq()) - (door ? 0.f : o.radius());
-    const bool construction = building(o.kind) && (!o.complete() || o.hp < o.maxHp);
-    float reach = door ? drive::doorReach
+    float reach = door                          ? drive::doorReach
                   : u.order.task == Task::Trade ? drive::tradeReach
-                  : deposit ? drive::storeReach
-                  : construction ? drive::buildReach
-                  : o.kind == Farm ? 0.f : 1.06f;
-    if (gap > reach)
-      return;
-    const float alignment = dot(ahead, delta.unit());
-    if (alignment < .56f && !(o.kind == Farm && gap < 0) && !(door && gap < .7f))
-      return;
-    float rank = std::max(0.f, gap) + (1 - alignment) * 1.9f;
-    if (rank >= score || !clearReach(w, u, o, focus))
-      return;
-    best = id;
-    score = rank;
+                  : delivery                    ? drive::storeReach
+                  : construction                ? drive::buildReach
+                  : o.kind == Market            ? drive::tradeReach
+                  : o.kind == Farm              ? 0.f
+                  : building(o.kind)            ? drive::storeReach
+                                                : 1.06f;
+    consider(o, focus, door ? 0.f : o.radius(), reach);
   };
-  if (u.order.task == Task::Deposit || u.order.task == Task::Trade) {
-    if (w.valid(u.order.target))
+  if (delivery) {
+    if (w.valid(u.order.target)) {
       inspect(u.order.target);
-  } else {
+      // A house belongs to the customer. A public store can receive a
+      // returning load even when another store was closer at departure.
+      if (u.order.task == Task::Deposit && !residence(w.objects[u.order.target].kind))
+        for (int id : w.structures) {
+          const auto &o = w.objects[id];
+          if (o.owner == u.owner && o.complete() && id != u.order.target &&
+              (store(o.kind) || (u.kind == Trader && o.kind == Market)))
+            inspect(id);
+        }
+    }
+    return best;
+  }
+  // Hiding a site or leaving its work radius interrupts the same shift.
+  // A worker already on site must not retarget a neighbouring foundation
+  // or another sheep halfway through a stroke.
+  const bool held = u.stance == Stance::Work;
+  if (held && w.valid(u.order.target))
+    inspect(u.order.target);
+  else {
     for (int id : w.structures)
       inspect(id);
-    for (int id : w.sources)
-      inspect(id);
+    if (u.kind == Worker)
+      for (int id : w.sources)
+        inspect(id);
+  }
+  if (u.kind == Worker && (!held || u.order.task == Task::Tend)) {
+    for (const auto &sheep : w.sheep) {
+      if (sheep.owner != u.owner || !w.valid(sheep.pen) || (held && sheep.shearer != u.id))
+        continue;
+      const auto &pen = w.objects[sheep.pen];
+      if (!pen.complete() || pen.hp < pen.maxHp || !w.visible(u.owner, pen) ||
+          distance(sheep.p, pen.p) >= pen.radius())
+        continue;
+      consider(pen, sheep.p, .25f, 1.03f, sheep.id);
+    }
   }
   return best;
+}
+
+int interaction(const World &w, const Object &u, float yaw, float pitch) {
+  return focusAt(w, u, yaw, pitch).site;
 }
 
 int aimedEnemy(const World &w, const Object &u, float yaw, float pitch, float reach, float breadth) {
@@ -167,7 +209,7 @@ int aimedEnemy(const World &w, const Object &u, float yaw, float pitch, float re
       return;
     float gap = std::max(0.f, forward - o.radius());
     const float h = eye + std::tan(pitch) * (mobile(o.kind) ? forward : gap) - heightAt(o.p.x, o.p.z);
-    const float top = mobile(o.kind) ? eyeHeight(o) + .32f : o.kind == Wall ? 2.65f : 5.f;
+    const float top = mobile(o.kind) ? eyeHeight(o) + .32f : fortification(o.kind) ? o.coverHeight() : 5.f;
     if (h < -.25f || h > top + .13f)
       return;
     float rank = gap + side * .72f;

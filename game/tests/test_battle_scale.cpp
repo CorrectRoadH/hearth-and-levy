@@ -213,7 +213,7 @@ void blockedColumn() {
   Navigation nav;
   auto barrier = [&](bool breach) {
     nav.rebuild();
-    for (float z = -79.f; z < 80.f; z += 1.5f)
+    for (float z = 1.f-edge; z < edge; z += 1.5f)
       if (!breach || std::abs(z) > 3.f)
         nav.obstacle({0, z}, 1.05f);
   };

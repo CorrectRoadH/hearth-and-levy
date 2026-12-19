@@ -191,7 +191,7 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
                                                                      : Entry::Allocated;
     t.log(w.tick, r, success ? reason : Entry::Refunded, g, n, v.payment, v.buyer);
   }
-  if (!u.alive() || r.agreement.active())
+  if (!u.alive() || u.controlled() || r.agreement.active())
     return;
   bool stay = u.inside == f.house && f.house && r.freeUntil <= w.tick &&
               (hour(w.tick) >= 21 || hour(w.tick) < 6) && !military(u.kind);

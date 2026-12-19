@@ -1,4 +1,4 @@
-add_library(motion STATIC locomotion.cpp)
+add_library(motion STATIC locomotion.cpp stride.cpp)
 target_include_directories(motion PUBLIC ..)
 target_link_libraries(motion PUBLIC iso_options)
 

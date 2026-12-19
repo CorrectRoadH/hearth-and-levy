@@ -18,6 +18,7 @@ inline std::string_view purpose(Resource good) {
       "Household money"sv,           "Refine at the smithy"sv,      "Equipment for the watch"sv,
       "Spin and weave into cloth"sv, "Cut and sew at the tailor"sv, "Cure in a tannery"sv,
       "Boots and fine legwear"sv,    "Colour and pattern"sv,        "Seed or cook into meals"sv,
-      "Seed or cook into meals"sv,   "Seed or cook into meals"sv}[int(good)];
+      "Seed or cook into meals"sv,   "Seed or cook into meals"sv,
+      "Fitted headwear"sv, "Fitted shirts"sv, "Fitted legwear"sv, "Fitted footwear"sv}[int(good)];
 }
 } // namespace battle::rts::portraits

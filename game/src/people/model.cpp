@@ -15,6 +15,7 @@ Person Person::generate(uint32_t seed) {
 }
 void Person::fit(Motion& pose)const{
   pose.seed=build;
+  pose.female=body==Body::Female;
   pose.stature=stature;
 }
 Models::Models(const Assets& library) {

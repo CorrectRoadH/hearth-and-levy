@@ -77,8 +77,26 @@ struct Game {
     auto result=host.request(0,c);
     if(!result.empty()){std::fprintf(stderr,"Order %d refused: %s\n",int(c.verb),result.c_str());std::exit(1);}
   }
+  // A walk across the enlarged town can outlast one quarter-day
+  // hold. In single-person transfer tests, renew existing hold orders
+  // on bystanders. Releasing or employing a bystander still ends it.
+  bool keepBystanders=false;
+  void renewHolds(){
+    if(!keepBystanders||(w.tick+1)%tickRate)return;
+    for(int i=0;i<2;++i){
+      Command hold{Verb::Hold};
+      for(const auto& r:host.view(i).adults){
+        const auto& actor=w.objects[r.id];
+        if(r.id!=id&&r.manualUntil==w.tick+1&&actor.order.task==Task::Guard&&
+           actor.kind==Worker&&actor.active()&&!r.visit.active()&&!r.agreement.active())
+          hold.ids.push_back(r.id);
+      }
+      if(!hold.ids.empty())check(host.request(i,hold).empty(),"renew isolated worker orders");
+    }
+  }
   void step(int n=1){
     while(n--){
+      renewHolds();
       host.step();
       check(coins(w,host)==purse,"coins created or destroyed");
       check(side.stock[3]>=0&&t.heldCoins>=0&&t.heldMeals>=0,"negative cash or reserve");

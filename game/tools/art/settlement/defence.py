@@ -9,6 +9,7 @@ from .estates import gables
 from .civic import round_tower
 from .fields import fence
 from .markets import madder
+from . import stockade
 
 
 def arms(b,x,y,z):
@@ -143,3 +144,4 @@ def make(w):
     barracks(w)
     range_yard(w)
     defences(w)
+    stockade.make(w)

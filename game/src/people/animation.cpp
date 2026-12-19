@@ -1,4 +1,5 @@
 #include "animation.hpp"
+#include "stride.hpp"
 #include "work.hpp"
 #include "fall.hpp"
 #include "combat_pose.hpp"
@@ -48,11 +49,13 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   const bool labour=grip>=Grip::Relaxed;
   const float phase=labour||u.sampledPhase?u.phase:std::max(0.f,u.phase-rewind/u.duration());
   const float run=u.running;
+  const float travel=ease(u.travel.amount)*(1-ease(t/.24f));
+  const auto cycle=travel>0?people::stridePose(u.travel,u.female):people::StridePose{};
   // Respiration, load transfer and attention have different rhythms. Only
   // the ribs rise on inhalation. Weight settles over a planted foot.
   float seconds=time-t, clock=seconds*(1.31f+.33f*build)+u.seed*26;
   float breath=std::sin(clock-.16f*std::cos(clock));
-  float restWeight=(1-run)*(1-ease(phase/.18f)+ease((phase-.79f)/.21f));
+  float restWeight=(1-std::max(run,travel))*(1-ease(phase/.18f)+ease((phase-.79f)/.21f));
   float balance=std::sin(seconds*(.59f+.14f*style)+u.seed*13);
   float settle=restWeight*(.63f*balance+.37f*std::sin(.39f*seconds+style*31));
   float glance=std::fmod(seconds+u.seed*15.f,15.f);
@@ -75,6 +78,8 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   V feet[2];
   float turn[2],toe[2];
   const Basis inverse=yaw(-heading);
+  const Point path=u.velocity.unit();
+  const V pathAxis=u.velocity.sq()<.004f?V{0,0,1}:inverse.dir({path.x,0,path.z});
   for(int k=0;k<2;k++){
     float s=k?-1.f:1.f;
     auto& f=u.feet[k];
@@ -86,10 +91,23 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     float swing=std::clamp(f.progress-rewind/f.duration,0.f,1.f);
     turn[k]=wrap(f.lastTurn+wrap(f.turn-f.lastTurn)*alpha-heading);
     toe[k]=(.17f+.44f*run)*wave(swing,0,.286f,.72f)-.146f*wave(swing,.64f,.83f,1);
+    if(travel>0){
+      V local=cycle.ankle[k];
+      // Use travel direction for lateral steps, keeping the hips and
+      // toes aimed at the opponent while backing away or sidestepping.
+      const float lateral=std::clamp(local.z*pathAxis.x,-.093f,.264f);
+      local.x+=std::max(-.046f,s*lateral)*s;
+      local.z*=pathAxis.z;
+      V offset=yaw(heading).dir(local)*size;
+      local.y+=(heightAt(p.x+offset.x,p.z+offset.z)-floor)/size;
+      feet[k]=feet[k]+(local-feet[k])*travel;
+      toe[k]=std::lerp(toe[k],cycle.pitch[k],travel);
+      turn[k]=std::lerp(turn[k],s*.042f,travel);
+    }
   }
   float stride=std::clamp((feet[0].z-feet[1].z)*1.31f,-1.f,1.f)*run;
   float spring=std::max(feet[0].y,feet[1].y)-.099f;
-  const float bounce=(-.033f*run+.184f*spring);
+  const float bounce=std::lerp(-.033f*run+.184f*spring,cycle.lift,travel);
   // Hips rotate before the shoulder, then the wrist and blade sweep across.
   float hipTwist=-.148f*(1-run)+side*(.195f*load-.235f*wave(phase,.23f,.526f,.846f))-.158f*stride;
   float twist=-.238f*(1-run)+.198f*stride+.011f*breath-.24f*guard+.235f*brace;
@@ -116,6 +134,13 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     hipTwist=work.pelvis;twist=work.twist;
     hips={.028f*settle-.028f*stride,.919f+bounce-work.drop,work.shift};
   }
+  // Keep task and grip constraints. Counter-rotation and weight transfer
+  // come from the source gait except while a strike or draw takes priority.
+  const float free=travel*(1-ease(4*(load+drive+guard+draw.open)));
+  const float shoulders=free*(grip==Grip::Cart?.16f:grip>=Grip::Carry?.43f:1.f);
+  hips.x=std::lerp(hips.x,cycle.shift,free);
+  hipTwist=std::lerp(hipTwist,cycle.pelvis,free);
+  twist=std::lerp(twist,cycle.twist,shoulders);
   // Limit extension at the planted leg without changing the stance point.
   for(int k=0;k<2;k++){
     V d=feet[k]-hips-V{k?-.099f:.099f,0,0};
@@ -125,7 +150,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   hipTwist+=.037f*settle;
   twist+=-.046f*settle+.011f*attention;
   hips.y-=.004f*settle*settle*(1-fall.weight);
-  Basis waist=t>0?fall.trunk(hips,hipTwist,0,0,false):shift(hips)*yaw(hipTwist);
+  Basis waist=t>0?fall.trunk(hips,hipTwist,0,0,false):shift(hips)*yaw(hipTwist)*roll(cycle.rock*free);
   set(0,scaled(waist,width,1,width));
   float lean=.084f+.153f*run+.155f*drive-.121f*load-.227f*recoil+.077f*guard-.105f*brace;
   if(archery)lean=.056f-.075f*draw.open+.08f*run;
@@ -135,6 +160,9 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   if(labour)lean=work.lean;
   lean-=.012f*breath;
   float bank=(labour?work.bank:side*.104f*load-.086f*drive-.091f*recoil-.045f*stride)+.022f*settle;
+  if(grip==Grip::Relaxed||tool||(!labour&&grip!=Grip::Cart))
+    lean=std::lerp(lean,cycle.lean,free);
+  bank=std::lerp(bank,cycle.bank,shoulders);
   V torso=hips+V{0,.004f*breath*(1-fall.weight),0};
   Basis chest=t>0?fall.trunk(torso,twist,lean,bank,true):shift(torso)*yaw(twist)*pitch(lean)*roll(bank);
   set(1,scaled(chest,width,1,width));
@@ -232,6 +260,13 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
       hand={s*(.257f+.014f*build+u.hemClearance*(1-.35f*pump)),.724f+.211f*pump+bounce-.072f*s*stride,
             .092f+.087f*pump-s*(.313f+.122f*pump)*stride};
     }
+    const bool swingFree=grip==Grip::Relaxed||(tool&&!k)||
+      ((grip==Grip::Sword||axe||polearm)&&((k&&u.emptyRight)||(!k&&u.emptyLeft)));
+    if(swingFree&&free>0){
+      auto target=cycle.hand[k];
+      target.x+=s*u.hemClearance*(1-.55f*u.travel.run);
+      hand=hand+(target-hand)*free;
+    }
     if(grip!=Grip::Cart)hand=hand+V{.019f*settle,(s*.006f*settle+.003f*breath)*restWeight,
                 s*.013f*settle+.005f*std::sin(clock-.65f)*restWeight};
     tilt+=.013f*settle;
@@ -243,6 +278,12 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     V reach=hand-shoulder;
     if(reach.dot(reach)>.668f*.668f)hand=shoulder+reach.unit()*.668f;
     V pole={s*.61f,-1,-.58f};
+    if(swingFree&&free>0){
+      V intended=cycle.elbow[k]-shoulder;
+      intended.x+=s*(.016f+u.hemClearance*.65f);
+      // An elbow target is a pole direction, not a bone length.
+      pole=pole+(intended.unit()-pole)*free;
+    }
     if(archery&&k)pole={-1.48f,-1.05f+1.19f*draw.open,-.58f-.8f*draw.open};
     if(archery&&!k)pole={.91f,-.62f,-.31f};
     if(t>0){
@@ -291,8 +332,8 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
         (velocity.y + std::sqrt(velocity.y * velocity.y + 19.62f * std::max(.001f, origin.y - floor - lift))) /
         9.81f;
     float after = std::max(0.f, t - landTime);
-    float travel = std::min(landTime, t) + .074f * (1 - std::exp(-8 * after));
-    V centre = origin + velocity * travel;
+    float flightTime = std::min(landTime, t) + .074f * (1 - std::exp(-8 * after));
+    V centre = origin + velocity * flightTime;
     float bed = heightAt(centre.x, centre.z) + lift;
     centre.y = after > 0 ? bed + .088f * std::abs(std::sin(19 * after)) * std::exp(-6 * after)
                          : std::max(bed, origin.y + velocity.y * t - 4.905f * t * t);

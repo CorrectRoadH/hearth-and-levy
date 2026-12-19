@@ -24,7 +24,7 @@ constexpr Spec catalogue[]{
  {"Blacksmith",{0,130,70,0},25,670,2.55f,0,0,0,2,0,"Upgrade the army's weapons and armour."},
  {"Watchtower",{0,65,90,0},21,760,1.57f,0,17,21,4,27,"Fires arrows and shelters four. Garrison for more damage."},
  {"Siege workshop",{0,170,80,0},32,850,3.12f,0,0,0,3,0,"Builds battering rams for sieges."},
- {"Stone wall",{0,0,12,0},4,475,.96f,0,0,0,5,0,"Drag a line to fortify a pass. Leave room for a gate."},
+ {"Stone wall",{0,0,12,0},4,475,.96f,0,0,0,5,0,"Strong cover against infantry and arrows. Leave two sections for a gate."},
  {"Woodland",{},0,1,1.03f},{"Berry bushes",{},0,1,1.35f},{"Stone outcrop",{},0,1,1.67f},
  {"Gold vein",{},0,1,1.65f},{"Trading post",{},0,1,3.36f},{"High ground",{},0,1,3.27f},
  {"Sheep pasture",{0,56,0,0},13,290,3.15f,0,0,0,1,0,"Feeds the founding flock. Shepherds shear grown sheep."},
@@ -32,7 +32,9 @@ constexpr Spec catalogue[]{
  {"Tannery",{0,55,12,0},15,360,2.32f,0,0,0,1,0,"Tanners cure hides into leather using bark."},
  {"Tailor",{0,64,8,0},16,410,2.26f,0,0,0,1,0,"Fills household orders for garments, hats and boots."},
  {"Hall house",{0,88,18,0},19,490,2.54f,0,0,0,2,0,"A five-person home with room for 64 goods."},
- {"Manor",{0,138,64,0},29,780,3.26f,0,0,0,3,0,"A large six-person home with a private store of 108 goods."}
+ {"Manor",{0,138,64,0},29,780,3.26f,0,0,0,3,0,"A large six-person home with a private store of 108 goods."},
+ {"Palisade",{0,4,0,0},2,156,.96f,0,0,0,1,0,"Quick timber cover. Drag a line and leave two sections for a gate."},
+ {"Timber gate",{0,16,0,0},8,312,1.84f,0,0,0,2,0,"Lets traffic through in peace. Closes under threat once the entrance is clear."}
 };
 static_assert(std::size(catalogue)==kinds);
 constexpr Upgrade advances[]{
@@ -50,21 +52,22 @@ using namespace std::literals;
 }
 const Spec& spec(Kind k){return catalogue[int(k)];}
 const Upgrade& tech(Tech t){return advances[int(t)];}
-std::string_view name(Faction f){return std::array{"Medieval"sv,"Rome"sv,"Greek"sv}[int(f)];}
+std::string_view name(Faction f){return std::array{"Medieval"sv,"Rome"sv,"Greek"sv,"Barbarian"sv}[int(f)];}
 std::string_view name(Kind k,Faction f){
   switch(k){
-    case Guard:return std::array{"Man-at-arms"sv,"Legionary"sv,"Swordsman"sv}[int(f)];
-    case Champion:return std::array{"Knight"sv,"Praetorian"sv,"Royal guard"sv}[int(f)];
-    case Spear:return std::array{"Pikeman"sv,"Triarius"sv,"Hoplite"sv}[int(f)];
-    case Bowman:return std::array{"Longbowman"sv,"Sagittarius"sv,"Archer"sv}[int(f)];
-    case Town:return std::array{"Keep"sv,"Forum"sv,"Acropolis"sv}[int(f)];
+    case Guard:return std::array{"Man-at-arms"sv,"Legionary"sv,"Swordsman"sv,"Raider"sv}[int(f)];
+    case Champion:return std::array{"Knight"sv,"Praetorian"sv,"Royal guard"sv,"Chieftain"sv}[int(f)];
+    case Spear:return std::array{"Pikeman"sv,"Triarius"sv,"Hoplite"sv,"Spearman"sv}[int(f)];
+    case Bowman:return std::array{"Longbowman"sv,"Sagittarius"sv,"Archer"sv,"Hunter"sv}[int(f)];
+    case Town:return std::array{"Keep"sv,"Forum"sv,"Acropolis"sv,"Stronghold"sv}[int(f)];
     default:return spec(k).name;
   }
 }
 std::string_view bonus(Faction f){
   return std::array{"Archers shoot 2 m farther. Farms yield 25% more."sv,
    "Legionaries gain 2 armour. Construction is 20% faster."sv,
-   "Hoplites resist arrows and hit harder. Trade gains 30%."sv}[int(f)];
+   "Hoplites resist arrows and hit harder. Trade gains 30%."sv,
+   "Woodcutters work 20% faster. Favours raiders and timber defences."sv}[int(f)];
 }
 std::string_view name(Seat s){return std::array{"Open"sv,"Human"sv,"Easy AI"sv,"Normal AI"sv,"Hard AI"sv,"Closed"sv}[int(s)];}
 std::string_view name(Resource r){return std::array{"Food"sv,"Wood"sv,"Stone"sv,"Gold"sv,"Ore"sv,"Armour"sv,
@@ -73,8 +76,8 @@ std::string_view name(Task task){return std::array{"Idle"sv,"Moving"sv,"Advancin
  "Gathering"sv,"Returning goods"sv,"Building"sv,"Trading"sv,"Attacking"sv,"Taking shelter"sv,"Shearing"sv,"Sowing"sv}[int(task)];}
 std::string_view name(Map map){return std::array{"Plains"sv,"Ridge"sv,"Crossroads"sv,"Frontier"sv}[int(map)];}
 std::string_view objective(Map map){
-  return std::array{"Open grasslands and two trading posts."sv,"Rocky passes guard the richest veins."sv,
-   "Four trading posts flank a wooded centre."sv,
+  return std::array{"Open grasslands along the trade roads."sv,"Rocky passes guard the richest veins."sv,
+   "Trade routes meet around a wooded centre."sv,
    "Established towns compete over scarce timber and ore."sv}[int(map)];
 }
 bool needsCharter(Kind k){return k==Champion||k==Workshop||k==Ram;}
@@ -95,7 +98,7 @@ bool Settings::valid()const{
   if((muster&&map!=Map::Frontier)||!skills.valid()||map>=Map::Count||(limit!=80 && limit!=120 && limit!=200)||slots[0].seat!=Seat::Human)return false;
   bool rival=false;
   for(auto& seat:slots){
-    if(seat.seat>=Seat::Count||seat.faction>=Faction::Count||seat.team<0||seat.team>=players||seat.name.size()>18)return false;
+    if(seat.seat>=Seat::Count||!seat.validFaction()||seat.team<0||seat.team>=players||seat.name.size()>18)return false;
     if(seat.active() && seat.team!=slots[0].team)rival=true;
   }
   return rival;

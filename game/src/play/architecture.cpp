@@ -1,4 +1,5 @@
 #include "architecture.hpp"
+#include "sheep.hpp"
 #include "town/community.hpp"
 #include <stdexcept>
 
@@ -32,6 +33,8 @@ constexpr Sections models[]{
   {Range,"range","","bow-yard","bow-shed",1.32f,1.41f,.92f},
   {Tower,"tower","tower-sill","tower-shaft","tower-watch",.69f,.9f,1.71f},
   {Wall,"wall","wall-sill","wall-face","wall-battlement",.61f,.41f,.78f},
+  {Palisade,"palisade","","palisade","",.61f,.29f,.77f},
+  {Gate,"gate","","gate-leaf","",1.14f,.54f,.91f},
   {Rock,"stone","stone-bank","",""},
   {Ore,"ore","iron-lode","",""}
 };
@@ -47,7 +50,7 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
     auto q=screen.project(o.p);
     float margin=(o.radius()+2.f)*screen.h/screen.cam.view_height;
     if(screen.subject?!screen.inSight(o.p,o.radius()+3.f):(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+3*margin))return;
-    int faction=o.owner<0?0:int(w.config.slots[o.owner].faction);
+    int faction=o.owner<0?0:architectureStyle(w.config.slots[o.owner].faction);
     auto it=std::ranges::find(models,o.kind,&Sections::kind);
     if(it==std::end(models))return;
     if(o.kind==Town||o.kind==House)it+=faction;
@@ -59,6 +62,27 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
     if(o.kind==Rock||o.kind==Ore){
       float s=.63f+.37f*std::sqrt(std::clamp(o.amount/(o.kind==Rock?1200.f:950.f),0.f,1.f));
       part(m.sill,scaled(at,s,s,s));return;
+    }
+    if(o.kind==Palisade||o.kind==Gate){
+      if(!o.complete()){
+        // A pegged line and a stack of timber mark each bay. Avoid one
+        // full building scaffold per section straddling a narrow road.
+        auto stack=at*shift({0,0,-.52f});
+        part("site-material",scaled(stack,.55f,.68f,.62f));
+        if(progress<=.41f)part("flag",scaled(at,.69f,.72f,.69f));
+      }
+      if(progress<=.41f)return;
+      if(o.kind==Palisade){
+        float height=.973f+.057f*random(o.id+743u);
+        part(m.walls,scaled(at,1.f,height,1.f));
+      }else{
+        // Interpolate both leaves around the actual jambs. Host and guest
+        // see the same motion, including a reversal halfway through.
+        float open=o.gateAngle(alpha);
+        part(m.walls,at*shift({-Object::hinge,0,0})*yaw(open));
+        part(m.walls,at*shift({Object::hinge,0,0})*yaw(pi-open));
+      }
+      return;
     }
     part(m.sill,at);
     // Domestic buildings have local material palettes and no heraldic dye.
@@ -92,27 +116,14 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
     Point q=screen.project(p);
     float margin=1.3f*screen.h/screen.cam.view_height;
     if(screen.subject?!screen.inSight(p,1.5f):(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+margin))continue;
-    float scale=.588f+.412f*std::clamp((w.tick-sheep.born)/float(Community::day),0.f,1.f);
-    float gait=sheep.gait-(1-alpha)*distance(sheep.p,sheep.prev)*7.4f;
-    float time=(w.tick+alpha)*tickSeconds+sheep.id*12.91f;
-    float moving=std::min(1.f,distance(sheep.p,sheep.prev)*tickRate);
-    float bob=.021f*moving*std::sin(2*gait)+.003f*std::sin(time*2.7f);
-    auto at=scaled(shift({p.x,heightAt(p.x,p.z),p.z})*yaw(sheep.facing),scale,scale,scale);
-    auto trunk=at*shift({0,bob,0});
-    scene.add(scene.art.id("ewe"),trunk);
-    float wool=sheep.fleece*.01f;
-    if(wool>.035f){
-      float radius=.764f+.236f*wool;
-      scene.add(scene.art.id("ewe-fleece"),scaled(trunk*shift({0,.655f*(1-radius),0}),radius,radius,.802f+.198f*wool));
-    }
-    float graze=(1-moving)*ease((.383f+std::sin(.89f*time))*1.184f);
-    auto neck=trunk*shift({0,.834f,.472f})*pitch(.984f*graze+.073f*std::sin(time*2))*
-        yaw(.214f*std::sin(time*1.315f));
-    scene.add(scene.art.id("ewe-head"),neck);
-    for(float side:{-1.f,1.f})for(float end:{-1.f,1.f}){
-      float swing=side*end*std::sin(gait)*(.26f+.113f*moving)*moving;
-      auto leg=trunk*shift({side*.137f,.447f,end*.318f})*pitch(swing);
-      scene.add(scene.art.id(end<0?"ewe-hind":"ewe-fore"),leg);
+    SheepPose pose(sheep,w.tick,alpha);
+    scene.add(scene.art.id("ewe"),pose.body,pose.coatColour);
+    if(sheep.fleece>0)scene.add(scene.art.id("ewe-fleece"),pose.fleece,pose.coatColour);
+    scene.add(scene.art.id("ewe-neck"),pose.neck,pose.coatColour);
+    scene.add(scene.art.id("ewe-head"),pose.head,pose.faceColour);
+    for(int leg=0;leg<4;++leg){
+      scene.add(scene.art.id(leg%2?"ewe-fore":"ewe-hind"),pose.legs[leg].thigh,pose.faceColour);
+      scene.add(scene.art.id("ewe-pastern"),pose.legs[leg].pastern,pose.faceColour);
     }
   }
   for(int id:w.structures)draw(id);

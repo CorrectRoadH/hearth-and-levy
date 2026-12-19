@@ -523,7 +523,7 @@ int main() try {
     safePassage(kind, true, true);
   }
   standDown();
-  for (auto target : {Farm, Pasture, Wall, House}) {
+  for (auto target : {Farm, Pasture, Wall, Palisade, Gate, House}) {
     lowShot(target, false, false);
     lowShot(target, true, false);
     lowShot(target, false, true);

@@ -292,7 +292,7 @@ void Community::needs(int player, TownView &t) {
     }
     auto* pantry=t.chest(f.house);
     int meals=f.pantry+(pantry?pantry->stock[Resource::Food]:0);
-    if (w.tick % day == 0 && adults >= 2 && mouths < householdSize(w.objects[f.house].kind) && !f.hunger && meals >= 2 && f.coins >= 4 &&
+    if (w.tick % day == 0 && adults >= 2 && mouths < householdSize(w.objects[f.house].kind) && !f.hunger && meals >= mouths + 2 && f.coins >= 4 &&
         headcount < w.config.limit) {
       const Resident* parents[2]{};
       for(auto& adult:t.adults)if(adult.family==i){
@@ -325,6 +325,7 @@ void Community::step() {
     if(c.resident&&(!w.valid(c.resident)||w.tick-controllers[player].received>=drive::releaseAfter))
       relinquish(player);
   }
+  secureGates();
   w.advance(this);
   flock();
   growCrops();
@@ -338,8 +339,16 @@ void Community::step() {
     maintainErrand(player);
     for(auto& r:t.adults){
       auto& u=w.objects[r.id];
-      if(u.controlled())continue;
       if(u.inside&&!w.valid(u.inside))leave(u);
+      if(u.controlled()){
+        // Indoors, World::unit is suspended. Recover as on the street and
+        // leave orders and control with the same player until they exit.
+        if(u.inside&&w.tick>=u.recover){
+          u.endurance=std::min(drive::full,u.endurance+9);
+          t.control.stamina=u.endurance;
+        }
+        continue;
+      }
       if(r.agreement.active()&&u.inside&&r.post.duty!=Duty::Shelter){
         if(r.deliverySince>=0)deliver(r,u);
         else if(u.inside==r.workplace)finishStation(r,u);
@@ -375,5 +384,7 @@ void Community::step() {
     schedule(player,t);
     prices(player,t,nextProject(player,t));
   }
+  for(int player=0;player<players;++player)
+    if(towns[player].control.resident)refreshCounter(player);
 }
 } // namespace battle::rts

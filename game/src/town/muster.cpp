@@ -70,7 +70,7 @@ void Community::openMuster() {
 }
 
 // Both new games and saved towns can run the opening in short slices. The
-// orders at dawn stay in this temporary state only until the troops arrive.
+// opening orders stay in this temporary state only until the troops arrive.
 void Community::stepMuster(MusterOpening &opening) {
   auto &march = opening.march;
   if (w.tick == 0) {
@@ -78,6 +78,12 @@ void Community::stepMuster(MusterOpening &opening) {
       const auto &slot = w.config.slots[i];
       if (!slot.active())
         continue;
+      // Muster must still open at the advertised hour. The outermost
+      // homes are 36 m from the square. Budget their march at the
+      // slower archer's pace, plus time to turn through the streets.
+      const float route = distance(w.sides[i].capital, lane(w, i)) + 36.f;
+      const int marchSeconds = 4 + int(std::ceil(route / spec(Kind::Bowman).speed));
+      opening.departure = std::min(opening.departure, musterTicks - marchSeconds * tickRate);
       if (slot.bot())
         request(i, {Verb::War, int(WarOrder::Consult)});
       request(i, {Verb::WatchPlan, int(WatchRule::Guards), 42});
@@ -88,7 +94,7 @@ void Community::stepMuster(MusterOpening &opening) {
   // Keep the real clock. Births, contracts, wear, payroll and crop maturity
   // all carry over to the first playable turn.
   step();
-  if (w.tick == 12 * day) {
+  if (w.tick == opening.departure) {
     for (int i = 0; i < players; ++i) {
       if (w.sides[i].defeated >= 0)
         continue;
@@ -105,6 +111,12 @@ void Community::stepMuster(MusterOpening &opening) {
       request(i, {Verb::Formation, int(Formation::Line)});
       if (!request(i, order).empty())
         order.ids.clear();
+      else for (int id : order.ids) {
+        w.objects[id].urgent = true;
+        auto &duty = *towns[i].find(id);
+        // Hold early arrivals in formation while the rear ranks close.
+        duty.manualUntil = std::max(duty.manualUntil, musterTicks + 1);
+      }
     }
   }
   if (w.tick != musterTicks)

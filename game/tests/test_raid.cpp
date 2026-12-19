@@ -1,4 +1,5 @@
 #include "rts/session.hpp"
+#include "terrain.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -102,7 +103,29 @@ struct Commander {
 struct GuestArcher {
   int id = 0, requested = 0, first = -1, releases = 0, last = -1;
   battle::Point aimPoint{};
-  int lastRelease = -1;
+  float aimHeight = 0;
+  int landmark = 0, lastRelease = -1;
+  // Aim at solid material the guest can actually see. In particular the
+  // centre of an open gate is empty, and its leaves swing under alarm.
+  bool sight(const World &w, const Object &archer, const Object &b) {
+    if (!b.alive() || b.owner != 0 || !b.complete() || b.lowTarget() || !w.visible(archer.owner, b))
+      return false;
+    const auto front = drive::forward(b.angle);
+    const auto across = right(front);
+    auto point = b.p;
+    if (b.kind == Gate) {
+      const float side = dot(archer.p - b.p, across) < 0 ? -1.f : 1.f;
+      const auto axis = across * (-side * std::cos(b.gateAngle())) - front * std::sin(b.gateAngle());
+      point = b.p + across * (side * Object::hinge) + axis * .45f;
+    } else if (!fortification(b.kind)) {
+      point = b.p + (archer.p - b.p).unit() * (b.radius() * .8f);
+    }
+    if (w.sight[archer.owner].at(point) != 2 || distance(archer.p, point) > w.range(archer))
+      return false;
+    aimPoint = point;
+    aimHeight = battle::heightAt(point.x, point.z) + (b.hasCover() ? b.coverHeight() * .55f : 1.45f);
+    return true;
+  }
   bool sawFlight = false, spent = false, landed = false, returned = false;
   void update(Session &s, const std::vector<int> &force) {
     if (!s.world || !s.ledger() || force.empty() || returned || s.world->tick == last)
@@ -117,13 +140,10 @@ struct GuestArcher {
         const auto &archer = w.objects[i];
         for (int k : w.structures) {
           const auto &b = w.objects[k];
-          if (!w.valid(k) || b.owner != 0 || b.kind == Farm || b.kind == Pasture || !b.complete() ||
-              distance(archer.p, b.p) - b.radius() > w.range(archer) + .12f)
+          if (!sight(w, archer, b))
             continue;
           id = i;
-          // The wall or house may leave the guest's sight during the draw.
-          // Aim at its last visible position without tracking a hidden ID.
-          aimPoint = b.p;
+          landmark = k;
           requested = last;
           s.command({Verb::Possess, 0, id});
           return;
@@ -161,8 +181,15 @@ struct GuestArcher {
       return;
     }
     check(last - first < 220, "free-aim arrows failed to connect");
+    // Refresh only from a current guest observation. A lost landmark
+    // leaves the last visible point, never an unseen target or hit result.
+    if (w.valid(landmark))
+      sight(w, u, w.objects[landmark]);
     auto to = aimPoint - u.p;
-    battle::Point aim{std::atan2(to.x, to.z), .046f};
+    const float range = distance(aimPoint, u.p);
+    const float rise = aimHeight - (battle::heightAt(u.p.x, u.p.z) + eyeHeight(u) - .065f);
+    const float pitch = std::atan2(rise + Missile::arc(range / 30.f), range);
+    battle::Point aim{std::atan2(to.x, to.z), pitch};
     // Break contact with a friendly troop if the first shot hits cover.
     int keys = 0;
     if (last - first < 5)

@@ -46,6 +46,7 @@ void plans() {
 }
 void groceries() {
   Game g;
+  g.keepBystanders = true;
   int shop = g.spawn(Market, {0, -9});
   g.step(tickRate);
   int food = g.side.stock[0], gold = g.side.stock[3], purse = g.family().coins;
@@ -80,10 +81,13 @@ void groceries() {
   sendShopper();
   int paid = g.r().visit.payment;
   g.until([&] { return g.u.inside == g.family().house; });
-  check(g.family().pantry == stored && g.side.stock[3] == gold, "settled on the doorstep");
+  // The return from the second shopping trip can now cross lunch.
+  // Only the two diners can have debited the original pantry.
+  auto pantryBeforeDelivery = [&] { return stored - 2 * (g.w.tick / (Community::day / 4)); };
+  check(g.family().pantry == pantryBeforeDelivery() && g.side.stock[3] == gold, "settled on the doorstep");
   g.until([&] { return !g.r().visit.active(); });
   // The next shift may reserve a civic ration on the same host tick.
-  check(g.family().pantry == stored + 3 && g.side.stock[3] == gold + paid &&
+  check(g.family().pantry == pantryBeforeDelivery() + 3 && g.side.stock[3] == gold + paid &&
             g.family().coins == purse - paid && g.side.stock[0] + g.t.heldMeals == food - 3 && !g.u.load,
         "incorrect household settlement");
   mirror(g);

@@ -25,7 +25,7 @@ try {
         '--each 36 --heading 1 --zoom 5.3 --time 3.5 --at 0 -1 --travel 0 .46 --frames 300 --spp 40',
         '--each 2048 --heading 7 --zoom 43 --time 13 --at 0 -4 --travel 0 2.3 --frames 198 --spp 24'
     )) {
-        $game = Start-CaptureProcess (Join-Path $root 'build\bin\Release\battle.exe') "--size 2560 1440 --no-hud --video - $shot" $false
+        $game = Start-CaptureProcess (Join-Path $root 'build\bin\Release\HearthAndLevy.exe') "--size 2560 1440 --no-hud --video - $shot" $false
         try { $game.StandardOutput.BaseStream.CopyTo($encoder.StandardInput.BaseStream) }
         finally { $game.StandardOutput.Close(); $game.WaitForExit() }
         if ($game.ExitCode -ne 0) { throw "Capture failed for $shot" }

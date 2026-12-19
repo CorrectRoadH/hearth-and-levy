@@ -1,4 +1,5 @@
 #include "community.hpp"
+#include "layout.hpp"
 
 namespace battle::rts {
 using enum Kind;
@@ -24,7 +25,7 @@ Kind Community::nextProject(int player,const TownView& t)const{
   const int farms=w.count(player,Farm,false);
   // A household eats four times a day. Mature towns need enough land to
   // cover cooks' recipes, planting seed, and time spent hauling the harvest.
-  int fields=std::max(1,(mouths+13)/14);
+  int fields=std::max(1,(mouths+11)/12);
   const auto& stock=w.sides[player].stock;
   // Start one meal earlier if the next farm would cut into kitchen fuel.
   // Cooking with stalks draws more grain from the same fields.
@@ -35,10 +36,28 @@ Kind Community::nextProject(int player,const TownView& t)const{
     // while existing plots fall further behind the number of mouths.
     if(farms<fields&&has(Market))return Farm;
   }
+  // A requested watch can train with imported equipment. After the
+  // founding families have a roof, food and somewhere to trade, reserve
+  // the first yard before discretionary expansion or a whole ore chain.
+  if(farms&&has(Market)&&(!homeless||w.count(player,House,false)>=4)){
+    const bool guards=t.watch.guards||wants(t,Job::Watch)||t.leader.defenceOrder();
+    const bool archers=t.watch.archers||wants(t,Job::Archer)||t.leader.defenceOrder();
+    // A brief dip in the pantry should not spend the savings for an
+    // ordered yard on a different building. More acreage still comes
+    // first when the existing farms cannot feed the growing town.
+    if((guards||archers)&&stock[0]<mouths&&farms<fields)return Farm;
+    const bool yard=guards&&!has(Barracks);
+    if(yard&&stock[2]>=spec(Barracks).cost[2])return Barracks;
+    if(archers&&!has(Range))return Range;
+    if(yard&&!homeless&&farms>=fields)return Barracks;
+  }
   if(homeless)return House;
   if(!has(Market))return Market;
   if(farms<fields)return Farm;
-  if(w.count(player,Market,false)<std::max(1,(mouths+25)/26))return Market;
+  // A busy outer ward needs a nearby stall. Protect fuel for the
+  // kitchens before commissioning a discretionary second market.
+  int wards=1+(mouths-1)/20;
+  if(w.count(player,Market,false)<wards&&stock[0]>=mouths)return Market;
   bool bows=t.watch.archers||alarm(t)||wants(t,Job::Archer)||t.leader.defenceOrder();
   const bool armedGoal=t.leader.active()&&t.leader.current==TownGoal::Defence;
   bool defense=armedGoal||t.watch.guards||alarm(t)||wants(t,Job::Watch)||bows||w.config.slots[player].bot()||t.war.mobilising();
@@ -74,6 +93,7 @@ int Community::plannedSite(int player,TownView& t,Kind demand){
   bool afraid=alarm(t);
   bool danger=t.watch.alert(w.tick);
   auto& side=w.sides[player];
+  const auto& line=outworks[player];
   bool urgent=afraid&&(demand==Barracks||demand==Range||demand==Forge||demand==Depot);
   int best=0,site=0;
   for(int id:w.structures){
@@ -84,46 +104,71 @@ int Community::plannedSite(int player,TownView& t,Kind demand){
     if(repair&&b.kind!=Town&&urgent)continue;
     if(repair&&b.kind!=Town&&afraid&&w.tick-side.warning<tickRate*10&&distance(b.p,side.alarm)<5)continue;
     int rank=repair?(b.kind==Town?52:12):b.kind==Town?100:
-      afraid&&(b.kind==Tower||b.kind==Barracks)?60:residence(b.kind)?40:
+      afraid&&(b.kind==Tower||b.kind==Barracks)?60:residence(b.kind)?40:line.includes(id)?19:
       b.kind==Depot?24+5*t.bonus[int(Job::Ore)]:25;
     if(rank>best){best=rank;site=id;}
   }
-  if(site||demand==Count||!side.canPay(spec(demand).cost))return site;
+  if(!urgent&&t.plans.empty()&&w.tick%(4*tickRate)==0){
+    // A large town can keep its civic crew in place while another
+    // carpenter takes a paid watch contract. Repeated field additions
+    // must not require a perfectly idle council meeting between them.
+    const bool parallel=site&&t.adults.size()>=24&&side.stock[0]>=2*int(t.adults.size())&&
+      (line.entrance||w.config.slots[player].raiders()||t.leader.defenceOrder())&&
+      (w.objects[site].kind==Farm||residence(w.objects[site].kind));
+    if(!site||parallel){
+      int bill=raiseDefences(player,t,demand);
+      if(!site)site=bill;
+    }
+  }
+  if(demand==Count||!side.canPay(spec(demand).cost))return site;
+  // Keep paid foundations on the ledger, but a funded player plan,
+  // food shortage or an urgent military order can take the next shift.
+  if(site&&(!line.includes(site)||(t.plans.empty()&&!urgent&&demand!=Farm&&!residence(demand))))return site;
   // A council-approved plan may spend the reserve. An automatic project
   // should not leave the kitchens without fuel for their next round.
-  if(t.plans.empty()&&!urgent&&demand!=Farm&&spec(demand).cost[1]&&side.stock[0]<side.population&&
-     side.stock[1]-spec(demand).cost[1]<(side.population+6)/7)return 0;
+  if(t.plans.empty()&&!urgent&&demand!=Farm&&spec(demand).cost[1]){
+    int reserve=side.stock[0]<side.population?(side.population+6)/7:0;
+    // A real kit, an eligible recruit and a funded range are all
+    // required. A paper headcount must never tie up the woodpile.
+    if(t.watch.archers&&t.armour&&w.count(player,Range,false))
+      reserve+=t.watchReport(w,player).bowReserve(t.watch.archers,t.armour);
+    if(side.stock[1]-spec(demand).cost[1]<reserve)return site;
+  }
   if(!t.plans.empty()){
     auto& plan=t.plans.front();
-    int id=demand==Wall?wallSection(player,plan,0):project(player,demand,plan.site);
+    int id=fortification(demand)?wallSection(player,plan,0):project(player,demand,plan.site);
     if(id){
       if(plan.sections>1){plan.site=plan.at(1);--plan.sections;}
       else t.plans.erase(t.plans.begin());
+    }else if(plan.sections>1&&barrier(demand)){
+      // A cart on the first bay need not stall the opposite end.
+      id=wallSection(player,plan,plan.sections-1);
+      if(id)--plan.sections;
     }
-    return id;
+    return id?id:site;
   }
-  if((w.tick/tickRate)%4)return 0;
+  if((w.tick/tickRate)%4)return site;
+  int previous=site;
+  site=0;
   Point centre=side.capital;
   if(demand==Depot){
     int ore=w.deposit(player,Ore,centre);
-    if(!ore)return 0;
+    if(!ore)return previous;
     centre=w.objects[ore].p;
   }
   // Once the first ring fills, search the visible outskirts as well.
   // Rotate the samples each cycle so a narrow site between roads can be used.
   Point fallback{};
   int leastDamage=int(coppice.size())+1;
-  for(int n=0;n<512&&!site;n++){
-    float a=n*2.399963f+(n<128?0.f:float((w.tick/(tickRate*4))%31)*.137f);
-    float radius=demand==Depot?5.1f+.0074f*n:n<128?8.2f+.082f*n:10.f+.047f*n;
-    auto where=centre+Point{std::sin(a),std::cos(a)}*radius;
+  for(const auto& plot:plots(w,player,demand,centre,t.leader)){
+    auto where=plot.p;
     if(danger&&demand!=Depot){
       // Give builders space behind the town. The damaged building marks
       // where a shot landed, not necessarily where the attackers are.
       if(distance(where,t.watch.lastSeen)<18.f+spec(demand).radius)continue;
-      if(n<384&&dot(where-centre,t.watch.lastSeen-centre)>0)continue;
+      if(plot.generous&&dot(where-centre,t.watch.lastSeen-centre)>0)continue;
     }
-    if(!w.canPlace(player,demand,where,n<384))continue;
+    if(!w.canPlace(player,demand,where,plot.generous))continue;
     // A longer walk to a new field can save several seasons of wood.
     // Keep the least destructive legal plot as a fallback if every
     // candidate covers a visible stump. Player plans have first choice.
@@ -138,9 +183,29 @@ int Community::plannedSite(int player,TownView& t,Kind demand){
       fallback=where;
       leastDamage=damage;
     }
+    if(site)break;
+  }
+  // The outer plot search rotates. When woodland surrounds the last
+  // clearing the tree that was cut there may be its only legal centre.
+  // Try surveyed stumps before giving up, after all non-destructive sites.
+  if(!site&&leastDamage>int(coppice.size())){
+    for(const auto& root:coppice){
+      const auto& tree=w.objects[root.tree];
+      if(w.sight[player].at(tree.p)!=2||distance(tree.p,centre)>(demand==Depot?9.f:34.f)||
+         (danger&&demand!=Depot&&distance(tree.p,t.watch.lastSeen)<18.f+spec(demand).radius)||
+         !suitable(player,demand,tree.p))continue;
+      int damage=0;
+      for(const auto& neighbour:coppice)
+        if(Stool::overlaps(w.objects[neighbour.tree],tree.p,spec(demand).radius))++damage;
+      if(damage<leastDamage){
+        leastDamage=damage;
+        fallback=tree.p;
+      }
+      if(leastDamage==1)break;
+    }
   }
   if(!site&&leastDamage<=int(coppice.size()))site=project(player,demand,fallback);
-  return site;
+  return site?site:previous;
 }
 
 void Community::schedule(int player,TownView& t){
@@ -149,7 +214,8 @@ void Community::schedule(int player,TownView& t){
   const bool settled=w.valid(camp)&&w.objects[camp].complete();
   auto site=[&](Kind k){return w.nearest(player,side.capital,k);};
   int pasture=0;
-  for(auto& animal:w.sheep)if(animal.owner==player&&w.valid(animal.pen)&&animal.fleece==100&&!animal.shearer&&
+  for(auto& animal:w.sheep)if(animal.owner==player&&w.valid(animal.pen)&&animal.yard==Sheep::Yard::Graze&&
+        animal.fleece==100&&!animal.shearer&&
         distance(animal.p,w.objects[animal.pen].p)<w.objects[animal.pen].radius()){
     pasture=animal.pen;break;
   }
@@ -214,15 +280,57 @@ void Community::schedule(int player,TownView& t){
   const Kind priority=nextProject(player,t);
   const int projectId=plannedSite(player,t,priority);
   if(projectId)prices(player,t,nextProject(player,t));
+  // Don't send every worker on a wall contract to the same pair of
+  // stakes. Prefer the nearest unfinished bay without a builder.
+  const bool frontage=projectId&&fortification(w.objects[projectId].kind)&&!w.objects[projectId].complete();
+  const auto& line=outworks[player];
+  // Where two carpenters are already covering the farm or house, one
+  // more can finish a paid gate and its wings between civic projects.
+  const bool support=projectId&&!foodShort&&t.plans.empty()&&w.valid(line.entrance)&&
+    t.adults.size()>=24&&(w.objects[projectId].kind==Farm||residence(w.objects[projectId].kind));
+  std::vector<std::pair<int,int>> bays;
+  int civicCrew=0,wallCrew=0;
+  if(frontage||support){
+    const bool automatic=support||line.includes(projectId);
+    for(int id:w.structures){
+      const auto& b=w.objects[id];
+      if(b.owner==player&&(fortification(b.kind)||(support&&b.kind==Tower))&&
+         b.alive()&&!b.complete()&&line.includes(id)==automatic)
+        bays.emplace_back(id,0);
+    }
+    for(const auto& r:t.adults)if(r.job==Job::Build&&r.agreement.active()){
+      if(r.workplace==projectId)++civicCrew;
+      for(auto& [id,n]:bays)if(id==r.workplace){++n;++wallCrew;}
+    }
+  }
+  auto buildingSite=[&](const Object& u){
+    int best=projectId;
+    float score=1.e6f;
+    for(auto [id,n]:bays){
+      auto& b=w.objects[id];
+      float d=distance(u.p,b.p)+n*32.f-(b.kind==Gate?1.f:b.kind==Tower?4.f:0.f);
+      if(d<score){score=d;best=id;}
+    }
+    return best;
+  };
   const int fieldTimber=fieldReserve(player,t);
   const bool afraid=alarm(t);
+  ambitions[player].refresh(w,t,player,!settled||afraid||foodShort||frontage);
   const auto strength=t.watchReport(w,player);
   const int guards=strength.guards.serving,archers=strength.archers.serving;
   const int recruits=strength.guards.target,bowmen=strength.archers.target;
+  const bool militia=t.emergencyDrill(w,player);
   // A farm can wait for reinforcements during an attack or when the
   // garrison falls below a quarter of the requested watch.
   const bool defend=t.watch.alert(w.tick)||t.war.threatened()||
                     strength.soldiers()<std::max(2,(recruits+bowmen)/4);
+  // A proposed expansion must not tie up every log in a well-fed town.
+  // If the current acreage already covers its population, a directed
+  // muster may draw on the expansion reserve after funding kitchen fuel.
+  // Leave all explicitly queued sites and the first fields protected.
+  const bool muster=fieldTimber&&t.plans.empty()&&
+      (guards<t.watch.guards||archers<t.watch.archers)&&
+      w.count(player,Farm)*14>=mouths;
   const auto& m=t.market;
   std::array<int,int(Job::Count)> assigned{};
   HarvestClaims claims(w.objects.size());
@@ -257,8 +365,18 @@ void Community::schedule(int player,TownView& t){
       continue;
     }
     int hourNow=hour(w.tick+int(hash(r.id)%7)*tickRate);
-    bool night=(hourNow>=21||hourNow<6)&&family.house&&!free;
     auto& a=r.agreement;
+    const bool volunteer=militia&&!assigned[int(Job::Watch)]&&
+        (r.choice==Job::Auto||r.choice==Job::Watch)&&r.id!=m.office.resident&&
+        (t.armour||r.possessions[Resource::Kit])&&jobAllowed(Job::Watch,w.personSeed(r.id));
+    // Sound the call at night too. A funded drill already in progress
+    // can finish even if the attackers withdraw partway through.
+    bool night=(hourNow>=21||hourNow<6)&&family.house&&!free&&!volunteer&&
+               !(a.kit&&(t.watch.alert(w.tick)||r.workplace==camp));
+    if(!night&&family.house&&!free&&!volunteer&&!a.kit&&r.choice==Job::Auto&&!afraid&&hourNow>=16){
+      float walk=distance(u.p,w.objects[family.house].p);
+      if(!r.agreement.active()||walk>float(95-w.tick%day/tickRate))night=true;
+    }
     if(a.active()){
       if(a.stage==Delivery::Returning){
         if(u.inside&&r.deliverySince>=0)continue;
@@ -306,16 +424,16 @@ void Community::schedule(int player,TownView& t){
     // Stagger leisure. Families that have recently lived through a raid
     // favour a short forage near home and a turn on the watch.
     int shift=((w.tick%day)*8/day+hash(r.id)%4)%4;
-    bool opening=(t.armour||r.possessions[Resource::Kit])&&jobAllowed(Job::Watch,w.personSeed(r.id))&&
-        ((barracks&&guards<t.watch.guards)||(range&&archers<t.watch.archers));
+    bool opening=volunteer||((t.armour||r.possessions[Resource::Kit])&&jobAllowed(Job::Watch,w.personSeed(r.id))&&
+        ((barracks&&guards<t.watch.guards)||(range&&archers<t.watch.archers)));
     // A household alienated by levies or coercion prioritises another
     // personal outing. Existing contracts, a defence emergency and the
     // player's explicit orders still take precedence.
     bool protest=t.leader.resident&&family.civic.unhappy()&&!family.civic.duty&&shift==1;
     bool leisure=r.choice==Job::Auto&&settled&&family.house&&!afraid&&!opening&&(shift==0||protest)&&
-                 w.tick-r.lastOuting>=tickRate*10;
+                 w.tick-r.lastOuting>=day/2&&hourNow<15&&(protest||!projectId||assigned[int(Job::Build)]>0);
     bool hungry=family.hunger&&family.pantry<2&&family.coins<t.foodPrice*2;
-    if(free||leisure||(hungry&&r.choice==Job::Auto)){
+    if(free||leisure||(hungry&&!volunteer&&r.choice==Job::Auto)){
       if(!hungry&&r.preference==Job::Auto&&commission(r,u,claims))continue;
       if(outing(r,u,true,claims)||free)continue;
     }
@@ -326,11 +444,21 @@ void Community::schedule(int player,TownView& t){
       int count=assigned[int(j)];
       if(count>=limit&&r.choice==Job::Auto)return;
       int weight=value+int(hash(r.id*41+int(j))%10)+7*t.bonus[int(j)]+4*r.skills.level(j)-count*7;
-      if(r.choice==Job::Auto)weight+=influence(r,u,j);
+      if(r.choice==Job::Auto)weight+=influence(r,u,j,workplace);
+      if(!opening&&r.choice==Job::Auto&&(!projectId||assigned[int(Job::Build)]))
+        weight+=ambitions[player].influence(w,t,r,u,j,workplace);
       if(weight>score){score=weight;target=workplace;job=j;}
     };
     bool emergency=projectId&&afraid&&w.objects[projectId].kind==Barracks&&!w.objects[projectId].complete();
-    bid(Job::Build,projectId,projectId==camp?156:emergency?134:72,projectId==camp?8:3);
+    // A paid foundation in a small settlement needs a lead carpenter.
+    // Once staffed, the next volunteer weighs the rest of town's needs.
+    const int builders=assigned[int(Job::Build)];
+    const bool lead=projectId&&!w.objects[projectId].complete()&&!foodShort&&
+                    (mouths<=24||frontage||w.objects[projectId].kind==Tower);
+    const bool assist=support&&civicCrew>=2&&!wallCrew&&!bays.empty();
+    int priorityBuild=lead?(builders?87:106):assist?92:72;
+    bid(Job::Build,frontage||assist?buildingSite(u):projectId,projectId==camp?156:emergency?134:priorityBuild,
+        projectId==camp?8:frontage?std::clamp(int(bays.size()),2,6):3);
     if(settled){
       auto gatherBid=[&](Job j,int& source,Resource good,int weight,int max){
         int demand=m.wanted[good];
@@ -369,13 +497,18 @@ void Community::schedule(int player,TownView& t){
       gatherBid(Job::Stone,stone,Resource::Stone,42,2);
       gatherBid(Job::Ore,seam,Resource::Ore,45,2);
       const int timberLeft=side.stock[1]-(r.choice==Job::Auto?fieldTimber:0);
-      const int armsTimber=defend?side.stock[1]:timberLeft;
+      const int armsTimber=defend?side.stock[1]:
+          muster&&side.stock[0]>=2*mouths?std::max(timberLeft,side.stock[1]-(mouths+6)/7):timberLeft;
       if(side.ore>=4&&armsTimber>=2&&(m.wanted[Resource::Kit]||r.choice==Job::Smith))
         bid(Job::Smith,forge,76,1);
       if(!officer&&(t.armour||r.possessions[Resource::Kit])){
-        const int places=t.adults.size()>=40?2:1;
-        if(guards<recruits||r.choice==Job::Watch)bid(Job::Watch,barracks,(guards<t.watch.guards?118:86)+family.memory/4,std::min(places,recruits-guards));
-        if(armsTimber>=6&&(archers<bowmen||r.choice==Job::Archer))
+        // A large town can send a third volunteer while earlier recruits
+        // walk in from the outlying streets. Each still has to draw a kit
+        // and complete the full paid shift at their own training ground.
+        const int places=1+std::min(2,int(t.adults.size())/32);
+        if(volunteer)bid(Job::Watch,camp,152,1);
+        else if(guards<recruits||r.choice==Job::Watch)bid(Job::Watch,barracks,(guards<t.watch.guards?118:86)+family.memory/4,std::min(places,recruits-guards));
+        if(armsTimber>=bowTimber&&(archers<bowmen||r.choice==Job::Archer))
           bid(Job::Archer,range,(archers<t.watch.archers?116:84)+family.memory/4,std::min(places,bowmen-archers));
       }
       auto& shop=t.textiles;
@@ -398,7 +531,12 @@ void Community::schedule(int player,TownView& t){
         if(offer.quantity){
           int i=warIndex(crop(offer.good)?Resource::Food:offer.good);
           bool urgent=offer.buy&&i>=0&&t.war.demand[i].shortage()&&t.war.demand[i].pressure>0;
-          bid(Job::Trade,market,urgent?112:m.request.quantity?98:afraid&&!t.armour?107:53,1);
+          // Get the first purchased kit on the road before an attack.
+          // A spare kit in another market cannot defend this town.
+          bool firstKit=offer.buy&&offer.good==Resource::Kit&&!t.armour&&!strength.soldiers()&&
+                        !strength.guards.training&&!strength.archers.training;
+          bool equip=firstKit||(afraid&&!t.armour);
+          bid(Job::Trade,market,urgent?112:equip?107:m.request.quantity?98:53,1);
         }
       }
     }
@@ -406,6 +544,14 @@ void Community::schedule(int player,TownView& t){
       if(!callForWork(r,u))continue;
       claims.record(r,u);
       ++assigned[int(job)];
+      if(job==Job::Build){
+        if(target==projectId)++civicCrew;
+        for(auto& [id,n]:bays)if(id==target){
+          u.order.wallCrew=fortification(w.objects[id].kind);
+          ++n;
+          ++wallCrew;
+        }
+      }
       if(job==Job::Sow)field=emptyPlot();
       if(job==Job::Food)reserveCrop(r);
       continue;

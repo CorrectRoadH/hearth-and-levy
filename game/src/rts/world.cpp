@@ -1,5 +1,6 @@
 #include "world.hpp"
 #include "town/community.hpp"
+#include "town/layout.hpp"
 #include <bit>
 #include <stdexcept>
 
@@ -14,13 +15,30 @@ void Vision::reveal(Point p,float radius){
     if(width<0)continue;
     float extent=std::sqrt(width);
     int left=std::max(0,int((p.x+edge-extent)*.5f)),rightEdge=std::min(side-1,int((p.x+edge+extent)*.5f));
-    std::fill(tiles.begin()+j*side+left,tiles.begin()+j*side+rightEdge+1,uint8_t(2));
+    if(left>rightEdge)continue;
+    const int from=j*side+left,to=j*side+rightEdge+1;
+    tiles.touch(from,to);
+    std::fill(tiles.cells.begin()+from,tiles.cells.begin()+to,uint8_t(2));
   }
 }
+void Vision::remember(){
+  auto* cells=tiles.cells.data();
+  for(size_t i=tiles.first;i<tiles.last;++i)cells[i]=std::min(cells[i],uint8_t(1));
+}
+void Vision::share(Vision& other){
+  auto& ally=other.tiles;
+  tiles.touch(ally.first,ally.last);
+  ally.touch(tiles.first,tiles.last);
+  auto* a=tiles.cells.data();
+  auto* b=ally.cells.data();
+  for(size_t i=tiles.first;i<tiles.last;++i)a[i]=b[i]=std::max(a[i],b[i]);
+}
 void World::vision(){
-  for(auto& view:sight)
-    for(auto& tile:view.tiles)tile=config.fog?std::min(tile,uint8_t(1)):2;
-  if(!config.fog)return;
+  if(!config.fog){
+    for(auto& view:sight)view.tiles.fill(2);
+    return;
+  }
+  for(auto& view:sight)view.remember();
   const int hour=Community::hour(tick);
   const bool night=managed&&(hour>=21||hour<6);
   auto reveal=[&](int id){
@@ -33,10 +51,8 @@ void World::vision(){
   };
   for(int id:actors)reveal(id);
   for(int id:structures)reveal(id);
-  for(int i=0;i<players;i++)for(int j=i+1;j<players;j++)if(allied(i,j))
-    for(size_t k=0;k<sight[i].tiles.size();k++){
-      sight[i].tiles[k]=sight[j].tiles[k]=std::max(sight[i].tiles[k],sight[j].tiles[k]);
-    }
+  for(int i=0;i<players;i++)for(int j=i+1;j<players;j++)
+    if(allied(i,j))sight[i].share(sight[j]);
 }
 bool World::visible(int player,const Object& o)const{
   if(o.inside)return false;
@@ -57,7 +73,8 @@ int World::spawn(Kind k,int owner,Point p,bool finished){
   o.built=finished?spec(k).seconds*tickRate*100:0;
   if(!finished)o.hp=std::max(1,o.hp/9);
   o.angle=o.lastAngle=building(k)?0.f:owner>=0?(o.p.x<0?pi*.5f:-pi*.5f):random(id+config.seed)*2*pi;
-  o.gait=random(id+config.seed)*2*pi;
+  o.stride.phase=random(id+config.seed);
+  o.lastStride=o.stride;
   if(mobile(k)){
     o.appearance=config.seed+id;
     for(auto& style:o.outfit.worn)style.fit=people::bodyFor(o.appearance);
@@ -86,13 +103,17 @@ int World::spawn(Kind k,int owner,Point p,bool finished){
   return id;
 }
 std::array<Point,players> Settings::startingRegions() const {
+  // Frontier is the contested valley. New foundations have room for
+  // farms, outworks and satellite settlements before meeting a rival.
+  const float x=map==Map::Frontier?80.f:104.f;
   switch (count()) {
-  case 2: return {{{-46,0},{46,0}}};
-  case 3: return {{{-48,-32},{48,-32},{0,49}}};
-  default: return {{{-47,-43},{47,-43},{-47,43},{47,43}}};
+  case 2: return {{{-x,0},{x,0}}};
+  case 3: return {{{-x,-x*.625f},{x,-x*.625f},{0,x*1.125f}}};
+  default: return {{{-x,-x},{x,-x},{-x,x},{x,x}}};
   }
 }
 void World::generate(){
+  settlementRoads=managed;
   const auto origins=config.startingRegions();
   int index=0;
   for(int i=0;i<players;i++){
@@ -112,16 +133,14 @@ void World::generate(){
       if(config.map==Map::Frontier){frontier(i);continue;}
       side.stock={95,325,185,180};
       // Founders arrive with supplies for the hall and two cottages.
-      side.base=spawn(Town,i,p,false);
-      spawn(House,i,at(-7,2),false);
-      spawn(House,i,at(-7,-4),false);
-    }else{
+      foundingCamp(*this,i);
+      continue;
+    }
     side.base=spawn(Town,i,p);
     spawn(House,i,at(-7,2));
     spawn(Barracks,i,at(7,-5));
     spawn(Farm,i,at(-5,-6));
     spawn(Depot,i,at(5,8));
-    }
     int berry=spawn(Berries,-1,at(-2,7.5f));
     spawn(Berries,-1,at(-5,8.7f));
     int stone=spawn(Rock,-1,at(-13,4));
@@ -133,66 +152,16 @@ void World::generate(){
       spawn(Tree,-1,at(2.7f+2.68f*col+.56f*random(n+35),13.f+2.64f*row+random(n+85)*.61f));
     }
     std::array<int,8> goals{berry,berry,oak,oak+3,oak+6,stone,gold,0};
-    // Founding households start with the same recruitment and growth
-    // opportunities on every seat. Later generations retain random fits.
-    std::array<int,2> founders{};
     for(int n=0;n<int(goals.size());n++){
       auto& worker=objects[spawn(Worker,i,at(-3.4f+n,.48f*std::sin(float(n))+5.21f))];
-      if(managed){
-        auto fit=people::bodyFor(worker.appearance);
-        while(founders[int(fit)]>=4){
-          worker.appearance=hash(worker.appearance+0x9e3779b9u);
-          fit=people::bodyFor(worker.appearance);
-        }
-        ++founders[int(fit)];
-        for(auto& item:worker.outfit.worn)item.fit=fit;
-      }
-      if(!managed&&goals[n])issue(worker,{Task::Gather,goals[n]});
+      if(goals[n])issue(worker,{Task::Gather,goals[n]});
     }
-    if(managed)continue;
     for(int n=0;n<5;n++){
       auto& soldier=objects[spawn(n==4?Bowman:n%2?Spear:Guard,i,at(8.5f+(n%2)*1.5f,n*1.13f-1.05f))];
       soldier.angle=soldier.lastAngle=std::atan2(-p.x,-p.z);
     }
   }
-  if(config.map==Map::Crossroads){
-    for(float x:{-24.f,24.f})for(float z:{-12.f,12.f})spawn(Post,-1,{x,z});
-  }else{
-    // In a three-town Frontier the third storehouse sits on the usual post.
-    spawn(Post,-1,{0,-31});
-    spawn(Post,-1,{0,managed&&config.map==Map::Frontier&&config.count()==3?0.f:31.f});
-  }
-  // Protect the outer lanes and their residents from random deposits.
-  const float settlementRadius=managed&&config.map==Map::Frontier?34.f:21.f;
-  auto spaceFor=[&](Point p,float r){
-    if(clampToMap(p,r+1).x!=p.x||clampToMap(p,r+1).z!=p.z)return false;
-    for(const auto& realm:sides) if(realm.base && (p-realm.capital).sq()<sq(r+settlementRadius))return false;
-    for(auto& o:objects)if(o.id && !mobile(o.kind) && (p-o.p).sq()<sq(r+o.radius()+.38f))return false;
-    return true;
-  };
-  if(config.map==Map::Ridge)for(float s:{-1.f,1.f})for(int i=0;i<20;i++){
-    Point p{s*(11+3*std::sin(i*.37f)),(i-9.5f)*7};
-    if(std::abs(p.z)<9||(std::abs(p.z)>23 && std::abs(p.z)<38))continue;
-    if(spaceFor(p,3.26f))spawn(Crag,-1,p);
-  }
-  uint32_t state=config.seed+uint32_t(config.map)*2134;
-  auto rnd=[&]{return random(++state);};
-  for(int i=0;i<62;i++){
-    Point p={(rnd()-.5f)*144,(rnd()-.5f)*144};
-    Kind k=i<28?Tree:i<40?Ore:i<51?Rock:Berries;
-    // On the Frontier, woodland and ore come from finite local stands.
-    if(managed&&config.map==Map::Frontier&&(k==Tree||k==Ore))continue;
-    int n=i<28?(config.map==Map::Crossroads?15:9):3;
-    for(int j=0;j<n;j++){
-      float a=j*2.399963f+.52f*rnd(),r=std::sqrt(float(j))*(k==Tree?2.06f:3.28f);
-      Point pos=p+Point{std::sin(a),std::cos(a)}*r;
-      if(spaceFor(pos,spec(k).radius))spawn(k,-1,pos);
-    }
-  }
-  for(int k=0;k<4;k++){
-    Point pos{(k%2?1.f:-1.f)*5.4f, (k>=2?1.f:-1.f)*5.4f};
-    if(spaceFor(pos,1.65f))spawn(k%2?Ore:Rock,-1,pos);
-  }
+  hinterland(*this);
 }
 void World::rebuild(){
   space.reset(objects.size(),changed);
@@ -203,11 +172,24 @@ void World::rebuild(){
   hasWalls=false;
   for(auto& o:objects)if(o.id&&!mobile(o.kind)&&o.alive()){
     if((o.kind==Pasture||(managed&&o.kind==Farm))&&o.complete())continue;
-    if(managed&&o.kind==Wall&&!o.raisedWall())continue;
+    if(managed&&fortification(o.kind)&&!o.raisedWall()){
+      if(o.gateOpen()&&o.progress()>.41f){
+        // Keep an open centre for carts. The uprights and folded leaves
+        // still occupy space along the edges of the approach.
+        hasWalls=true;
+        Point face{std::sin(o.angle),std::cos(o.angle)};
+        for(float side:{-1.f,1.f}){
+          auto hinge=o.p+right(face)*(side*Object::hinge);
+          for(int i=0;i<3;++i)nav.obstacle(hinge-face*(.78f*i),.27f);
+        }
+      }
+      continue;
+    }
     if(!building(o.kind))space.addTerrain(o.id,o.p);
-    hasWalls|=o.kind==Kind::Wall;
+    hasWalls|=fortification(o.kind);
     nav.obstacle(o.p,o.kind==Kind::Tree?.39f:o.radius());
   }
+  if(settlementRoads)connectStreets();
   changed=false;
 }
 int World::count(int player,Kind k,bool ready)const{

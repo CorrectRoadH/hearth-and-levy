@@ -1,9 +1,10 @@
 #include "community.hpp"
+#include "raiders.hpp"
 
 namespace battle::rts {
 using enum Kind;
 bool sentrySite(Kind k) {
-  return k == Town || k == Depot || k == Market || k == Farm || k == Pasture || k == Tower || k == Forge ||
+  return k == Town || k == Depot || k == Market || k == Farm || k == Pasture || k == Tower || k == Gate || k == Forge ||
          k == Barracks || k == Range || residence(k);
 }
 std::string_view name(Duty duty) {
@@ -48,6 +49,10 @@ WatchReport TownView::watchReport(const World &w, int player) const {
     report.guards.target = std::max(report.guards.target, n / 6);
     report.archers.target = std::max(report.archers.target, n / 12);
   }
+  if (w.config.slots[player].raiders()) {
+    report.guards.target = std::max(report.guards.target, raiders::guards(n));
+    report.archers.target = std::max({watch.archers, bowOrders, bonus[int(Job::Archer)], raiders::archers(n)});
+  }
   // A declared defence priority lasts for the full term, even if the
   // first kits have already been delivered. Existing minimums stand.
   if (leader.defenceOrder()) {
@@ -64,6 +69,18 @@ WatchReport TownView::watchReport(const World &w, int player) const {
     report.archers.target = std::max(report.archers.target, strength / 3);
   }
   return report;
+}
+bool TownView::emergencyDrill(const World &w, int player) const {
+  // The hall can train one defender while the town is under attack. It
+  // cannot staff a standing watch, support archery or replace a barracks.
+  if (!watch.alert(w.tick) || w.count(player, Barracks))
+    return false;
+  const int hall = w.sides[player].base;
+  if (!w.valid(hall) || !w.objects[hall].complete())
+    return false;
+  return std::ranges::none_of(adults, [&](const Resident &r) {
+    return military(w.objects[r.id].kind) || r.agreement.kit;
+  });
 }
 std::string Community::watchPlan(int player, const Command &c) {
   auto &t = towns[player];
@@ -118,13 +135,41 @@ void Community::payWatch(TownView &t, Resident &r, Object &u) {
   r.nextPay = w.tick + day / 4;
 }
 
+void Community::takePost(Object& u,const Object& b,Point centre,int stop){
+  // Walk a circuit in a stable direction, with different offsets per sentry.
+  // Archers hold the rear approaches longer. Do not stand in the doorway.
+  const Point out=b.p-centre;
+  const float outward=out.sq()>.1f?std::atan2(out.x,out.z):(centre.x<0?pi/2:-pi/2);
+  const auto seed=hash(u.id*71u+b.id);
+  const float direction=seed%2?1.f:-1.f;
+  const float start=outward+(u.kind==Bowman?pi:0)+(random(seed)-.5f)*1.31f;
+  const float radius=b.radius()+1.64f+random(seed+1)*.88f;
+  Point destination=u.p;
+  float best=1e9f;
+  for(int n=0;n<20;++n){
+    float angle=start+direction*(stop*1.256637f+(n%2?1.f:-1.f)*((n+1)/2)*.314159f);
+    Point at=b.p+Point{std::sin(angle),std::cos(angle)}*radius;
+    if(!w.nav.clear(at)||w.nav.separated(u.p,at))continue;
+    if(std::abs(wrap(angle-b.angle))<.24f&&residence(b.kind))continue;
+    const float score=float(n)+(distance(at,u.p)<2.6f?30:0)+(w.nav.straight(u.p,at)?0:4);
+    if(score<best){destination=at;best=score;}
+    if(best<=n)break;
+  }
+  w.issue(u,{Task::Patrol,0,destination});
+  u.order.sentry=true;
+  u.anchor=destination+(destination-b.p).unit()*7.f;
+  u.watchStep=stop;
+}
 void Community::patrol(TownView &t, Resident &r, Object &u) {
   if (u.enemy || u.inside)
     return;
-  if (r.post.duty == Duty::Patrol && w.valid(r.post.site) && w.tick < r.post.until &&
-      u.order.task == Task::Patrol)
-    return;
   auto centre = w.sides[u.owner].capital;
+  if (r.post.duty == Duty::Patrol && w.valid(r.post.site) && w.tick < r.post.until &&
+      u.order.task == Task::Patrol && u.order.sentry){
+    if(u.watchUntil&&w.tick>=u.watchUntil)
+      takePost(u,w.objects[r.post.site],centre,u.watchStep+1);
+    return;
+  }
   int best = 0;
   float value = -1e6f;
   for (int id : w.structures) {
@@ -142,7 +187,8 @@ void Community::patrol(TownView &t, Resident &r, Object &u) {
       if (other.workplace && w.valid(other.workplace) && distance(w.objects[other.workplace].p, b.p) < 8.f)
         ++workers;
     }
-    float rank = (b.kind == Depot     ? 29.f
+    float rank = (b.kind == Gate      ? 34.f
+                  : b.kind == Depot     ? 29.f
                   : b.kind == Farm    ? 24.f
                   : b.kind == Market  ? 21.f
                   : b.kind == Pasture ? 18.f
@@ -161,23 +207,8 @@ void Community::patrol(TownView &t, Resident &r, Object &u) {
   }
   if (!best)
     return;
-  const auto &b = w.objects[best];
-  Point away = (b.p - centre).unit();
-  if (away.sq() < .1f)
-    away = {centre.x < 0 ? 1.f : -1.f, 0};
-  float width = b.radius() + 1.7f;
-  auto destination = b.p + away * (u.kind == Bowman ? -width : width);
-  auto walkable = [&](Point p, int sign) {
-    if (w.nav.clear(p))
-      return p;
-    return w.nearby(b.p, width, hash(u.id + sign * 3u + w.tick));
-  };
-  auto from = walkable(destination + right(away) * 2.2f, 1);
-  auto to = walkable(destination - right(away) * 2.2f, -1);
-  w.issue(u, {Task::Patrol, 0, to});
-  u.order.sentry = true;
-  u.anchor = from;
-  r.post = {Duty::Patrol, best, w.tick + tickRate * (22 + int(hash(u.id) % 9))};
+  takePost(u,w.objects[best],centre,0);
+  r.post = {Duty::Patrol, best, w.tick + tickRate * (38 + int(hash(u.id) % 14))};
 }
 
 void Community::shelter(TownView &t, Resident &r, Object &u, const Object *danger) {
@@ -227,7 +258,7 @@ void Community::shelter(TownView &t, Resident &r, Object &u, const Object *dange
     if (!b.alive() || !b.complete() || b.owner != u.owner)
       continue;
     int places = id == home ? householdSize(b.kind) : garrisonLimit(b.kind);
-    if (!places || int(b.sheltered.size()) >= places)
+    if (!places || int(b.sheltered.size()) >= places || w.nav.separated(u.p, b.p))
       continue;
     float cost = distance(u.p, b.p);
     if (danger) {
@@ -245,9 +276,11 @@ void Community::shelter(TownView &t, Resident &r, Object &u, const Object *dange
   if (best) {
     r.post.site = best;
     w.issue(u, {Task::Garrison, best, w.objects[best].p});
+    u.urgent=true;
   } else if (danger && u.order.task != Task::Move) {
     auto target = clampToMap(u.p + (u.p - danger->p).unit() * 9.f, 2);
     w.issue(u, {Task::Move, 0, target});
+    u.urgent=true;
   }
 }
 
@@ -313,6 +346,17 @@ void Community::watch(int player, TownView &t) {
     watch.lastSeen = side.alarm;
     watch.contact = w.tick;
   }
+  // The people behind a rampart can hear it come under fire even when
+  // the archer is beyond their sight. Clear that approach, leaving the
+  // rest of town free to work. Use only the town's own damaged sites.
+  const Object *breach = nullptr;
+  if (watch.alert(w.tick) && side.warning >= 0)
+    for (int id : w.structures) {
+      const auto &b = w.objects[id];
+      if (b.owner == player && (fortification(b.kind) || b.kind == Tower) && b.hurt >= 0 &&
+          w.tick - b.hurt < 8 * tickRate && (!breach || b.hurt > breach->hurt))
+        breach = &b;
+    }
   for (auto &r : t.adults) {
     auto &u = w.objects[r.id];
     const bool soldier = military(u.kind);
@@ -367,13 +411,18 @@ void Community::watch(int player, TownView &t) {
       float d = distance(u.p, hostile->p);
       if (!soldier && hostile->enemy != u.id && d > std::max(8.f, w.range(*hostile) + 1.5f))
         continue;
-      if (soldier && hostile->kind == Bowman)
-        d -= 3.f;
       if(soldier){
-        // Prefer an open opponent on the line to queuing behind a friendly
-        // swordsman. A blow already being exchanged retains its target.
-        d+=std::min(6,candidate.assigned)*1.7f;
-        if(u.enemy==hostile->id)d-=1000.f;
+        // Finish the current swing. Between strikes, answer the sword
+        // already in reach before chasing an archer beyond the gate.
+        const bool close = u.kind != Bowman && d <= w.range(u) + hostile->radius() + .45f &&
+                           !w.wallCover(u.p, hostile->p);
+        if (close)
+          d -= 16.f + (hostile->enemy == u.id ? 4.f : 0.f);
+        else if (hostile->kind == Bowman)
+          d -= 3.f;
+        d += std::min(6, candidate.assigned) * 1.7f;
+        if (u.enemy == hostile->id)
+          d -= (u.swing >= 0 || u.kind == Bowman) ? 1000.f : 3.f;
       }
       if (d < best) {
         best = d;
@@ -382,6 +431,8 @@ void Community::watch(int player, TownView &t) {
       }
     }
     if (!soldier) {
+      if (!threat && breach && !r.agreement.kit && distance(u.p, breach->p) < 16.f)
+        threat = breach;
       // A hit in poor visibility still prompts flight. The civilian knows
       // where they were hit, without knowing who fired or where they stood.
       if (!threat && u.hurt >= 0 && w.tick - u.hurt < 5)
@@ -392,11 +443,24 @@ void Community::watch(int player, TownView &t) {
     }
     if (threat) {
       ++assignment->assigned;
-      if (!u.enemy && (u.order.task != Task::Attack || u.order.target != threat->id)) {
+      if (u.swing < 0 && u.enemy != threat->id &&
+          (u.order.task != Task::Attack || u.order.target != threat->id)) {
         w.issue(u, {Task::Attack, threat->id, threat->p});
         u.order.response = true;
       }
       r.post = {Duty::Respond, 0, w.tick + tickRate * 12};
+      // A newly drilled volunteer facing a live raid takes the first
+      // watch wage home in advance. Keep the original payroll dates.
+      // The next due date moves past the first period, so changing
+      // targets cannot pay the same shift again.
+      if (u.kind == Guard && r.choice == Job::Auto && r.since > 0 && !r.unpaidSince &&
+          r.nextPay == r.since + day / 4 && !w.count(player, Barracks)) {
+        const int due = r.nextPay;
+        r.nextPay = w.tick;
+        payWatch(t, r, u);
+        if (!r.unpaidSince)
+          r.nextPay = due + day / 4;
+      }
     } else if (watch.alert(w.tick)) {
       if (!u.enemy && r.post.duty != Duty::Respond) {
         w.issue(u, {Task::AttackMove, 0, watch.lastSeen});

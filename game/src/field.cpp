@@ -1,8 +1,10 @@
 #include "field.hpp"
+#include "terrain_window.hpp"
 
 #include "base/check.hpp"
 #include "realm/realm.hpp"
 #include "land/noise.hpp"
+#include <array>
 #include <execution>
 #include <thread>
 #include <bitset>
@@ -12,8 +14,12 @@
 namespace battle {
 namespace {
 using namespace game;
-float relief(float x, float z) {
-  float rise = float(smooth(88, 123, std::max(std::abs(x), std::abs(z))));
+using Grid=TerrainWindow;
+constexpr int stride=Grid::side;
+constexpr float horizon = rts::edge + ISO_CHUNK_METRES;
+float relief(float x, float z, bool town) {
+  const double start = town ? rts::edge + 1 : 88.;
+  float rise = float(smooth(start, town ? horizon - 1. : 123., std::max(std::abs(x), std::abs(z))));
   return heightAt(x, z) + rise * float(3 + 6 * hills(x * .038, z * .038, 3, 11));
 }
 
@@ -24,41 +30,166 @@ double track(double x, double z) {
   return std::max(smooth(2.2, .28, std::abs(a - .67)), .84 * smooth(2.4, .1, b));
 }
 
+// Squared distance to a single rounded brush stroke. Use the same
+// projection for both sides of a join, including tie breaks.
+struct Stroke {
+  float x,z,dx,dz,inv;
+  explicit Stroke(const Track& t):x(t.x),z(t.z),dx(t.toX-x),dz(t.toZ-z),
+    inv(1.f/std::max(dx*dx+dz*dz,1.e-6f)){}
+  float distance2(float a,float b)const{
+    a-=x;b-=z;
+    float s=std::clamp((a*dx+b*dz)*inv,0.f,1.f);
+    a-=s*dx;b-=s*dz;
+    return a*a+b*b;
+  }
+};
+
 struct Ground {
   static constexpr int side = ISO_CHUNK_TEXELS, count = side * side;
+  static constexpr float perMetre=float(side)/ISO_CHUNK_METRES;
   std::vector<float> heights;
   std::vector<uint8_t> soil;
   std::vector<iso_plant> plants, around, original,meadow;
+  std::array<iso_species,4> grasses{};
   std::vector<uint8_t> untouched;
-  void wear(int i,int j,std::span<const Track> tracks,bool reset=true) {
-    if(reset){soil=untouched;plants=meadow;}else plants=original;
-    for(const auto& t:tracks){
-      float dx=t.toX-t.x,dz=t.toZ-t.z;
-      const float inv=1.f/std::max(dx*dx+dz*dz,1.e-6f);
-      float reach=t.width+1;
+  void wear(int i,int j,std::span<const Track> tracks,bool reset=true,bool clip=true) {
+    if(reset){soil=untouched;plants=meadow;}else if(clip)plants=original;
+    for(size_t n=0;n<tracks.size();++n){
+      const auto& t=tracks[n];
+      const float reach=t.extent();
       if(std::max(t.x,t.toX)+reach < i*32 || std::min(t.x,t.toX)-reach>(i+1)*32 ||
          std::max(t.z,t.toZ)+reach < j*32 || std::min(t.z,t.toZ)-reach>(j+1)*32)continue;
-      auto dist2=[&](float x,float z){
-        x-=t.x;z-=t.z;
-        float s=std::clamp((x*dx+z*dz)*inv,0.f,1.f);
-        x-=s*dx;z-=s*dz;
-        return x*x+z*z;
+      // At a bend, only the closer stretch should paint the verge. Two
+      // overlapping end caps otherwise make a dark disk at each knot.
+      const bool road=t.surface==Surface::Cart||t.surface==Surface::Market||
+                      t.surface==Surface::Path||t.surface==Surface::Worn;
+      auto joins=[](const Track& a,const Track& b){
+        return a.surface==b.surface&&a.toX==b.x&&a.toZ==b.z;
       };
-      std::erase_if(plants,[&](const iso_plant& p){return dist2(p.x,p.z)<t.width*t.width;});
-      for(int k=0;k<count;++k){
-        const float x=i*32+(k%side+.5f)/3,z=j*32+(k/side+.5f)/3;
-        float d=dist2(x,z);
+      const bool before=road&&n&&joins(tracks[n-1],t);
+      const bool after=road&&n+1<tracks.size()&&joins(t,tracks[n+1]);
+      const Stroke stroke(t),previous(before?tracks[n-1]:t),next(after?tracks[n+1]:t);
+      const float busy=float(smooth(.81,1.21,t.width));
+      const float radius=t.surface==Surface::Path?t.width*.90f:t.width;
+      if(clip&&t.clipsGrass()){
+        // Shrink turf on the verge, rather than erasing whole circles of
+        // grass wherever a narrow lane touches a three-metre patch.
+        for(auto& p:plants){
+          float d=stroke.distance2(p.x,p.z);
+          if(d>=reach*reach)continue;
+          if(d<t.width*t.width)p.scale=0;
+          else if(std::ranges::find(grasses,p.species)!=grasses.end()){
+            float room=std::sqrt(d)-t.width+.29f;
+            p.scale=std::min(p.scale,room*.71f);
+          }
+        }
+        std::erase_if(plants,[](const iso_plant& p){return p.scale<.001f;});
+      }
+      // A footpath touches only a small part of its chunk. Bound the
+      // raster before evaluating the soil and wheel-rut noise.
+      auto texel=[](float v,int chunk){return std::clamp(int((v-chunk*32)*perMetre),0,side-1);};
+      int x0=texel(std::min(t.x,t.toX)-reach,i),x1=texel(std::max(t.x,t.toX)+reach,i);
+      int z0=texel(std::min(t.z,t.toZ)-reach,j),z1=texel(std::max(t.z,t.toZ)+reach,j);
+      for(int v=z0;v<=z1;++v)for(int u=x0;u<=x1;++u){
+        int k=u+side*v;
+        const float x=i*32+(u+.5f)/perMetre,z=j*32+(v+.5f)/perMetre;
+        float d=stroke.distance2(x,z);
         if(d>reach*reach)continue;
-        float ripple=float(noise(x*1.21,z*1.21,45));
-        float tread=float(smooth(t.width+.64,t.width*.62,std::sqrt(d)+.31*ripple));
-        float gravel=float(smooth(-.29,.47,ripple))*.63f;
+        if((before&&previous.distance2(x,z)<=d)||(after&&next.distance2(x,z)<d))continue;
+        float ripple=float(hills(x*1.21,z*1.21,2,45));
+        // A lane pinches and widens over several metres. Sample in
+        // world space so the banks continue across bends and tiles.
+        float bank=road?float(noise(.14*x+.064*z,.14*z-.064*x,167)):0.f;
+        float shoulder=std::sqrt(d)+.31f*ripple+.14f*float(noise(.61*x-.23*z,.49*z+.27*x,17));
+        if(road)shoulder+=bank*(t.surface==Surface::Market?.11f:.26f);
+        float tread=float(smooth(radius+.47,radius*.51,shoulder));
         if(tread<.001f)continue;
+        float scatter=float(smooth(-.42,.61,ripple));
+        float gravel=.26f*scatter,mud=.07f,sand=0,woodland=0,grass=0,straw=0;
+        switch(t.surface){
+          case Surface::Market:
+            gravel=.21f+.21f*scatter;
+            sand=.081f;
+            break;
+          case Surface::Cart:{
+            // Hooves pack the wide approach to the keep. On the
+            // quieter spurs, grass survives between the wheel tracks.
+            float rut=float(smooth(.43,.09,std::abs(std::sqrt(d)-.56+.065*ripple+.044*bank)));
+            float centre=.39f+.395f*busy-.11f*bank;
+            tread*=centre+(1-centre)*rut;
+            mud=.06f+.31f*rut;
+            gravel=.11f+.17f*scatter+.047f*busy;
+            break;
+          }
+          case Surface::Path:
+            tread*=.85f-.105f*bank;
+            mud=.12f+.15f*(1-scatter);
+            gravel=.117f*scatter;
+            sand=.073f;
+            break;
+          case Surface::Litter:
+            woodland=.67f+.19f*scatter;
+            gravel=0;
+            tread*=.73f;
+            break;
+          case Surface::Green:
+            grass=.64f+.15f*scatter;
+            straw=.16f;
+            gravel=mud=0;
+            break;
+          case Surface::Workshop:
+            gravel=.13f+.20f*scatter;
+            mud=.30f+.10f*(1-scatter);
+            woodland=.11f;
+            break;
+          case Surface::Field:
+            mud=.31f+.06f*scatter;
+            gravel=.037f;
+            woodland=.09f;
+            break;
+          case Surface::Furrow:
+            tread=float(smooth(.34,.05,std::sqrt(d)));
+            gravel=.025f;
+            mud=.53f+.078f*scatter;
+            break;
+          case Surface::Worn:
+            // Successive bands compact the centre of a frequently used
+            // path. A new observer receives the same coats in one pass.
+            tread*=.42f;
+            gravel=.14f+.075f*scatter;
+            mud=.35f+.115f*(1-scatter);
+            break;
+          case Surface::Yard:break;
+        }
+        float weights[8]{grass,woodland,1-grass-woodland-gravel-mud-sand-straw,gravel,sand,mud,straw};
         for(int layer=0;layer<2;layer++)for(int a=0;a<4;a++){
-          auto& v=soil[(layer*count+k)*4+a];
-          float amount=layer==0?(a==2?1-gravel:a==3?gravel:0):0;
-          v=uint8_t(v*(1-tread)+255*amount*tread);
+          auto& channel=soil[(layer*count+k)*4+a];
+          channel=uint8_t(channel*(1-tread)+255*weights[4*layer+a]*tread+.5f);
         }
       }
+    }
+  }
+  void sowMeadow(int i,int j,const std::vector<iso_species>& types){
+    std::copy_n(types.begin(),grasses.size(),grasses.begin());
+    // Turf from TreeGen is about three metres wide. Overlap and turn the
+    // patches, using the same world-space dry banks as the soil below.
+    // A cell has one owner even at a negative chunk boundary.
+    constexpr double spacing=1.82;
+    auto first=[](int n){return int(std::floor(n*32/spacing));};
+    for(int b=first(j);b<=first(j+1);++b)for(int a=first(i);a<=first(i+1);++a){
+      auto luck=[&](int salt){return game::hash(a,b,433+salt);};
+      const double x=(a+.23+.54*luck(1))*spacing,z=(b+.23+.54*luck(2))*spacing;
+      if(x<i*32||x>=(i+1)*32||z<j*32||z>=(j+1)*32)continue;
+      const double dry=smooth(-.47,.74,hills(.099*x,.099*z,4,35));
+      const double lush=.5+.5*hills(x*.176,z*.176,3,311);
+      const double room=smooth(.08,.51,.83-.78*dry+.4*(lush-.5));
+      if(room<.21||luck(3)>.88+.12*room)continue;
+      const double cover=clamp(.54*lush+.46*(1-dry)+.38*(luck(4)-.5));
+      const int kind=cover<.34?0:cover<.61?3:cover<.73?2:1;
+      const double scale=(.58+.58*room)*(.83+.31*luck(5)+.18*(lush-.5));
+      const double tint=clamp(.21+.37*dry+.28*luck(6)+.29*(lush-.5));
+      plants.push_back({float(x),relief(float(x),float(z),true),float(z),float(scale),
+                        grasses[kind],uint32_t(luck(7)*8),float(tint)});
     }
   }
   void paint(int i, int j, const std::vector<iso_species>& types,bool town) {
@@ -66,14 +197,15 @@ struct Ground {
     soil.resize(count * 8);
     for (int k = 0; k < count; k++) {
       const double x = i * 32 + (k % side + .5) / 3, z = j * 32 + (k / side + .5) / 3;
-      const float y = relief(float(x), float(z));
+      const float y = relief(float(x), float(z),town);
       heights[2 * k] = y;
       heights[2 * k + 1] = -20;
       const double wear = hills(x * .37, z * .37, 3, 54);
-      const double trail = track(x, z);
-      const double trampled=town?.186*smooth(9.,0.,std::abs(x)+2.3*wear):smooth(21.,3.,std::abs(x)+2.3*wear);
+      const double trail=town?0.:track(x,z);
+      const double trampled=town?0.:smooth(21.,3.,std::abs(x)+2.3*wear);
       const double dirt = smooth(.12,.92,std::max(.91*trail,.74*trampled)+.57*wear);
-      const double dry = smooth(-.65, .55, hills(x * .099, z * .099, 4, 35) + wear * .3);
+      const double bank=hills(x*.099,z*.099,4,35);
+      const double dry=town?.1+.69*smooth(-.47,.74,bank+wear*.21):smooth(-.65,.55,bank+wear*.3);
       const double stone = .56 * smooth(.16, .86, wear + .47 * trail);
       const int path = int(255 * dirt), gravel = int(path * stone), straw = int((255 - path) * dry);
       soil[k * 4] = uint8_t(255 - path - straw);
@@ -83,28 +215,39 @@ struct Ground {
       soil[k * 4 + 3] = uint8_t(gravel);
       soil[count * 4 + k * 4 + 2] = uint8_t(straw);
     }
+    if(town)sowMeadow(i,j,types);
     Random r((i + 5) * 6231 + (j + 5) * 437);
     const auto plant = [&](int kind, double x, double z, double scale, float sink = 0) {
-      plants.push_back({float(x), relief(float(x), float(z)) - sink, float(z), float(scale), types[kind],
+      plants.push_back({float(x), relief(float(x), float(z),town) - sink, float(z), float(scale), types[kind],
                         uint32_t(r() * 8), float(r())});
     };
     for (int a = 0; a < 11; a++)
       for (int b = 0; b < 11; b++) {
-        double x = i * 32 + (a + .29 + .42 * r()) * 32 / 11, z = j * 32 + (b + .3 + .4 * r()) * 32 / 11;
+        double x=i*32+(a+.5+(town?.93:.42)*(r()-.5))*32/11;
+        double z=j*32+(b+.5+(town?.93:.4)*(r()-.5))*32/11;
         double verge = noise(x * .17, z * .17, 3);
-        if (track(x, z) < .62 && (town||std::abs(x)>11 || verge<-.24)) {
+        if (!town&&track(x,z)<.62&&(std::abs(x)>11||verge<-.24)) {
           plant(verge > .38 ? 2 : verge < -.1 ? 0 : 1, x, z, .93 + .23 * r());
           if (r() < .45) plant(3, x + r(), z + r(), .58 + .39 * r());
         }
-        if ((town||std::abs(x)>17) && verge > .12 && r() < .29) {
-          const int flower = r() < .45 ? 4 : 5;
-          for (int n = 0; n < 6; n++) plant(flower, x + 1.3 * r() - 1, z + 1.3 * r() - 1, .36 + .44 * r());
+        if (town&&verge>.19&&r()<.28) {
+          const int flower=verge>.49?int(FloraKind::Daisy):r()<.45?4:5;
+          const double bearing=game::pi*2*r(),dx=std::cos(bearing),dz=std::sin(bearing);
+          const int heads=3+int(7*r());
+          for(int n=0;n<heads;++n){
+            const double along=3.8*r()-1.9,across=1.2*r()-.6;
+            plant(flower,x+dx*along-dz*across,z+dz*along+dx*across,.33+.43*r());
+          }
+        }else if(!town&&std::abs(x)>17&&verge>.12&&r()<.29){
+          const int flower=r()<.45?4:5;
+          for(int n=0;n<6;n++)plant(flower,x+1.3*r()-1,z+1.3*r()-1,.36+.44*r());
         }
         const double edge = std::max(std::abs(x), std::abs(z));
-        if (edge > 91 && r() < (town?.34:.58)) plant(6 + int(r() * 5), x, z, .62 + .56 * r());
-        if (edge > 89 && r() < .53) plant(11, x, z, .5 + 1.3 * r(), .17f);
-        if (edge > 89 && r() < .65) plant(12, x, z, .8 + .4 * r());
-        if (track(x, z) > .57 && r() < .24) plant(13, x, z, .13 + .24 * r(), .024f);
+        const double fringe=town?rts::edge+2.75+2.14*hills(x*.17,z*.17,3,37):89.;
+        if (edge > fringe + 2 && r() < (town?.48:.58)) plant(6 + int(r() * 5), x, z, .62 + .56 * r());
+        if (edge > fringe && r() < .53) plant(11, x, z, .5 + 1.3 * r(), .17f);
+        if (edge > fringe && r() < .65) plant(12, x, z, .8 + .4 * r());
+        if ((town?verge<-.43:track(x,z)>.57) && r()<.24) plant(13,x,z,.13+.24*r(),.024f);
       }
   }
 };
@@ -118,15 +261,14 @@ struct Landscape::State {
     float angle=0,heading=0;
   };
   iso_engine* engine=nullptr;
-  std::array<Ground,64> ground;
+  Grid window;
+  std::array<Ground,Grid::total> ground;
   std::vector<iso_species> types;
   std::unordered_map<int,Patch> patches;
-  std::bitset<64> dirty;
-  static int chunk(float x,float z){
-    return std::clamp(int(std::floor(x/32))+4,0,7)+8*std::clamp(int(std::floor(z/32))+4,0,7);
-  }
+  Grid::Tiles dirty,repaint;
   void turn(const Patch& p)const {
-    if(p.tile>=0)game::check(iso_plant_tilt(engine,p.tile%8-4,p.tile/8-4,p.index,p.angle,p.heading));
+    if(p.tile>=0&&window.live[p.tile]&&!window.arrivals[p.tile])
+      game::check(iso_plant_tilt(engine,Grid::column(p.tile),Grid::row(p.tile),p.index,p.angle,p.heading));
   }
 };
 Landscape::~Landscape()=default;
@@ -138,7 +280,8 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
   std::vector<uint32_t> seeds;
   constexpr const char* catalogue[]{ "trodden","clover","dogstail","redfescue","poppy","cornflower",
       "oak","birch","hawthorn","maple","poplar","boulder","royalfern","riverstone","bilberry",
-      "splintered","leaflitter","granite","limestone","wheat","pine","appletree","grapevine","englishivy","breadwheat","fieldbarley","gardenpea","daisy"};
+      "splintered","leaflitter","granite","limestone","wheat","pine","appletree","grapevine","englishivy","breadwheat","fieldbarley","gardenpea","daisy",
+      "gorse","lavender"};
   static_assert(std::size(catalogue)==size_t(FloraKind::Count));
   for(size_t i=0;i<(settlement?std::size(catalogue):size_t(FloraKind::Bilberry));i++)
     seeds.push_back(game::speciesNamed(catalogue[i]));
@@ -157,7 +300,8 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
   auto& ground=state->ground;
   std::for_each(std::execution::par, ground.begin(), ground.end(), [&](Ground& g) {
     const int k = int(&g - ground.data());
-    g.paint(k % 8 - 4, k / 8 - 4, types,settlement);
+    if(!settlement&&!state->window.live[k])return;
+    g.paint(Grid::column(k),Grid::row(k),types,settlement);
     g.original=g.meadow=g.plants;
     g.untouched=g.soil;
   });
@@ -168,7 +312,8 @@ void Landscape::reset(std::span<const Track> tracks) {
   s.patches.clear();
   std::for_each(std::execution::par,s.ground.begin(),s.ground.end(),[&](Ground& g){
     int k=int(&g-s.ground.data());
-    g.wear(k%8-4,k/8-4,tracks);
+    if(g.heights.empty())return;
+    g.wear(Grid::column(k),Grid::row(k),tracks);
     g.original.swap(g.plants);
     g.plants=g.original;
   });
@@ -179,27 +324,31 @@ void Landscape::reset(std::span<const Track> tracks) {
 void Landscape::addTracks(std::span<const Track> tracks){
   if(tracks.empty())return;
   auto& s=*state;
-  std::bitset<64> touched;
+  Grid::Tiles touched,clip;
   for(auto& t:tracks){
-    float pad=t.width+1;
-    int lo=State::chunk(std::min(t.x,t.toX)-pad,std::min(t.z,t.toZ)-pad);
-    int hi=State::chunk(std::max(t.x,t.toX)+pad,std::max(t.z,t.toZ)+pad);
-    for(int z=lo/8;z<=hi/8;z++)for(int x=lo%8;x<=hi%8;x++)touched.set(z*8+x);
+    float pad=t.extent();
+    int lo=Grid::tile(std::min(t.x,t.toX)-pad,std::min(t.z,t.toZ)-pad);
+    int hi=Grid::tile(std::max(t.x,t.toX)+pad,std::max(t.z,t.toZ)+pad);
+    for(int z=lo/stride;z<=hi/stride;z++)for(int x=lo%stride;x<=hi%stride;x++){
+      touched.set(z*stride+x);
+      if(t.clipsGrass())clip.set(z*stride+x);
+    }
   }
-  for(int k=0;k<64;k++)if(touched[k]){
+  for(int k=0;k<Grid::total;k++)if(touched[k]){
     auto& g=s.ground[k];
-    g.wear(k%8-4,k/8-4,tracks,false);
-    g.original.swap(g.plants);
+    g.wear(Grid::column(k),Grid::row(k),tracks,false,clip[k]);
+    if(clip[k])g.original.swap(g.plants);
   }
-  s.dirty|=touched;
+  s.dirty|=clip;
+  s.repaint|=touched;
 }
 void Landscape::plant(int handle,std::span<const Planting> patch) {
   auto& s=*state;
   auto& p=s.patches[handle];
-  for(auto& q:p.stems)s.dirty.set(State::chunk(q.x,q.z));
+  for(auto& q:p.stems)s.dirty.set(Grid::tile(q.x,q.z));
   p.stems.assign_range(patch);
   p.angle=0;p.tile=-1;
-  for(auto& q:patch)s.dirty.set(State::chunk(q.x,q.z));
+  for(auto& q:patch)s.dirty.set(Grid::tile(q.x,q.z));
   if(patch.empty())s.patches.erase(handle);
 }
 void Landscape::tilt(int handle,float angle,float heading) {
@@ -210,18 +359,24 @@ void Landscape::tilt(int handle,float angle,float heading) {
   p.angle=angle;p.heading=heading;
   if(p.tile>=0&&!state->dirty[p.tile])state->turn(p);
 }
+void Landscape::focus(float x,float z){state->window.focus(x,z);}
 void Landscape::flush() {
   auto& s=*state;
-  if(s.dirty.none())return;
+  auto& window=s.window;
+  if(s.dirty.none()&&s.repaint.none()&&window.arrivals.none())return;
   auto& ground=s.ground;
-  auto affected=s.dirty;
-  for(int k=0;k<64;k++)if(s.dirty[k]){
+  // Only changes to plant geometry require rebuilding neighbouring
+  // chunks. Wear affects one soil tile and preserves every plant index.
+  auto affected=s.dirty|s.repaint|window.arrivals;
+  for(int k=0;k<Grid::total;k++)if(s.dirty[k]){
     ground[k].plants=ground[k].original;
-    for(int z=std::max(0,k/8-1);z<=std::min(7,k/8+1);++z)
-      for(int x=std::max(0,k%8-1);x<=std::min(7,k%8+1);++x)affected.set(z*8+x);
+    for(int z=std::max(0,k/stride-1);z<=std::min(stride-1,k/stride+1);++z)
+      for(int x=std::max(0,k%stride-1);x<=std::min(stride-1,k%stride+1);++x)
+        affected.set(z*stride+x);
   }
+  affected&=window.live;
   for(auto& [id,p]:s.patches)for(const auto& plant:p.stems){
-    const int k=State::chunk(plant.x,plant.z);
+    const int k=Grid::tile(plant.x,plant.z);
     if(!s.dirty[k])continue;
     auto& tile=ground[k].plants;
     if(&plant==p.stems.data()){
@@ -233,19 +388,22 @@ void Landscape::flush() {
     if(tile.size()>ISO_MAX_PLANTS)throw std::runtime_error("The terrain tile exceeds its plant budget.");
   }
   std::vector<iso_chunk> chunks;
-  for (int k = 0; k < 64; k++) if(affected[k]){
-    int i = k % 8, j = k / 8;
+  for (int k = 0; k < Grid::total; k++) if(affected[k]){
+    int i=k%stride,j=k/stride;
     Ground& g = ground[k];
     g.around.clear();
-    for (int v = std::max(0, j - 1); v <= std::min(7, j + 1); v++)
-      for (int u = std::max(0, i - 1); u <= std::min(7, i + 1); u++)
-        if (u != i || v != j) g.around.append_range(ground[v * 8 + u].plants);
-    chunks.push_back({i - 4, j - 4, g.heights.data(), g.soil.data(), g.plants.data(), uint32_t(g.plants.size()),
+    for (int v = std::max(0, j - 1); v <= std::min(stride-1,j+1); v++)
+      for (int u = std::max(0, i - 1); u <= std::min(stride-1,i+1); u++)
+        if (u != i || v != j) g.around.append_range(ground[v*stride+u].plants);
+    chunks.push_back({Grid::column(k),Grid::row(k), g.heights.data(), g.soil.data(), g.plants.data(), uint32_t(g.plants.size()),
                       g.around.data(), uint32_t(g.around.size())});
   }
-  game::check(iso_window_show(s.engine,-4,-4,chunks.data(),uint32_t(chunks.size())));
+  if(!chunks.empty())
+    game::check(iso_window_show(s.engine,window.left,window.back,chunks.data(),uint32_t(chunks.size())));
+  window.arrivals.reset();
   for(auto& [id,p]:s.patches)if(p.angle && p.tile>=0 && affected[p.tile])s.turn(p);
   s.dirty.reset();
+  s.repaint.reset();
 }
 void field(iso_engine* engine,iso_frame& frame,const std::function<void()>& pump){
   Landscape view(engine,frame,pump,false);

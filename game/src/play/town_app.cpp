@@ -2,6 +2,7 @@
 #include "architecture.hpp"
 #include "daylight.hpp"
 #include "council.hpp"
+#include "game_link.hpp"
 #include "rts/woodland.hpp"
 #include "rts/session.hpp"
 #include "base/check.hpp"
@@ -18,8 +19,8 @@ using game::check;
 struct Options {
   Screen screen;
   Settings settings;
-  bool smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
-  std::string join,shot,review,panel="town",name="Player";
+  bool mcp=false,smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
+  std::string join,shot,review,panel="none",name="Player";
   int port=gamePort,samples=-1,from=0,frames=0;
   Faction faction=Faction::Medieval;
   bool zoomChosen=false,headingChosen=false,panelChosen=false;
@@ -36,6 +37,7 @@ struct Options {
     screen.cam.heading=1;screen.cam.view_height=23.f;
     bool explicitLimit=false;
     int rivals=0;
+    Faction firstRival=Faction::Count;
     for(int i=1;i<argc;i++){
       std::string_view arg=argv[i];
       auto next=[&](){if(++i>=argc)throw std::runtime_error("Missing value");return std::string(argv[i]);};
@@ -56,6 +58,14 @@ struct Options {
         if(value!="1"&&value!="2"&&value!="3")
           throw std::runtime_error("Choose one, two or three local rivals");
         rivals=value.front()-'0';
+      }
+      else if(arg=="--rival"){
+        auto value=next();
+        if(value=="medieval")firstRival=Faction::Medieval;
+        else if(value=="rome")firstRival=Faction::Rome;
+        else if(value=="greek")firstRival=Faction::Greek;
+        else if(value=="barbarian")firstRival=Faction::Barbarian;
+        else throw std::runtime_error("Choose medieval, rome, greek or barbarian as a local rival");
       }
       else if(arg=="--limit"){
         const auto value=next();
@@ -134,8 +144,12 @@ struct Options {
       else if(arg=="--no-hud")hud=false;
       else if(arg=="--paused")paused=true;
       else if(arg=="--smoke")smoke=true;
+      else if(arg=="--mcp")mcp=true;
       else if(arg=="--faction"){
-        auto v=next();faction=v=="rome"?Faction::Rome:v=="greek"?Faction::Greek:Faction::Medieval;
+        auto v=next();
+        if(v!="medieval"&&v!="rome"&&v!="greek")
+          throw std::runtime_error("Choose medieval, rome or greek for a human player");
+        faction=v=="rome"?Faction::Rome:v=="greek"?Faction::Greek:Faction::Medieval;
       }else throw std::runtime_error("Unknown town option "+std::string(arg));
     }
     if(!explicitLimit&&settings.map==Map::Frontier)settings.limit=200;
@@ -143,6 +157,10 @@ struct Options {
     if(rivals){
       if(!start||host||!join.empty())throw std::runtime_error("--rivals needs a local game started with --screen town");
       configureLocalRivals(settings,rivals);
+    }
+    if(firstRival!=Faction::Count){
+      if(host||!join.empty())throw std::runtime_error("Choose AI factions in the host lobby");
+      settings.slots[1].faction=firstRival;
     }
     if(leader!=LeadershipStyle::Count&&(!start||host||!join.empty()))
       throw std::runtime_error("--leader needs a local game started with --screen town");
@@ -216,7 +234,7 @@ int playTown(int argc,char** argv){
   auto& s=o.screen;
   bool interactive=o.smoke||(o.shot.empty()&&!o.frames);
   HWND window=interactive?windowFor(s,o.smoke):nullptr;
-  if(window)SetWindowTextW(window,L"iso-battle | Preparing the town");
+  if(window)SetWindowTextW(window,L"Hearth & Levy  |  Preparing the town");
   auto begin=Clock::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
   if(interactive||o.first)d.flags=ISO_ENGINE_PERSPECTIVE_PLANTS;
@@ -284,9 +302,10 @@ int playTown(int argc,char** argv){
     }
     if(o.paused&&!o.first)session.pause(true);
   }
-  if(window)SetWindowTextW(window,L"iso-battle | Town");
+  if(window)SetWindowTextW(window,L"Hearth & Levy  |  Town");
   std::printf("Town ready in %.2f s\n",std::chrono::duration<double>(Clock::now()-begin).count());
   std::fflush(stdout);
+  GameLink link(o.mcp);
   Council council(session,s,o.hud,o.panel,assets()/"inventory.rgba");
   council.viewControl.configure(o.smoke?nullptr:window,info.hardware_rays!=0);
   unsigned overheadSamples=scene.samples;
@@ -317,6 +336,7 @@ int playTown(int argc,char** argv){
     }
     session.update(o.smoke&&!o.first?tickSeconds:dt);
     if(window&&IsIconic(window)){
+      link.poll(council,nullptr);
       std::this_thread::sleep_for(std::chrono::milliseconds(12));
       continue;
     }
@@ -354,6 +374,8 @@ int playTown(int argc,char** argv){
     council.move(float(dt));
     if(!playing)lobby.tick=int(std::chrono::duration<double>(now-begin).count()*tickRate);
     float alpha=playing?session.alpha:1.f;
+    if(s.subject)land.focus(float(s.lens.eye[0]),float(s.lens.eye[2]));
+    else land.focus(float(s.cam.target[0]),float(s.cam.target[2]));
     wood.update(world,alpha,local);
     s.cam.target[1]=heightAt(float(s.cam.target[0]),float(s.cam.target[2]))+(playing?1.4f:1.83f);
     frame.camera=s.cam;
@@ -370,6 +392,7 @@ int playTown(int argc,char** argv){
     frame.overlay=frame.debug_view?nullptr:&overlay;
     check(iso_render(engine,&frame,nullptr));
     check(iso_get_stats(engine,&stats));
+    link.poll(council,engine);
     if(!o.review.empty()&&frameId>=0){
       constexpr int marks[]{0,14,40,58,76,93,104,109,116,122,128,139,164,175,181,186,204,216};
       const bool selected=o.sequence<0?std::ranges::find(marks,frameId)!=std::end(marks):

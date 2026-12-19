@@ -66,20 +66,47 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   auto& u=saved.u;
   if(saved.tick<0)saved.person=people::Person::generate(w.personSeed(o.id));
   saved.person.fit(u);
-  if(o.kind==Trader && saved.tick!=w.tick)
-    u.gait=std::fmod(u.gait+std::sqrt((o.p-o.prev).sq())/(.36f*u.scale()),2*pi);
+  u.travel=o.lastStride.between(o.stride,a);
+  u.running=u.travel.amount*(.36f+.64f*u.travel.run);
+  if(o.kind==Trader)u.gait=o.wheel-(1-a)*distance(o.p,o.prev)/(.36f*u.scale());
   u.sampledPhase=true;
   u.planted=o.kind==Bowman;
   u.side=o.owner;u.strike=o.strike;
   const bool flock=o.order.task==Task::Tend;
   const bool sow=o.order.task==Task::Sow;
   const bool job=o.order.task==Task::Build || o.order.task==Task::Gather;
-  const Kind target=job && w.valid(o.order.target)?w.objects[o.order.target].kind:Kind::Count;
+  const bool station=o.controlled()&&o.stance==Stance::Work&&o.order.task==Task::Garrison;
+  const Kind target=(job||station) && w.valid(o.order.target)?w.objects[o.order.target].kind:Kind::Count;
   if(target==Tree)u.targetDistance=std::sqrt((o.p-w.objects[o.order.target].p).sq())/u.scale();
-  const bool working=(job||flock||sow)&&o.velocity.sq()<.01f&&o.alive()&&(!o.controlled()||o.stance==Stance::Work);
-  const bool armed=o.controlled()&&!working&&!o.load;
+  const bool close=flock||(w.valid(o.order.target)&&distance(o.p,w.objects[o.order.target].p)<
+                   w.objects[o.order.target].radius()+1.8f);
+  const bool working=(job||flock||sow||station)&&close&&o.velocity.sq()<.01f&&o.alive()&&
+                     (!o.controlled()||o.stance==Stance::Work);
+  const bool combat=o.stance==Stance::Guard||o.stance==Stance::WindUp||striking(o.stance);
+  const bool armed=o.controlled()&&!working&&!o.load&&(o.kind!=Worker||combat);
   auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,armed||o.swing>=0);
+  if(w.managed&&w.config.slots[o.owner].raiders()&&military(o.kind))
+    kit.clothes.outfit=o.outfit;
   if(w.managed&&(o.kind==Worker||o.kind==Trader)){
+    // A controlled station worker stays visible at the counter. Both the
+    // public rig and the view arms sample the host's acknowledged shift.
+    if(working&&o.order.task==Task::Build&&target==Farm){
+      kit.gear={people::Weapon::Hammer};
+      kit.action=people::Action::Build;
+    }else if(station&&working){
+      using namespace people;
+      if(target==Barracks||target==Range){
+        kit.gear=target==Range?Equipment{Weapon::Bow}:Equipment{Weapon::Sword,Shield::Round};
+        kit.action=Action::Fight;
+        u.planted=target==Range;
+      }else if(target==Tailor||target==Tannery){
+        kit.gear={Weapon::Shears};
+        kit.action=Action::Shear;
+      }else if(target==Town||target==Weaver){
+        kit.gear={};
+        kit.action=Action::Harvest;
+      }
+    }
     kit.clothes.outfit=o.outfit;
     kit.clothes.head=people::Headwear::None;
     bool heavy=kit.action==people::Action::Mine||kit.action==people::Action::Build||kit.action==people::Action::Fell;
@@ -169,7 +196,6 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
     if(o.alive()||saved.tick<0){
       for(int j=1;j<=3;j++){
         u.p=o.prev+(o.p-o.prev)*(j/3.f);u.facing=o.lastAngle+wrap(o.angle-o.lastAngle)*(j/3.f);
-        u.running+=(std::min(1.f,std::sqrt(u.velocity.sq())*.3f)-u.running)*.23f;
         stepFeet(u,false,o.kind==Worker||o.kind==Trader);
       }
     }
@@ -185,6 +211,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   characters.compose(saved.person,kit,u,root,a,time,o.id,dye,pose,parts);
   if(rider){
     subject.hands=parts.size();
+    if(o.inside){subject.sheltered=true;subject.last=subject.hands;return;}
     const auto& eye=screen.lens;
     people::ViewArms view;
     view.skin=&skin;
@@ -198,7 +225,8 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
     // ground and turns with its driver, independent of camera elevation.
     root=shift(root.p)*yaw(eye.yaw);
     Motion arms=u;
-    arms.gait=o.gait-(1-a)*distance(o.p,o.prev)*4.31f;
+    arms.gait=u.travel.phase*2*pi;
+    arms.running=u.travel.amount*(.51f+.49f*u.travel.run);
     characters.compose(saved.person,kit,arms,root,a,time,o.id,dye,poses.emplace_back(),parts,&view);
     subject.last=parts.size();
   }
@@ -256,7 +284,7 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
     if(age<0)continue;
     // Rotate around the lodged point. The tail flexes briefly on impact.
     const float flex=.044f*std::exp(-age*13.f)*std::sin(age*71.f);
-    const float penetration=a.surface&&w.objects[a.surface].kind==Wall?.117f:.043f;
+    const float penetration=a.surface&&fortification(w.objects[a.surface].kind)?.117f:.043f;
     auto m=shift({a.p.x,a.height,a.p.z})*yaw(a.yaw)*pitch(.5f*pi-a.pitch+flex);
     add(art.id("arrow"),m*shift({0,penetration,0}));
   }
@@ -300,6 +328,7 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
   visible.clear();
   auto gather=[&](int id){
     const auto& o=w.objects[id];
+    if(id==screen.subject&&o.inside&&o.owner==local){visible.push_back(id);return;}
     if(mobile(o.kind)&&o.kind!=Ram&&w.visible(local,o)&&inFrame(screen,o.p,5.f))visible.push_back(id);
   };
   for(int id:w.actors)if(w.valid(id))gather(id);
@@ -342,16 +371,22 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
 void Actors::perspective(Screen& screen,iso_frame& frame){
   frame.perspective=nullptr;
   if(!screen.subject)return;
-  if(subject.body>=poses.size()||subject.body+1>=poses.size())throw std::runtime_error("Missing eye-level character");
+  if(subject.body>=poses.size()||(!subject.sheltered&&subject.body+1>=poses.size()))
+    throw std::runtime_error("Missing eye-level character");
   instanceMask.assign(poses.size(),ISO_PRIMARY|ISO_INDIRECT);
   pieceMask.assign(pieces.size(),ISO_PRIMARY|ISO_INDIRECT);
-  instanceMask[subject.body]=ISO_INDIRECT;
-  instanceMask[subject.body+1]=ISO_PRIMARY|ISO_FOREGROUND;
-  std::fill(pieceMask.begin()+subject.first,pieceMask.begin()+subject.hands,uint8_t(ISO_INDIRECT));
-  std::fill(pieceMask.begin()+subject.hands,pieceMask.begin()+subject.last,uint8_t(ISO_PRIMARY|ISO_FOREGROUND));
+  // A real perspective frame needs the local rig even in an empty street.
+  // At rest hide the body from direct and indirect rays and omit the hands.
+  instanceMask[subject.body]=subject.sheltered?0:ISO_INDIRECT;
+  std::fill(pieceMask.begin()+subject.first,pieceMask.begin()+subject.hands,
+            uint8_t(subject.sheltered?0:ISO_INDIRECT));
+  if(!subject.sheltered){
+    instanceMask[subject.body+1]=ISO_PRIMARY|ISO_FOREGROUND;
+    std::fill(pieceMask.begin()+subject.hands,pieceMask.begin()+subject.last,uint8_t(ISO_PRIMARY|ISO_FOREGROUND));
+  }
   screen.lens.instance_visibility=instanceMask.data();
   screen.lens.piece_visibility=pieceMask.data();
-  screen.lens.foreground=skin.mesh();
+  screen.lens.foreground=subject.sheltered?nullptr:skin.mesh();
   frame.perspective=&screen.lens;
 }
 iso_crowd Actors::finish()const{

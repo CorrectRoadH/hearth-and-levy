@@ -17,6 +17,11 @@ uint64_t World::digest() const{
   for(const auto& u:objects){
     if(!u.alive())continue;
     put(u.id);put(u.owner);put(u.kind);put(u.hp);put(u.built);put(u.amount);put(u.inside);
+    if(u.kind==Kind::Gate)put(u.gate);
+    if(!u.street.empty()){
+      put(u.street.size());put(u.traffic);
+      for(Point p:u.street)point(p);
+    }
     point(u.p);point(u.velocity);put(std::bit_cast<uint32_t>(u.angle));
     put(u.source);put(u.order.task);put(u.order.target);point(u.order.p);
     put(u.enemy);put(u.delay);put(u.swing);put(u.load);put(u.work);

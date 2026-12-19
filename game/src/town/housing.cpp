@@ -72,7 +72,8 @@ void Community::housing(int player,TownView& t){
 std::string Community::allocate(int player,const Command& c){
   auto& t=towns[player];
   auto& side=w.sides[player];
-  if(c.ids.size()!=2||!w.valid(c.ids[0]))return "Choose a resident and their household.";
+  const bool direct=c.ids.size()==3;
+  if((!direct&&c.ids.size()!=2)||!w.valid(c.ids[0]))return "Choose a resident and their household.";
   auto it=std::ranges::lower_bound(t.adults,c.ids[0],{},&Resident::id);
   if(it==t.adults.end()||it->id!=c.ids[0]||w.objects[it->id].owner!=player)
     return "Choose one of your own residents.";
@@ -84,8 +85,27 @@ std::string Community::allocate(int player,const Command& c){
 
   if(r.post.duty==Duty::Expedition)return "Wait until this resident returns from the expedition.";
   if(r.visit.active()||r.fitting)return "This resident is already waiting for an item.";
+  auto& actor=w.objects[r.id];
+  auto& pilot=controllers[player];
+  int counter=0;
+  if(direct){
+    // In-person transfers include the site the player saw. Never reinterpret
+    // a late button press as an instruction to start walking there.
+    counter=c.ids[2];
+    if(!attended(r,actor,counter))
+      return "Stand at the counter or door and face it.";
+  }
+  auto transfer=[&](Visit visit){
+    if(!direct){beginVisit(r,actor,visit);return;}
+    if(visit.action==Allocation::Sell)visit.levy=t.market.office.tax(visit.good,visit.payment);
+    r.visit=visit;
+    finishVisit(r,actor,true);
+    pilot.nextTransfer=w.tick+4;
+    feedback(actor,Result::Exchanged);
+  };
   if(c.verb==Verb::SwapGarment){
-    if(!box||c.target||c.value>=people::garmentCount||!c.serial||r.fitting)
+    if(!box||c.target||c.value>=people::garmentCount||!c.serial||r.fitting||
+       (direct&&counter!=f.house))
       return "Choose a garment in your home after the fitting.";
     auto slot=people::Slot(c.value);
     auto body=people::bodyFor(w.personSeed(r.id));
@@ -96,7 +116,7 @@ std::string Community::allocate(int player,const Command& c){
     change.slot=slot;
     change.garment=item;
     item={};
-    beginVisit(r,w.objects[r.id],change);
+    transfer(change);
     return {};
   }
   if(c.value>int(Peas)||!merchandise(Resource(c.value))||c.target>=int(Allocation::Change)||
@@ -121,6 +141,14 @@ std::string Community::allocate(int player,const Command& c){
   int target=f.house;
   if(mode==Allocation::Grant||mode==Allocation::ProvisionHome)target=side.base;
   if(mode==Allocation::Buy||mode==Allocation::Sell)target=w.nearest(player,w.objects[r.id].p,Kind::Market);
+  if(direct){
+    const Kind here=w.objects[counter].kind;
+    bool household=mode==Allocation::Deposit||mode==Allocation::Withdraw||mode==Allocation::StockPantry;
+    bool trade=mode==Allocation::Buy||mode==Allocation::Sell;
+    if(n!=1||!((household&&counter==f.house)||(trade&&here==Kind::Market)||
+               (mode==Allocation::Grant&&store(here))))return "Choose a single item available here.";
+    target=counter;
+  }
   if(!w.valid(target)||!w.objects[target].complete())return "Finish the collection point first.";
   Visit v{mode,f.house,target};
   v.good=g;v.quantity=n;
@@ -141,7 +169,7 @@ std::string Community::allocate(int player,const Command& c){
       publicStock-=n;f.coins-=total;v.payment=total;break;
     default:return "Unknown allocation.";
   }
-  beginVisit(r,w.objects[r.id],v);
+  transfer(v);
   prices(player,t,nextProject(player,t));
   return {};
 }

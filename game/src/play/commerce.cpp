@@ -22,7 +22,9 @@ constexpr Project militaryPlans[]{
   {Kind::Barracks,"Prepare a resident with armour for the town watch."},
   {Kind::Range,"Train a resident as an archer with a kit and six wood."},
   {Kind::Tower,"Guard nearby streets and increase sight."},
-  {Kind::Wall,"Drag up to 16 sections. Start on a wall to extend it."}};
+  {Kind::Wall,"Stone holds longer. Drag a line to extend a wall."},
+  {Kind::Palisade,"Quick timber defence. Drag to build up to 16 sections."},
+  {Kind::Gate,"Spans two sections. Opens for traffic and closes under threat."}};
 }
 void Council::market(){
   auto& t=town();auto& m=t.market;
@@ -133,14 +135,10 @@ void Council::projects(){
     std::string summary=cost[1]?format("{} wood",cost[1]):"";
     if(cost[2])summary+=format("   {} stone",cost[2]);
     g.text(388,y,summary,side().canPay(cost)?green:red,Font::Body,Aln::Right);
-    hit(b,[this,k]{plan=plan==k?Kind::Count:k;follow=false;},choices[i].use);
+    hit(b,[this,k]{startPlan(plan==k?Kind::Count:k,queue);},choices[i].use);
     }
   };
   if(!projectGroup)show(townPlans);else if(projectGroup==1)show(crafts);else show(militaryPlans);
-  if(projectGroup==2){
-    g.text(42,400,"Drag a line on clear ground. Leave a gap",muted,Font::Tiny);
-    g.text(42,421,"for workers and trade carts to pass.",muted,Font::Tiny);
-  }
   divider(458);
   if(!projectGroup){
     button({42,479,169,41},"Family chest",[this]{stores(Store::Home);});
@@ -165,9 +163,9 @@ void Council::projects(){
     for(int i=0;i<int(plans.size());i++){
       int col=i/3;float x=42+col*177.f,y=644+38.f*(i%3);
       auto pending=plans[i];
-      auto title=pending.kind==Kind::Wall?format("Wall   x{}",pending.sections):objectName(pending.kind);
+      auto title=barrier(pending.kind)?format("{} x{}",objectName(pending.kind),pending.sections):objectName(pending.kind);
       button({x,y,133,32},title,[this,pending]{centre(pending.site);},false,
-             pending.kind==Kind::Wall?format("{} stone still required",pending.stone()):"Show planned site");
+             barrier(pending.kind)?format("{} {} still required",pending.wood()?pending.wood():pending.stone(),pending.wood()?"wood":"stone"):"Show planned site");
       button({x+136,y,33,32},"x",[this,i]{command({Verb::CancelPlan,i});},false,"Remove this plan");
     }
   }

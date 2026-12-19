@@ -13,6 +13,7 @@ void World::issue(Object& u,Order order,bool append){
   if(u.doorway>0&&order.target!=u.doorway)u.doorway=-u.doorway;
   u.route.clear();u.order=order;u.enemy=0;u.swing=-1;
   u.anchor=u.p;u.source=0;u.work=0;u.idle=0;u.stuck=0;
+  u.urgent=false;u.watchUntil=u.watchStep=0;
   if(order.task==Task::Gather)u.source=order.target;
   if(order.task==Task::Trade && !valid(u.home))u.home=nearest(u.owner,u.p,Market);
 }
@@ -50,8 +51,13 @@ bool World::canPlace(int player,Kind k,Point p,bool ai)const{
       if((o.p-p).sq()<sq(r+o.radius()-.16f))return false;
       continue;
     }
-    float padding=(o.kind==Wall && k==Wall)?-.19f:ai?1.62f:.59f;
+    float padding=siteGap(o.kind,k,ai);
     if((o.p-p).sq()<sq(o.radius()+r+padding))return false;
+    // A narrow infill site can clear the old foundations and still bury
+    // a neighbour's front step. Only our own landings are always known
+    // to the host and the placing player, even under fog.
+    if(managed&&o.owner==player&&!o.street.empty()&&
+       Navigation::coversLanding(p,r,o.street.front()))return false;
   }
   return true;
 }
