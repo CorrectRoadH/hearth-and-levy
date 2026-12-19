@@ -59,6 +59,36 @@ Loadout loadout(Kind role,Faction faction,int style,Kind target,bool working,boo
   return set;
 }
 
+void wear(Loadout& look,const Object& person,Faction faction,const Arms& issued,bool draw){
+  auto& c=look.clothes;
+  if(c.coat>=Coat::Plate)c={};
+  c.outfit=person.outfit;
+  if(issued.coat==Resource::Plate){
+    c=Clothing::harness(person.id);
+    c.outfit=person.outfit;
+    c.standard=c.standard&&military(person.kind)&&!person.bow()&&!person.spear();
+    if(faction==Faction::Barbarian)c.head=Headwear::Helm;
+    if(issued.weapon==Resource::Bow)c.cloak=Cloak::None;
+  }else if(protective(issued.coat)){
+    c.coat=issued.coat==Resource::HideCoat?Coat::Hide:
+           issued.coat==Resource::Gambeson?Coat::Gambeson:Coat::Mail;
+    c.belt=true;
+    c.cloak=Cloak::None;
+  }
+  if(!draw)return;
+  look.action=Action::Fight;
+  look.gear={};
+  if(issued.weapon==Resource::Sword){
+    look.gear.weapon=Weapon::Sword;
+    if(issued.shield)
+      look.gear.shield=faction==Faction::Rome?Shield::Scutum:faction==Faction::Greek?Shield::Aspis:
+                       faction==Faction::Barbarian?Shield::Round:Equipment::infantry(person.id).shield;
+  }else if(issued.weapon==Resource::WarSpear)look.gear.weapon=Weapon::Spear;
+  else if(issued.weapon==Resource::Bow)look.gear.weapon=Weapon::Bow;
+  else if(issued.weapon==Resource::Stick)look.gear.weapon=Weapon::Stick;
+  else if(issued.weapon==Resource::Pebble)look.gear.weapon=Weapon::Stone;
+}
+
 float cycle(Action action,float time,float seed){
   float duration=action==Action::Sow?1.f:action==Action::Reap?1.232f:action==Action::Shear?1.21f:action==Action::Harvest?1.65f:action==Action::Build?.833f:1.17f;
   return std::fmod(time/(duration*(.953f+.094f*seed))+seed,1.f);

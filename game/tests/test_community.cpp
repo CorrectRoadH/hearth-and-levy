@@ -58,10 +58,10 @@ int main() {
           staffed = true;
       }
     if (w.tick % (tickRate * 60) == 0)
-      std::printf("t=%d houses=%d pop=%zu births=%d ore=%d guard=%d kits=%d market=%d depot=%d forge=%d "
+      std::printf("t=%d houses=%d pop=%zu births=%d ore=%d guard=%d swords=%d market=%d depot=%d forge=%d "
                   "barracks=%d trade=%d food=%d wood=%d stone=%d coins=%d\n",
                   w.tick / tickRate, w.count(0, House), t.adults.size(), t.births, side.ore,
-                  w.count(0, Guard), t.armour, w.count(0, Market), w.count(0, Depot), w.count(0, Forge),
+                  w.count(0, Guard), t.armoury[Resource::Sword], w.count(0, Market), w.count(0, Depot), w.count(0, Forge),
                   w.count(0, Barracks), side.trips, side.stock[0], side.stock[1], side.stock[2],
                   side.stock[3]);
   }
@@ -75,14 +75,27 @@ int main() {
   for (auto &f : t.families)
     check(f.coins >= 0 && f.pantry >= 0, "negative family balance");
   int archer = w.nearest(0, side.capital, Guard);
+  auto handIn=[&] {
+    auto* r=t.find(archer);
+    check(r!=nullptr,"missing archer");
+    if(!r->equipped.borrowed)return;
+    check(r->visit.action==Allocation::Discharge,"forgot to return the old issue");
+    const int start=w.tick;
+    while(r&&r->visit.active()&&w.tick-start<Community::day){
+      town.step();
+      r=t.find(archer);
+    }
+    check(r&&!r->visit.active()&&!r->equipped.borrowed,"the loan did not reach a yard");
+  };
   check(archer && town.request(0, {Verb::Assign, int(Job::Archer), 0, {}, {archer}}).empty(),
         "retrain a guard");
+  handIn();
   check(w.objects[archer].kind == Worker, "instant archer");
   for (int i = 0; i < 2 * Community::day && w.objects[archer].kind != Bowman; i++)
     town.step();
   if(w.objects[archer].kind!=Bowman){
-    std::printf("Training diagnostic. Range %d, public timber %d / stone %d / kit %d / open %d / market %d / money %d\n",
-     w.count(0,Range,false),side.stock[1],side.stock[2],t.armour,t.market.wanted[Resource::Wood],t.market.open,side.stock[3]);
+    std::printf("Training diagnostic. Range %d, public timber %d / stone %d / sword %d / open %d / market %d / money %d\n",
+     w.count(0,Range,false),side.stock[1],side.stock[2],t.armoury[Resource::Sword],t.market.wanted[Resource::Wood],t.market.open,side.stock[3]);
     for(auto& r:t.adults){
       auto& u=w.objects[r.id];
       std::printf("person %d choice %d job %d age %d order %d site %d pos %.1f,%.1f load %d\n",
@@ -93,6 +106,7 @@ int main() {
   }
   check(w.count(0, Range) && w.objects[archer].kind == Bowman && side.trained == 0,
         "archer identity and training");
-  check(town.request(0, {Verb::Release, 0, 0, {}, {archer}}).empty() && w.objects[archer].kind == Worker,
-        "stand down");
+  check(town.request(0, {Verb::Release, 0, 0, {}, {archer}}).empty(), "stand down order");
+  handIn();
+  check(w.objects[archer].kind == Worker, "stand down");
 }

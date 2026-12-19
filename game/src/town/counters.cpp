@@ -116,7 +116,7 @@ std::string Community::counter(int player, const Command &c) {
   auto result = Result::Exchanged;
   switch (action) {
   case CounterAction::Donate: {
-    if (!store(b.kind) || c.target > int(Resource::Peas) || !merchandise(Resource(c.target)) ||
+    if (!store(b.kind) || c.target >= int(Resource::Hat) || !merchandise(Resource(c.target)) ||
         c.rate != 1 || c.serial)
       return "Choose one item to return to town stores.";
     const auto g = Resource(c.target);
@@ -130,7 +130,7 @@ std::string Community::counter(int player, const Command &c) {
   }
   case CounterAction::Import:
   case CounterAction::Export: {
-    if (b.kind != Market || c.target > int(Resource::Peas) || !merchandise(Resource(c.target)) || !c.rate ||
+    if (b.kind != Market || c.target >= int(Resource::Hat) || !merchandise(Resource(c.target)) || !c.rate ||
         !c.serial)
       return "Choose a shipment at your market.";
     const bool buy = action == CounterAction::Import;
@@ -198,6 +198,8 @@ std::string Community::counter(int player, const Command &c) {
       return "Stand down at the hall or a training yard.";
     demobilise(r, u);
     r.choice = Job::Auto;
+    r.fieldRole=FieldRole::None;
+    r.directed=r.equipping=false;
     u.pose(Stance::Ready, w.tick);
     result = Result::Completed;
     break;

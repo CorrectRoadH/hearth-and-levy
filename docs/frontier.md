@@ -26,7 +26,7 @@ In a local four-town match you and an ally face two opponents. In the LAN lobby 
 | --- | --- | --- |
 | Food | Food brought to town stores and meals cooked | Check seed and labour before selling food. |
 | Housing | Timber or stone brought in and building shifts finished | Fund projects in **5**. A family needs an actual home. |
-| Defence | Kits forged and watch training completed | Directing this goal also aims to staff one in three adults for the term. A shortage of recruits, kits, wood or wages can leave posts open. |
+| Defence | Arms forged and watch training completed | Directing this goal also aims to staff one in three adults for the term. A shortage of recruits, weapons, wood or wages can leave posts open. |
 | Trade | Completed trading trips | Check the trader and the buy and sell orders in **T**. |
 
 Auto considers hunger, danger, shelter, planned work, trade and watch needs. It can choose Defence without ordering a mass enlistment. A completed goal builds trust. A missed deadline hurts it. Changing an unfinished goal keeps the deadline. Replacing the leader passes the promise on. After success you can choose the next term's priority.
@@ -54,13 +54,15 @@ Choose a resident and press **V**. Look for the errand on the HUD. Use **J** to 
 
 A shortfall in food, wood, stone or ore can lead to a petition. Families weigh their own hardship and the deliveries already coming. A family votes for action at 60 pressure. A petition needs more than half the households. The council checks supplies, soldiers, pay, sightings and threats at home before marching.
 
+When a majority of homes miss repeated meals, families can offer their own weapons for a small food expedition. Only one volunteer per household can leave this way. A town with no treasury can owe march pay. The debt follows the resident home and is paid from later revenue. A trade agreement rules out that neighbour as a raid target. A delivery that covers the shortage can end a petition before the force leaves.
+
 * **Ask me** keeps scouting and declaring war separate. Sending a scout when there is no known target leaves the decision to attack with you.
 * **Delegate** lets the council act on a majority vote. Watch the household support, supply and troop figures change as work finishes.
 * **Defend** recalls expeditions and keeps the watch home.
 
 When another town declares, open **Shift + G**. There are 18 game seconds to review and accept terms if you have the goods. The host sets the goods aside for collection and grants a two-day truce between the towns. Fighting carries its own risks. Raiders must reach a store, take what is there and survive the journey back. A carrier can take at most six units.
 
-Use **G** to set watch minimums. Hold **Shift** to change a minimum by five. Select a force from the roster and use **Ctrl + 1** through **Ctrl + 4** to store groups. **Alt** with the same digit selects the survivors. Repeat to centre on them. Choose a formation with **F1** through **F4**. Use **Ctrl + right click** to advance and engage. **X** hands control back to the watch. Leave space for civilians and carts when building walls.
+Use **G** to set watch minimums. Hold **Shift** to change a minimum by five. Select a force from the roster and use **Ctrl + 1** through **Ctrl + 4** to store groups. **Alt** with the same digit selects the survivors. Repeat to centre on them. Choose a formation with **F1** through **F4**. Use **Ctrl + right click** to advance and engage. **X** stops movement. **Ctrl + R** recalls the group. **R** stands it down. Leave space for civilians and carts when building walls.
 
 ## Local examples
 

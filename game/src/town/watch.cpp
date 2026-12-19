@@ -22,16 +22,16 @@ WatchReport TownView::watchReport(const World &w, int player) const {
     guardOrders += r.choice == Job::Watch;
     bowOrders += r.choice == Job::Archer;
     const auto &u = w.objects[r.id];
-    if (u.kind == Kind::Guard)
+    if (u.kind == Kind::Guard || u.kind == Kind::Spear)
       ++report.guards.serving;
     if (u.kind == Kind::Bowman)
       ++report.archers.serving;
-    if (r.agreement.kit)
+    if (r.agreement.training())
       ++(r.job == Job::Watch ? report.guards : report.archers).training;
     if (military(u.kind)) {
       report.payroll += 2 + bonus[int(r.job)];
       report.overdue += r.unpaidSince != 0;
-    } else if (u.kind == Kind::Worker && !r.agreement.kit && jobAllowed(Job::Watch, w.personSeed(r.id)))
+    } else if (u.kind == Kind::Worker && !r.agreement.training() && jobAllowed(Job::Watch, w.personSeed(r.id)))
       ++report.eligible;
     report.patrols += r.post.duty == Duty::Patrol;
     report.responders += r.post.duty == Duty::Respond;
@@ -54,14 +54,14 @@ WatchReport TownView::watchReport(const World &w, int player) const {
     report.archers.target = std::max({watch.archers, bowOrders, bonus[int(Job::Archer)], raiders::archers(n)});
   }
   // A declared defence priority lasts for the full term, even if the
-  // first kits have already been delivered. Existing minimums stand.
+  // first weapons have already been delivered. Existing minimums stand.
   if (leader.defenceOrder()) {
     const int posts = (n + 2) / 3;
     report.guards.target = std::max(report.guards.target, posts - posts / 3);
     report.archers.target = std::max(report.archers.target, posts / 3);
   }
   if (war.mobilising()) {
-    // Training still takes a home, an eligible adult, wages and a real kit.
+    // Training still takes a home, an eligible adult, wages and a real weapon.
     report.guards.target = std::max(report.guards.target, std::min(n / 3, std::max(2, n / 5)));
     report.archers.target = std::max(report.archers.target, n / 9);
     const int strength = std::min(n * 2 / 5, (war.minimum * 4 + 2) / 3);
@@ -79,7 +79,7 @@ bool TownView::emergencyDrill(const World &w, int player) const {
   if (!w.valid(hall) || !w.objects[hall].complete())
     return false;
   return std::ranges::none_of(adults, [&](const Resident &r) {
-    return military(w.objects[r.id].kind) || r.agreement.kit;
+    return military(w.objects[r.id].kind) || r.agreement.training();
   });
 }
 std::string Community::watchPlan(int player, const Command &c) {
@@ -119,7 +119,7 @@ void Community::payWatch(TownView &t, Resident &r, Object &u) {
   if (side.stock[3] >= pay) {
     side.stock[3] -= pay;
     t.pay(r,pay);
-    t.log(w.tick, r, Entry::Wages, Resource::Kit, 0, pay);
+    t.log(w.tick, r, Entry::Wages, Resource::Gold, 0, pay);
   } else if (t.charter != Charter::Wages && side.stock[0] > 0) {
     --side.stock[0];
     ++family.pantry;
@@ -314,6 +314,26 @@ int recoverySite(const World &w, const TownView &t, const Object &u) {
 }
 } // namespace
 
+void Community::retaliate(Object& u,const Object& attacker){
+  if(u.controlled()||u.levy||u.enemy||u.load||u.inside||u.afloat||u.urgent||u.doorway||
+     !u.pending.empty()||(u.order.task!=Task::Idle&&u.order.task!=Task::Move)||
+     u.order.passage>=0||u.order.raid||u.order.sentry||!attacker.active()||
+     !mobile(attacker.kind)||attacker.kind==Ram||!w.enemy(u.owner,attacker.owner)||
+     !w.visible(u.owner,attacker)||w.safeConduct(u.owner,attacker)||
+     distance(u.p,attacker.p)>w.range(u)+attacker.radius()||w.wallCover(u.p,attacker.p))return;
+  auto* r=towns[u.owner].find(u.id);
+  if(!r||r->directed||r->equipping||r->manualUntil>w.tick||r->choice!=Job::Auto||
+     r->agreement.active()||r->post.duty!=Duty::None||r->visit.active()||r->trip.active()||
+     r->fitting||r->job!=Job::Auto)return;
+  // An unoccupied walker may defend themself without enlisting. Preserve
+  // the original walk and let the next order cancel this response normally.
+  const auto previous=u.order;
+  w.issue(u,{Task::Guard,attacker.id,u.p});
+  u.order.response=true;
+  u.enemy=attacker.id;
+  if(previous.task==Task::Move)u.pending.push_back(previous);
+}
+
 void Community::watch(int player, TownView &t) {
   auto &watch = t.watch;
   auto &side = w.sides[player];
@@ -328,7 +348,7 @@ void Community::watch(int player, TownView &t) {
   float nearest = 1e9f;
   for (int id : w.actors) {
     const auto &e = w.objects[id];
-    if (!e.active() || !w.enemy(player, e.owner) || !military(e.kind) || e.order.sentry ||
+    if (!e.active() || !w.enemy(player, e.owner) || !e.armedThreat() || e.order.sentry ||
         w.safeConduct(player,e) || !w.visible(player, e) ||
         !w.nearTown(player, e.p))
       continue;
@@ -362,7 +382,9 @@ void Community::watch(int player, TownView &t) {
     const bool soldier = military(u.kind);
     if (soldier)
       payWatch(t, r, u);
-    if (u.controlled() || r.manualUntil > w.tick || r.post.duty == Duty::Field ||
+    // The crew rows home on the alarm. A shelter order out on the river
+    // would cancel the live contract before the fish reach the landing.
+    if (u.controlled() || u.afloat || u.countering() || r.manualUntil > w.tick || r.post.duty == Duty::Field ||
         r.post.duty == Duty::Expedition)
       continue;
     if (soldier && r.post.duty == Duty::Shelter) {
@@ -418,7 +440,7 @@ void Community::watch(int player, TownView &t) {
                            !w.wallCover(u.p, hostile->p);
         if (close)
           d -= 16.f + (hostile->enemy == u.id ? 4.f : 0.f);
-        else if (hostile->kind == Bowman)
+        else if (hostile->bow())
           d -= 3.f;
         d += std::min(6, candidate.assigned) * 1.7f;
         if (u.enemy == hostile->id)
@@ -431,7 +453,11 @@ void Community::watch(int player, TownView &t) {
       }
     }
     if (!soldier) {
-      if (!threat && breach && !r.agreement.kit && distance(u.p, breach->p) < 16.f)
+      // A survey has its own escape route and must hand in its observations
+      // at home. Replacing that journey with a shelter job loses the report.
+      if (scouts[player].assigned(r.id, r.agreement.ticket))
+        continue;
+      if (!threat && breach && !r.agreement.training() && distance(u.p, breach->p) < 16.f)
         threat = breach;
       // A hit in poor visibility still prompts flight. The civilian knows
       // where they were hit, without knowing who fired or where they stood.

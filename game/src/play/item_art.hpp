@@ -15,10 +15,14 @@ inline std::string_view purpose(Resource good) {
   using namespace std::literals;
   return std::array{
       "Meals for residents"sv,       "Building and firewood"sv,     "Masonry and defences"sv,
-      "Household money"sv,           "Refine at the smithy"sv,      "Equipment for the watch"sv,
+      "Household money"sv,           "Refine at the smithy"sv,      "One-handed sidearm"sv,
       "Spin and weave into cloth"sv, "Cut and sew at the tailor"sv, "Cure in a tannery"sv,
       "Boots and fine legwear"sv,    "Colour and pattern"sv,        "Seed or cook into meals"sv,
       "Seed or cook into meals"sv,   "Seed or cook into meals"sv,
+      "Two-handed reach weapon"sv,     "Ranged weapon"sv,  "Blocks frontal attacks"sv,
+      "Light hide protection"sv,      "Quilted linen protection"sv,
+      "Linked iron rings"sv,          "Heavy fitted harness"sv, "Cook at the hall"sv,
+      "One-handed wooden club"sv,    "Thrown by hand"sv,
       "Fitted headwear"sv, "Fitted shirts"sv, "Fitted legwear"sv, "Fitted footwear"sv}[int(good)];
 }
 } // namespace battle::rts::portraits

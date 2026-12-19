@@ -14,7 +14,7 @@ CropInfo cropInfo(Resource g){
 }
 Resource Community::seedFor(const TownView& t,const Field& field)const{
   if(!field.empty()||field.sower)return Count;
-  if(field.plan!=Count)return t.granary[field.plan]>0?field.plan:Count;
+  if(field.plan!=Count)return crop(field.plan)&&t.granary[field.plan]>0?field.plan:Count;
   Resource choice=Count;
   int best=-1000000;
   for(int i=0;i<3;i++){
@@ -25,19 +25,37 @@ Resource Community::seedFor(const TownView& t,const Field& field)const{
   }
   return choice;
 }
-namespace {
-// A normal batch uses four measures and a log. In a fuel shortage a cook
-// can use the stalks and husks from two additional measures of the crop.
-// The extra measures burn up and never produce additional meals.
-constexpr int batch(bool timber){return timber?4:6;}
+// Keep the last planting seed. Stalks and husks from two extra
+// measures can fuel a crop batch. Fresh catch always needs a log.
+MealRecipe mealRecipe(Resource g,bool timber){
+  if(g==Fish&&timber)return {3,6,0};
+  if(crop(g))return {timber?4:6,cropInfo(g).meals,1};
+  return {};
+}
+int fishForMeals(int missing,int logs){
+  if(missing<=0||logs<=0)return 0;
+  const auto recipe=mealRecipe(Fish,true);
+  return recipe.measures*std::min(logs,(missing+recipe.meals-1)/recipe.meals);
+}
+int mealYield(const Inventory& inputs){
+  for(auto g:ingredients)if(inputs[g]){
+    bool timber=inputs[Wood]>0;
+    const auto recipe=mealRecipe(g,timber);
+    Inventory required;
+    required[g]=recipe.measures;
+    required[Wood]=int(timber);
+    return required==inputs?recipe.meals:0;
+  }
+  return 0;
 }
 Resource Community::cookFrom(const TownView& t,bool timber)const{
+  // Use a fresh landing first. Grain keeps and can be replanted.
+  if(timber&&t.granary[Fish]>=mealRecipe(Fish,true).measures)return Fish;
   Resource choice=Count;
-  int best=0;
+  int best=-1;
   for(auto g:crops){
-    // Retain at least the last seed for sowing. A crop is a physical
-    // ingredient in the recipe, not a second count of finished meals.
-    int spare=t.granary[g]-batch(timber);
+    const auto recipe=mealRecipe(g,timber);
+    int spare=t.granary[g]-recipe.measures-recipe.seed;
     if(spare>best){choice=g;best=spare;}
   }
   return choice;
@@ -50,32 +68,37 @@ TradeRequest Community::grainRelief(int player,const TownView& t,int purse)const
   if(purse<=0||!missing||side.stock[0]>=int(t.adults.size())||
      !w.valid(side.base)||!w.objects[side.base].complete()||
      std::ranges::none_of(t.families,[](const Family& f){return f.hunger>0;}))return {};
-  // A crop must still be cooked. Prefer a finished meal and never send
+  // Raw ingredients must still be cooked. Prefer a finished meal and never send
   // another relief cart while one is on the way.
   if(purchase(player,t,Food,missing,purse).quantity)return {};
   bool cook=false;
   for(const auto& r:t.adults){
     const auto& a=r.agreement;
-    if(r.job==Job::Trade&&a.active()&&(a.good==Food||crop(a.good)))return {};
+    if(r.job==Job::Trade&&a.active()&&(a.good==Food||ingredient(a.good)))return {};
     const auto& u=w.objects[r.id];
     if(u.kind==Kind::Worker&&!u.controlled()&&r.manualUntil<=w.tick&&r.freeUntil<=w.tick&&
        (r.choice==Job::Cook||r.choice==Job::Auto))cook=true;
   }
-  const bool timber=side.stock[1]>fieldReserve(player,t);
-  if(!cook||cookFrom(t,timber)!=Count)return {};
-  // Compare cooked portions per coin, allowing for one retained seed.
-  // Never count an ingredient as a meal before a cook finishes the job.
-  const int measures=batch(timber);
+  bool timber;
+  if(!cook||kitchen(player,t,timber)!=Count)return {};
+  const int logs=timber?std::max(1,side.stock[1]-fieldReserve(player,t)):0;
+  // Buy enough for a whole batch. An extra fish trip gains nothing
+  // once the available fuel is committed to the first kettle.
   TradeRequest best;
   int yield=0,cost=1;
-  for(auto g:crops){
+  for(auto g:ingredients){
     if(!m.wanted[g])continue;
-    int portions=cropInfo(g).meals;
-    int need=1+measures*((missing+portions-1)/portions)-t.granary[g];
-    int minimum=1+measures-t.granary[g];
+    const auto recipe=mealRecipe(g,timber);
+    if(!recipe.meals)continue;
+    int batches=(missing+recipe.meals-1)/recipe.meals;
+    if(g==Fish)batches=std::min(batches,logs);
+    int need=recipe.seed+recipe.measures*batches-t.granary[g];
+    if(g==Fish)need=std::min(need,m.wanted[Fish]);
+    int minimum=recipe.seed+recipe.measures-t.granary[g];
     auto lot=purchase(player,t,g,need,purse,minimum);
     if(!lot.quantity)continue;
-    int meals=std::min(missing,(t.granary[g]+lot.quantity-1)/measures*portions);
+    int cooked=(t.granary[g]+lot.quantity-recipe.seed)/recipe.measures;
+    int meals=std::min(missing,cooked*recipe.meals);
     int price=lot.quantity*(lot.partner<0?post.quote(g,true):m.listings[lot.partner].price);
     if(meals*cost>yield*price){best=lot;yield=meals;cost=price;}
   }
@@ -85,7 +108,7 @@ Resource Community::kitchen(int player,const TownView& t,bool& timber)const{
   const auto& stock=w.sides[player].stock;
   // Use stalks before spending a field's construction timber. When
   // less than a batch remains, a cook without enough stalks can take
-  // one log to cook four measures and still keep the final seed.
+  // one log for the last grain batch or a fresh catch.
   timber=stock[1]>0&&(stock[1]>fieldReserve(player,t)||
               (stock[0]<cropInfo(Wheat).meals&&cookFrom(t,false)==Count));
   return cookFrom(t,timber);
@@ -102,7 +125,7 @@ bool Community::prepareFood(Object& u,Job job,int site,Agreement& a){
     auto g=kitchen(u.owner,t,timber);
     if(g==Count)return false;
     a.good=Food;a.quota=5*tickRate;
-    a.craft.inputs[g]=batch(timber);
+    a.craft.inputs[g]=mealRecipe(g,timber).measures;
     a.craft.inputs[Wood]=timber?1:0;
   }
   return true;
@@ -135,8 +158,7 @@ void Community::endFood(Resident& r,Object& u,bool success){
     ++t.sowings;
     t.log(w.tick,r,Entry::Sown,a.good,1);
   }else if(success){
-    for(auto g:crops)if(a.craft.inputs[g]){
-      int meals=cropInfo(g).meals;
+    if(int meals=mealYield(a.craft.inputs)){
       side.stock[0]+=meals-int(a.share);
       countGoal(u.owner,TownGoal::Food,meals-int(a.share));
       t.mealsCooked+=meals;

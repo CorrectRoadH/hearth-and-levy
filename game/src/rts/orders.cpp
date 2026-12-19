@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "hydrology.hpp"
 #include <format>
 
 namespace battle::rts {
@@ -11,7 +12,7 @@ void World::issue(Object& u,Order order,bool append){
   }
   if(!append)u.pending.clear();
   if(u.doorway>0&&order.target!=u.doorway)u.doorway=-u.doorway;
-  u.route.clear();u.order=order;u.enemy=0;u.swing=-1;
+  u.route.clear();u.order=order;u.enemy=0;u.swing=-1;u.loosedStone=false;
   u.anchor=u.p;u.source=0;u.work=0;u.idle=0;u.stuck=0;
   u.urgent=false;u.watchUntil=u.watchStep=0;
   if(order.task==Task::Gather)u.source=order.target;
@@ -41,8 +42,10 @@ Order World::target(const Object& u,const Object& t)const{
   return {Task::Move,0,t.p};
 }
 bool World::canPlace(int player,Kind k,Point p,bool ai)const{
-  if(!building(k)||player<0||player>=players||!std::isfinite(p.x)||!std::isfinite(p.z))return false;
+  if(!civicBuilding(k)||player<0||player>=players||!std::isfinite(p.x)||!std::isfinite(p.z))return false;
   float r=spec(k).radius;
+  if(config.map==Map::Estuary&&(!landPassage(config,p,r)||onBridge(config,p)))return false;
+  if(k==Wharf&&(config.map!=Map::Estuary||!mooring(config,p,12.f)))return false;
   if(std::abs(p.x)>edge-r-2||std::abs(p.z)>edge-r-2||sight[player].at(p)<2)return false;
   for(auto& o:objects){
     if(!o.id||!o.active())continue;
@@ -56,8 +59,25 @@ bool World::canPlace(int player,Kind k,Point p,bool ai)const{
     // A narrow infill site can clear the old foundations and still bury
     // a neighbour's front step. Only our own landings are always known
     // to the host and the placing player, even under fog.
-    if(managed&&o.owner==player&&!o.street.empty()&&
-       Navigation::coversLanding(p,r,o.street.front()))return false;
+    if(managed&&o.owner==player&&!o.street.empty()){
+      if(Navigation::coversLanding(p,r,o.street.front()))return false;
+      // A doorstep can remain clear but become a one-cell island when
+      // later infill covers every exit. Reserve a short walk from each
+      // private door towards its lane, including a turn at the threshold.
+      if(residence(o.kind)&&!fortification(k)&&(o.street.front()-p).sq()<sq(r+3.f)){
+        float remaining=1.8f;
+        for(size_t i=1;i<o.street.size()&&remaining>0;++i){
+          const auto from=o.street[i-1],delta=o.street[i]-from;
+          const float length=distance(o.street[i],from);
+          if(length<.001f)continue;
+          const float span=std::min(length,remaining);
+          const int steps=std::max(1,int(std::ceil(span*4)));
+          for(int n=1;n<=steps;++n)
+            if(Navigation::coversLanding(p,r,from+delta*(span*n/(steps*length))))return false;
+          remaining-=span;
+        }
+      }
+    }
   }
   return true;
 }
@@ -180,8 +200,12 @@ std::string World::apply(int player,const Command& c){
     float gap=side.formation==Formation::Loose?1.98f:1.09f;
     int rows=(n+columns-1)/columns;
     std::stable_sort(group.begin(),group.end(),[&](int a,int b){
-      auto rank=[&](int id){auto& u=objects[id];return dot(u.p,forward)-(u.kind==Bowman?160.f:0);};
-      return rank(a)>rank(b);
+      const auto& first=objects[a];
+      const auto& second=objects[b];
+      const bool rearA=managed?first.bow():first.kind==Bowman;
+      const bool rearB=managed?second.bow():second.kind==Bowman;
+      if(rearA!=rearB)return !rearA;
+      return dot(first.p,forward)>dot(second.p,forward);
     });
     for(int i=0;i<n;i+=columns){
       int len=std::min(n-i,columns);

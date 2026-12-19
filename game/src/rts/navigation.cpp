@@ -1,4 +1,5 @@
 #include "navigation.hpp"
+#include "hydrology.hpp"
 
 namespace battle::rts {
 Navigation::Navigation():grid(side*side){heap.reserve(512);rebuild();}
@@ -6,20 +7,41 @@ int Navigation::cell(Point p){
   return std::clamp(int(p.x+edge),0,side-1)+side*std::clamp(int(p.z+edge),0,side-1);
 }
 Point Navigation::centre(int key){return {key%side+.5f-edge,key/side+.5f-edge};}
-void Navigation::rebuild(){
+void Navigation::rebuild(Map map){
   ++version;
   streets=0;
+  partitioned=false;
   cartRegions.clear();
+  siegeRegions.clear();
   for(int i=0;i<int(grid.size());i++){
     grid[i].blocked=i<side||i>=side*(side-1)||i%side==0||i%side==side-1;
-    grid[i].narrow=false;
+    grid[i].narrow=grid[i].tight=false;
     grid[i].region=0;
     grid[i].lanes=0;
+  }
+  if(map==Map::Estuary){
+    // A fixed, public tide chart. Rebuilding after a tree falls or a
+    // road opens touches the banks only, without resampling the river.
+    static const auto water=[]{
+      Settings s;
+      s.map=Map::Estuary;
+      std::array<std::vector<int>,3> cells;
+      for(int k=0;k<side*side;++k){
+        if(!landPassage(s,centre(k),.5f))cells[0].push_back(k);
+        else if(!landPassage(s,centre(k),.75f))cells[1].push_back(k);
+        else if(!landPassage(s,centre(k),1.03f))cells[2].push_back(k);
+      }
+      return cells;
+    }();
+    for(int k:water[0])grid[k].blocked=true;
+    for(int k:water[1])grid[k].narrow=true;
+    for(int k:water[2])grid[k].tight=true;
   }
 }
 void Navigation::obstacle(Point p,float radius){
   const float foot=sq(radius+spec(Kind::Worker).radius);
   const float cart=sq(radius+spec(Kind::Trader).radius+.03f);
+  const float siege=sq(radius+spec(Kind::Ram).radius+.08f);
   int r=int(std::ceil(radius+1)),c=cell(p);
   for(int y=std::max(0,c/side-r);y<=std::min(side-1,c/side+r);y++)
     for(int x=std::max(0,c%side-r);x<=std::min(side-1,c%side+r);x++){
@@ -27,6 +49,7 @@ void Navigation::obstacle(Point p,float radius){
       const float d=(centre(q)-p).sq();
       if(d<foot)grid[q].blocked=true;
       else if(d<cart)grid[q].narrow=true;
+      else if(d<siege)grid[q].tight=true;
     }
 }
 bool Navigation::clear(Point p,Passage via)const{return !grid[cell(p)].blocks(via);}
@@ -111,23 +134,31 @@ int Navigation::nearest(Point p,Passage via)const{
 }
 // Only a completed, unsuccessful search proves disconnection. Until then,
 // or after the next layout change, allow the ordinary route to a gate.
-bool Navigation::separated(Point from,Point goal)const{
+bool Navigation::separated(Point from,Point goal,Passage via)const{
+  const auto& regions=via==Passage::Siege?siegeRegions:cartRegions;
+  const bool wide=via!=Passage::Foot&&!regions.empty();
+  if(!partitioned&&!wide)return false;
   int a=cell(from),b=cell(goal);
-  if(!grid[a].region&&!grid[b].region)return false;
-  if(grid[a].blocked)a=nearest(from);
-  if(grid[b].blocked)b=nearest(goal);
-  return a>=0&&b>=0&&grid[a].region!=grid[b].region;
+  // Blocked cells never belong to a flood fill. A failed search from
+  // inside the town can leave the outside army and the centre of its
+  // target tower both unlabelled. Compare their walkable approaches.
+  if(grid[a].blocks(via))a=nearest(from,via);
+  if(grid[b].blocks(via))b=nearest(goal,via);
+  return a>=0&&b>=0&&(grid[a].region!=grid[b].region||(wide&&regions[a]!=regions[b]));
 }
-Point Navigation::stagingPoint(Point from,Point goal)const{
+Point Navigation::stagingPoint(Point from,Point goal,Passage via)const{
   // Trace back from the destination to a reachable tile. This reveals no
   // entity behind the fog. The watch still needs sight to attack a wall.
-  const int src=nearest(from);
+  const int src=nearest(from,via);
   if(src<0)return from;
+  const auto& regions=via==Passage::Siege?siegeRegions:cartRegions;
+  const bool wide=via!=Passage::Foot&&!regions.empty();
   auto delta=from-goal;
   const int steps=1+int(std::max(std::abs(delta.x),std::abs(delta.z))*2.f);
   for(int i=0;i<steps;++i){
     int key=cell(goal+delta*(float(i)/steps));
-    if(!grid[key].blocked&&grid[key].region==grid[src].region)return centre(key);
+    if(!grid[key].blocks(via)&&grid[key].region==grid[src].region&&
+       (!wide||regions[key]==regions[src]))return centre(key);
   }
   return from;
 }
@@ -147,7 +178,8 @@ bool Navigation::find(Point start,Point goal,Route& route,int resident,Passage v
     return true;
   }
   if(grid[src].region!=grid[dst].region)return false;
-  if(via==Passage::Cart&&!cartRegions.empty()&&cartRegions[src]!=cartRegions[dst])return false;
+  auto& regions=via==Passage::Siege?siegeRegions:cartRegions;
+  if(via!=Passage::Foot&&!regions.empty()&&regions[src]!=regions[dst])return false;
   if(++stamp==0x7fffffff){for(auto& c:grid)c.tag=0;stamp=1;}
   auto heuristic=[&](int q){
     int x=std::abs(q%side-dst%side),z=std::abs(q/side-dst/side);
@@ -204,10 +236,11 @@ bool Navigation::find(Point start,Point goal,Route& route,int resident,Passage v
   // proof for the rest of the formation until a wall or terrain change.
   // A cart's failed search says nothing about narrower footpaths.
   if(via==Passage::Foot){
+    partitioned=true;
     for(auto& c:grid)if(c.tag==-stamp)c.region=uint32_t(src+1);
   }else{
-    cartRegions.resize(grid.size());
-    for(size_t i=0;i<grid.size();++i)if(grid[i].tag==-stamp)cartRegions[i]=uint32_t(src+1);
+    regions.resize(grid.size());
+    for(size_t i=0;i<grid.size();++i)if(grid[i].tag==-stamp)regions[i]=uint32_t(src+1);
   }
   return false;
 }

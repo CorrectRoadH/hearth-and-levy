@@ -9,7 +9,7 @@ constexpr std::array goals{"Auto", "Food", "Housing", "Defence", "Trade"};
 constexpr std::array goalHints{"Let the leader choose a goal from the town's needs.",
                                "Deliver food to town stores or cook meals.",
                                "Supply timber and stone or finish building shifts.",
-                               "Aim for one in three adults on watch. Forge kits or train recruits.",
+                               "Aim for one in three adults on watch. Forge arms or train recruits.",
                                "Complete trading trips and return with the cart."};
 constexpr std::array reasons{"A priority chosen by the player.",    "The town needs food for its families.",
                              "The watch faces a military threat.",  "Some families still need homes.",

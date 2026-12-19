@@ -16,24 +16,49 @@ const Object *Community::observedStore(const WarCouncil &c) const {
   return nullptr;
 }
 
+void Community::signExpedition(TownView& t,Resident& r,Object& u){
+  if(u.kind==Kind::Worker){
+    u.levy=true;
+    r.fieldRole=FieldRole::Levy;
+    wearOwn(t,r,u,w.personSeed(r.id),w.tick);
+  }
+  r.post={Duty::Expedition};
+}
+
+void Community::finishExpedition(TownView& t,Resident& r,Object& u){
+  if(u.kind==Kind::Worker&&u.levy&&!r.directed){
+    u.levy=false;
+    r.fieldRole=FieldRole::None;
+    // A fallen resident's estate is settled separately.
+    if(u.alive())returnEquipment(t,r,u,w.tick);
+  }
+  r.post={};
+}
+
 void Community::muster(int player, const std::vector<int> &party, Point rally) {
   auto &t = towns[player];
   auto &side = w.sides[player];
   int meals = 0;
   for (int id : party) {
     auto &r = *t.find(id);
-    r.post = {Duty::Expedition};
+    signExpedition(t,r,w.objects[id]);
     // Food leaves spendable stores. Where food itself is scarce, families
     // can instead agree to provision the march for an extra payment.
     if (side.stock[0] && (t.war.reason != Resource::Food || side.stock[3] < WarCouncil::marchPay)) {
       --side.stock[0];
       ++meals;
+    } else if(side.stock[3]<WarCouncil::marchPay){
+      r.marchOwed=WarCouncil::marchPay;
+      auto& trust=t.families[r.family].civic.trust;
+      trust=std::max(0,trust-3);
+      t.log(w.tick,r,Entry::MarchCredit,Resource::Gold,0,r.marchOwed);
     } else {
       side.stock[3] -= WarCouncil::marchPay;
       t.pay(r, WarCouncil::marchPay);
-      t.log(w.tick, r, Entry::Wages, Resource::Kit, 0, WarCouncil::marchPay);
+      t.log(w.tick, r, Entry::Wages, Resource::Gold, 0, WarCouncil::marchPay);
     }
   }
+  pollFamilies(t);
   if (meals)
     t.record(w.tick, Entry::MarchSupplies, Resource::Food, meals);
   w.apply(player, {Verb::Go, 0, 0, rally, party});
@@ -86,12 +111,12 @@ void Community::bringHome(int player) {
         c.delivered += r.post.spoils;
         t.log(w.tick, r, Entry::Recovered, c.reason, r.post.spoils);
       }
-      r.post = {};
+      finishExpedition(t,r,u);
       w.issue(u, {});
     } else if (!id || w.tick >= c.until) {
       if (r.post.spoils)
         t.log(w.tick, r, Entry::Lost, c.reason, r.post.spoils);
-      r.post = {};
+      finishExpedition(t,r,u);
       w.issue(u, {});
     } else {
       ++c.away;
@@ -152,7 +177,7 @@ void Community::takeStores(int player, const std::vector<int> &party) {
   }
   for (int id : w.actors) {
     const auto &u = w.objects[id];
-    if (!u.active() || !w.allied(c.rival, u.owner) || !military(u.kind) || !w.visible(player, u))
+    if (!u.active() || !w.allied(c.rival, u.owner) || !u.armedThreat() || !w.visible(player, u))
       continue;
     if (distance(u.p, site->p) <= site->radius() + std::max(6.f, w.range(u))) {
       holding = 0;

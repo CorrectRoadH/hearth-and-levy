@@ -1,7 +1,9 @@
 #include "actors.hpp"
 #include "combat_visibility.hpp"
 #include "loadouts.hpp"
+#include "town/ledger.hpp"
 #include "people/combat_pose.hpp"
+#include "people/rowing.hpp"
 #include <cstring>
 #include <execution>
 namespace battle::rts {
@@ -25,7 +27,7 @@ float swingRoom(const World& w,const Object& o,Basis root,float a,const Motion& 
     const float range=std::sqrt(d.sq());
     const float alignment=ease((along/range-.42f)/.46f);
     float clearance=.203f;
-    if(v.kind==Guard||v.kind==Spear||v.kind==Champion){
+    if(w.managed?v.shield():v.kind==Guard||v.kind==Spear||v.kind==Champion){
       const float facing=-dot(d,drive::forward(v.angle))/range;
       const float raised=v.stance==Stance::Guard||v.stance==Stance::Bash?1.f:0.f;
       const float cover=id==screen.subject?screen.brace:raised;
@@ -60,7 +62,7 @@ void Actors::add(uint32_t part,Basis b,V colour){
   p.tint[0]=colour.x;p.tint[1]=colour.y;p.tint[2]=colour.z;
   writePose(p.transform,b);
 }
-void Actors::human(const World& w,const Object& o,float a,float time,Basis root,const Screen& screen,bool own,
+void Actors::human(const World& w,const Object& o,float a,float time,Basis root,const Screen& screen,bool own,const Arms* drill,
                    iso_crowd_instance& pose,std::vector<iso_crowd_piece>& parts){
   auto& saved=rigs[o.id];
   auto& u=saved.u;
@@ -70,8 +72,9 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   u.running=u.travel.amount*(.36f+.64f*u.travel.run);
   if(o.kind==Trader)u.gait=o.wheel-(1-a)*distance(o.p,o.prev)/(.36f*u.scale());
   u.sampledPhase=true;
-  u.planted=o.kind==Bowman;
+  u.planted=w.managed?o.bow():o.kind==Bowman;
   u.side=o.owner;u.strike=o.strike;
+  const bool finishingThrow=o.swing>=0&&o.loosedStone;
   const bool flock=o.order.task==Task::Tend;
   const bool sow=o.order.task==Task::Sow;
   const bool job=o.order.task==Task::Build || o.order.task==Task::Gather;
@@ -84,10 +87,11 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
                      (!o.controlled()||o.stance==Stance::Work);
   const bool combat=o.stance==Stance::Guard||o.stance==Stance::WindUp||striking(o.stance);
   const bool armed=o.controlled()&&!working&&!o.load&&(o.kind!=Worker||combat);
-  auto kit=loadout(o.kind,w.config.slots[o.owner].faction,o.id,target,working,o.load>0,armed||o.swing>=0);
-  if(w.managed&&w.config.slots[o.owner].raiders()&&military(o.kind))
-    kit.clothes.outfit=o.outfit;
-  if(w.managed&&(o.kind==Worker||o.kind==Trader)){
+  auto role=w.managed&&military(o.kind)?Worker:o.kind;
+  const bool fighting=combat||o.swing>=0||o.enemy||o.order.task==Task::Attack;
+  auto kit=loadout(role,w.faction(o.owner),o.id,target,working,o.load>0,
+                   w.managed?fighting:armed||o.swing>=0);
+  if(w.managed){
     // A controlled station worker stays visible at the counter. Both the
     // public rig and the view arms sample the host's acknowledged shift.
     if(working&&o.order.task==Task::Build&&target==Farm){
@@ -95,11 +99,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
       kit.action=people::Action::Build;
     }else if(station&&working){
       using namespace people;
-      if(target==Barracks||target==Range){
-        kit.gear=target==Range?Equipment{Weapon::Bow}:Equipment{Weapon::Sword,Shield::Round};
-        kit.action=Action::Fight;
-        u.planted=target==Range;
-      }else if(target==Tailor||target==Tannery){
+      if(target==Tailor||target==Tannery){
         kit.gear={Weapon::Shears};
         kit.action=Action::Shear;
       }else if(target==Town||target==Weaver){
@@ -107,7 +107,6 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
         kit.action=Action::Harvest;
       }
     }
-    kit.clothes.outfit=o.outfit;
     kit.clothes.head=people::Headwear::None;
     bool heavy=kit.action==people::Action::Mine||kit.action==people::Action::Build||kit.action==people::Action::Fell;
     bool onShift=job||flock||sow||o.order.task==Task::Deposit||
@@ -125,16 +124,24 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
       kit.gear.weapon=people::Weapon::Shears;
       kit.action=working?people::Action::Shear:people::Action::Ready;
     }
+    const bool practice=drill&&station&&working;
+    Arms issued=practice?*drill:o.arms;
+    if(finishingThrow)issued.weapon=Resource::Pebble;
+    bool ready=o.kind!=Trader&&(o.armedThreat()||issued.weapon!=Resource::Count);
+    const bool handsFree=!onShift&&!o.load&&o.kind!=Trader;
+    wear(kit,o,w.faction(o.owner),issued,practice||fighting||(ready&&handsFree));
+    u.planted=kit.gear.weapon==people::Weapon::Bow;
   }
   const bool cart=kit.action==people::Action::Push;
   if(kit.action==people::Action::Haul||(cart&&own&&o.load)){
     switch(o.cargo){
       case Resource::Wheat:case Resource::Barley:case Resource::Peas:
         kit.gear.cargo=people::Cargo::Grain;break;
-      case Resource::Gold:case Resource::Kit:
+      case Resource::Gold:case Resource::Sword:case Resource::WarSpear:case Resource::Bow:case Resource::Shield:
+      case Resource::HideCoat:case Resource::Gambeson:case Resource::Mail:case Resource::Plate:
       case Resource::Leather:case Resource::Hide:case Resource::Cloth:case Resource::Dye:
         if(!cart)kit.gear.cargo=o.cargo==Resource::Gold?people::Cargo::Gold:
-          o.cargo==Resource::Kit?people::Cargo::Stone:people::Cargo::Grain;
+          armament(o.cargo)?people::Cargo::Stone:people::Cargo::Grain;
         break;
       case Resource::Wool:kit.gear.cargo=people::Cargo::Wool;break;
       case Resource::Wood:kit.gear.cargo=people::Cargo::Logs;break;
@@ -145,6 +152,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   }
 
   const float animTick=o.alive()?float(w.tick-1)+a:float(o.killed);
+  u.loosedStone=finishingThrow&&animTick>=o.swing+contactTick(o);
   u.phase=actionPhase(o,animTick);
   if(o.alive()){
     const auto grip=kit.grip();
@@ -154,7 +162,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   u.burden=kit.burden();
   u.drawLimit=o.stance==Stance::Loose?(contact-.028f)*o.preparation/drive::drawTicks:1.f;
   u.aimPitch=o.controlled()?o.lookPitch:0.f;
-  if(w.managed&&o.kind==Bowman&&!o.controlled()&&o.swing>=0){
+  if(w.managed&&o.bow()&&!o.controlled()&&o.swing>=0){
     if(o.strike==Strike::overhead)u.aimPitch=pi*.25f;
     else if(o.order.task==Task::Attack&&w.valid(o.order.target)&&w.objects[o.order.target].lowTarget()){
       // Only a visible focus order provides a target during the draw.
@@ -169,7 +177,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
       u.aimPitch=std::clamp(std::atan2(vertical,length),-.8f,.22f);
     }
   }
-  u.highGuard=o.stance==Stance::Quick&&o.kind!=Spear&&o.preparation
+  u.highGuard=o.stance==Stance::Quick&&!o.spear()&&o.preparation
       ? 1.f-ease((animTick-o.swing)/(.82f*contactTick(o))) : 0.f;
   if(sow&&!working)u.phase=0.f;
   if(working&&o.swing<0)u.phase=o.controlled()?cycle(kit.action,std::max(0.f,animTick-o.stanceSince)*tickSeconds,0):cycle(kit.action,time,u.seed);
@@ -233,6 +241,25 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
 
 }
 
+Basis Actors::skiffOar(int side,float phase,bool rowing){
+  return people::Rowing::stroke(phase,rowing).oar(side);
+}
+
+void Actors::drawRower(const Object& o,Basis boat,float phase,bool rowing){
+  const auto stroke=people::Rowing::stroke(phase,rowing);
+  const auto person=people::Person::generate(o.appearance);
+  Motion motion;
+  person.fit(motion);
+  motion.hp=100*o.hp/o.maxHp;
+  people::Loadout kit;
+  kit.clothes.outfit=o.outfit;
+  kit.clothes.belt=true;
+  characters.compose(person,kit,motion,boat,1,0,o.id,colours[o.owner],poses.emplace_back(),
+                     pieces,nullptr,&stroke);
+  add(art.id("skiff-left"),boat*stroke.oar(-1));
+  add(art.id("skiff-right"),boat*stroke.oar(1));
+}
+
 void Actors::flight(Basis launch,V end,float duration,float progress,float stature,bool tower){
   V start=launch.at({0,Missile::towerHeight,0});
   if(!tower){
@@ -260,7 +287,7 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
     float t=std::clamp((now*tickRate-shot.start)/(shot.arrive-shot.start),0.f,1.f);
     Point delta=shot.b-shot.a;
     if(!inFrame(screen,shot.a+delta*t,6))continue;
-    if(w.managed||shot.draw>0){
+    if(w.managed||shot.draw>0||shot.stone){
       auto path=shot;
       // The guest receives the release and destination, never the victim.
       // Reconstruct the same trajectory used for swept cover on the host.
@@ -269,7 +296,9 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
       Point p=shot.a+delta*t;
       auto at=shift({p.x,path.bowHeight(t),p.z})*yaw(std::atan2(delta.x,delta.z))*
         pitch(std::atan2(std::sqrt(delta.sq()),vertical));
-      add(art.id("arrow"),at);
+      if(shot.stone){
+        if(art.has("thrown-stone"))add(art.id("thrown-stone"),at*pitch(t*11.f));
+      }else add(art.id("arrow"),at);
       continue;
     }
     Basis launch=ground(shot.a,std::atan2(delta.x,delta.z));
@@ -314,7 +343,8 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
     }
   }
 }
-iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen,std::span<const int> selection){
+iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen,
+                       std::span<const int> selection,const TownView* home){
   begin();
   subject={};
   controlled.clear();
@@ -333,10 +363,14 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
   };
   for(int id:w.actors)if(w.valid(id))gather(id);
   for(int id:w.remains)gather(id);
+  // Only the controlling player has the station receipt. A trainee's
+  // reserved gear is not a combat weapon until training is complete.
+  const auto* student=home&&screen.subject?home->find(screen.subject):nullptr;
+  const Arms* practice=student&&student->agreement.training()?&student->agreement.issue.pieces:nullptr;
   auto submit=[&](int id,iso_crowd_instance& pose,std::vector<iso_crowd_piece>& parts){
     const auto& o=w.objects[id];
     auto frame=ground(o.prev+(o.p-o.prev)*alpha,o.lastAngle+wrap(o.angle-o.lastAngle)*alpha);
-    human(w,o,alpha,time,frame,screen,o.owner==local,pose,parts);
+    human(w,o,alpha,time,frame,screen,o.owner==local,o.id==screen.subject?practice:nullptr,pose,parts);
   };
   // Live actors and remains have distinct IDs. Each worker updates only its
   // own rigs and output slots. Merge attachments in the original draw order.

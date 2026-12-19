@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "item_art.hpp"
+#include "rts/hydrology.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -8,6 +9,7 @@ namespace {
 struct Footprint { float x,z,height; };
 Footprint bounds(const Object& o){
   using enum Kind;
+  if(o.kind==Ram)return {1.05f,1.83f,2.36f};
   if(mobile(o.kind))return {std::max(o.radius(),.40f),.43f,1.85f*people::bodyScale(o.appearance)};
   if(!o.complete()&&building(o.kind)&&o.progress()<.41f)
     return {o.radius()*.82f,o.radius()*.84f,1.1f};
@@ -56,7 +58,7 @@ int Council::under(Point p)const{
     if(!o.active()||(o.owner!=session.local&&w.sight[session.local].at(o.p)!=2))continue;
     Point at=mobile(o.kind)?o.prev+(o.p-o.prev)*session.alpha:o.p;
     auto delta=(p-project(at))*metres;
-    const float radius=o.radius()+.74f+metres*9;
+    const float radius=(o.kind==Kind::Ram?2.25f:o.radius()+.74f)+metres*9;
     if(std::abs(delta.x)>radius||delta.z>radius||delta.z< -radius-6.3f)continue;
     delta.z*=1.73205081f;
     auto box=bounds(o);
@@ -66,15 +68,48 @@ int Council::under(Point p)const{
     const float front=heightAt(at.x,at.z)+y+(mobile(o.kind)?.125f:0);
     if(front>closest){closest=front;pick=id;}
   }
+  // A click on a hull selects its wharf even when the crew is ashore.
+  // Never reveal a foreign boat's home port or target a hidden passenger.
+  for(const auto& boat:w.boats){
+    if(boat.owner!=session.local||boat.stage==Sailing::Fitting||!w.valid(boat.port))continue;
+    const auto at=boat.prev+(boat.p-boat.prev)*session.alpha;
+    auto delta=(p-g.ui(screen.project(at,waterLevel)))*metres;
+    delta.z*=1.73205081f;
+    auto direction=boat.lastHeading+session.alpha*wrap(boat.heading-boat.lastHeading);
+    float y=rayHit(delta,heading-direction,{.72f,2.12f,boat.afloat()?1.32f:.6f},std::min(.45f,metres*5.f));
+    if(y>=0&&waterLevel+y>closest){closest=waterLevel+y;pick=boat.port;}
+  }
   return pick;
 }
 void Council::focusObject(int id,bool extend){
   if(!world().valid(id))return;
+  const auto& target=world().objects[id];
+  if(target.kind==Kind::Ram&&target.owner==session.local){
+    // The passengers are privately known to their owner. A visible
+    // foreign ram remains an attack target with no exposed crew IDs.
+    if(!extend)selected.clear();
+    for(const auto& r:town().adults){
+      if(!canDirect(r.id)||world().objects[r.id].inside!=id)continue;
+      if(selected.size()<maxSelection&&std::ranges::find(selected,r.id)==selected.end())selected.push_back(r.id);
+    }
+    if(!selected.empty()){
+      site=selected.front();
+      activeGroup=-1;
+      follow=false;
+      setPage(Page::Orders);
+      return;
+    }
+  }
   if(extend&&!town().find(id)&&!selected.empty())return;
   follow=false;
   pick(id,extend);
+  if(world().objects[id].kind==Kind::Wharf&&world().objects[id].owner==session.local){
+    portId=id;quick=false;
+    setPage(Page::Docks);
+    return;
+  }
   setPage(Page::None);
-  if(selected.size()>1){setPage(Page::Residents);return;}
+  if(selected.size()>1){setPage(Page::Orders);return;}
   if(extend&&selected.empty()&&town().find(id)){site=0;return;}
   if(!selected.empty())site=selected.front();
   cardSide=0;
@@ -129,7 +164,7 @@ void Council::selectionCard(){
   };
   if(!own&&o.owner>=0){
     icon=Mark::Shield;
-    detail=format("{}    {} / {} HP",name(w.config.slots[o.owner].faction),o.hp,o.maxHp);
+    detail=format("{}    {} / {} HP",bandit(o.owner)?"Outlaws":name(w.faction(o.owner)),o.hp,o.maxHp);
     primary="Inspect";action=where;
     other="War council";second=openPage(Page::War);
   }else if(auto* r=t.find(o.id)){
@@ -141,11 +176,7 @@ void Council::selectionCard(){
           activity(*r,o));
     if(o.inside&&o.inside==f.house)detail=format("At home    Household {}",f.id);
     primary="Details";action=openPage(Page::Residents);
-    if(!session.paused&&viewControl.supported()&&!t.committed(*r)){
-      other="First person";second=[this,id=r->id]{viewControl.request(id);};
-    }else{
-      other="Household";second=[this,id=f.id]{openFamily(id);};
-    }
+    other="Field orders";second=openPage(Page::Orders);
   }else if(o.owner<0){
     icon=Mark::Flag;
     if(resource(o.kind)){
@@ -189,6 +220,16 @@ void Council::selectionCard(){
     detail=format("{} households    {} adults",t.families.size(),t.adults.size());
     primary="Overview";action=openPage(Page::Town);
     other=t.leader.resident?"Leader":"Appoint leader";second=openPage(Page::Leader);
+  }else if(o.kind==Kind::Wharf){
+    const auto* boat=w.skiff(o.id);
+    detail=boat?format("{} landed   /   {} fish in the boat",boat->landed,boat->cargo):"Available landing";
+    primary="Fishing";action=[this,id=o.id]{portId=id;setPage(Page::Docks);};
+    other="Stores";second=[this]{stores(Store::Town);};
+  }else if(o.kind==Kind::Armoury){
+    icon=Mark::Helmet;
+    detail=format("{} swords   /   {} spears   /   {} bows",t.armoury[Resource::Sword],t.armoury[Resource::WarSpear],t.armoury[Resource::Bow]);
+    primary="Armoury";action=openPage(Page::Armoury);
+    other="Militia";second=openPage(Page::Orders);
   }else if(o.kind==Kind::Market){
     icon=Mark::Coin;detail=format("{} trips    {} earned",side().trips,side().earned);
     primary="Market";action=openPage(Page::Market);other="Trader";second=openPage(Page::Trader);
@@ -218,7 +259,7 @@ void Council::selectionCard(){
   if(cardSide>0&&point.x+wide+gap>g.width-15)cardSide=-1;
   if(cardSide<0&&point.x-wide-gap<15)cardSide=1;
   const float x=point.x+(cardSide>0?gap:-gap-wide);
-  const float bottom=x+wide>g.width-260?(formationVisible()?g.height-507:g.height-259):g.height-104;
+  const float bottom=x+wide>g.width-260?(formationVisible()?g.height-531:g.height-368):g.height-104;
   const float y=std::clamp(point.z-high*.5f,91.f,bottom-high);
   const float pin=cardSide>0?x:x+wide;
   const float seam=std::clamp(point.z,y+14,y+high-14);
@@ -232,8 +273,15 @@ void Council::selectionCard(){
   g.text(x+15,y+53,fit(detail,wide-30,Font::Body),muted,Font::Body);
   g.rect({x+15,y+71,wide-30,3},blue);
   g.rect({x+15,y+71,(wide-30)*std::clamp(ratio,0.f,1.f),3},!o.complete()?gold:ratio<.4f?red:green);
-  button({x+14,y+86,124,34},primary,std::move(action),true);
-  button({x+144,y+86,124,34},other,std::move(second));
+  if(auto* person=t.find(o.id);own&&person&&viewControl.supported()&&!t.committed(*person)){
+    button({x+14,y+86,73,34},primary,std::move(action),true);
+    button({x+92,y+86,76,34},"Orders",std::move(second),false,"Fight or change role   B");
+    button({x+173,y+86,95,34},"First person",[this,id=o.id]{viewControl.request(id);},false,
+           "Take over this person   V",!session.paused);
+  }else{
+    button({x+14,y+86,124,34},primary,std::move(action),true);
+    button({x+144,y+86,124,34},other,std::move(second));
+  }
 }
 
 // A single local, actionable prompt. The host still decides which shifts

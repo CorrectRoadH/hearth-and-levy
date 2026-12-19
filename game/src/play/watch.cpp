@@ -24,7 +24,7 @@ TrainingSite trainingSite(const World &w, const TownView &t, int player, Job job
   const auto *place = bow ? "Range" : "Barracks";
   const auto &cost = spec(kind).cost;
   const bool drilling = !bow && std::ranges::any_of(t.adults, [&](const Resident &r) {
-    return r.agreement.kit && r.workplace == side.base;
+    return r.agreement.training() && r.workplace == side.base;
   });
   site.militia = drilling || (!bow && t.emergencyDrill(w, player));
   if (site.militia)
@@ -91,13 +91,13 @@ TrainingSite trainingSite(const World &w, const TownView &t, int player, Job job
   bool resting = false;
   for (const auto &r : t.adults) {
     const auto &u = w.objects[r.id];
-    if (u.kind != Kind::Worker || !u.alive() || r.agreement.kit || !jobAllowed(job, w.personSeed(r.id)))
+    if (u.kind != Kind::Worker || !u.alive() || r.agreement.training() || !jobAllowed(job, w.personSeed(r.id)))
       continue;
     eligible = true;
     if (r.id == t.market.office.resident || (r.choice != Job::Auto && r.choice != job))
       continue;
     willing = true;
-    if (!t.armour && !r.possessions[Resource::Kit])
+    if (!canTrain(t,r,job))
       continue;
     equipped = true;
     if (!t.shiftPay(r, job, side.stock[3], side.stock[0]).funded())
@@ -117,11 +117,9 @@ TrainingSite trainingSite(const World &w, const TownView &t, int player, Job job
   else if (!willing)
     site.status = "Other jobs assigned";
   else if (!equipped) {
-    site.status = "Waiting for armour";
-    site.detail = "Trade for kits or forge one with 4 ore and 2 wood.";
-  } else if (bow && side.stock[1] < bowTimber) {
-    site.status = format("Need {} more wood", bowTimber - side.stock[1]);
-    site.detail = "Trade for timber or assign a woodcutter.";
+    site.status = bow?"Waiting for a bow":"Waiting for a sidearm";
+    site.detail = bow?"Make a bow with six timber or buy one.":"Buy or forge a sword or a war spear.";
+    if(bow&&side.stock[1]<bowTimber)site.status=format("Need {} more wood",bowTimber-side.stock[1]);
   } else if (!funded) {
     site.status = "Training pay needed";
     site.detail = format("One shift costs {} coins{}.", 2 + t.bonus[int(job)],
@@ -170,13 +168,14 @@ bool Council::formationVisible() const {
     return false;
   if (page == Page::Watch && roster)
     return true;
+  if (page == Page::Orders)return selected.size()>1;
   if (page != Page::Residents && page != Page::None)
     return false;
   return std::ranges::any_of(selected, [this](int id) { return ownSoldier(id); });
 }
 
 Box Council::groupBox() const {
-  return {g.width - 247, g.height - 337, 227, 77};
+  return {g.width - 247, g.height - 361, 227, 77};
 }
 
 void Council::groupButtons() {
@@ -190,7 +189,7 @@ void Council::groupButtons() {
   panel(box);
   g.label(box.x + 12, box.y + 18, "GROUPS");
   g.text(box.x + box.w - 12, box.y + 18, "Ctrl save   /   Alt select", muted, Font::Tiny, Aln::Right);
-  const bool canSave = std::ranges::any_of(selected, [this](int id) { return canCommand(id); });
+  const bool canSave = std::ranges::any_of(selected, [this](int id) { return canDirect(id); });
   for (int i = 0; i < int(controlGroups.size()); ++i) {
     const auto count = controlGroups[i].size();
     const bool chosen = activeGroup == i;
@@ -340,7 +339,7 @@ void Council::watch() {
           "Locate the last reported threat");
   }
   button(
-      {42, 242, 112, 32}, "Orders",
+      {42, 242, 112, 32}, "Staffing",
       [this] {
         roster = false;
         setPage(Page::Watch);
@@ -431,10 +430,10 @@ void Council::watch() {
     };
     role(339, Job::Watch, report.guards, orders.guards, guard);
     role(390, Job::Archer, report.archers, orders.archers, archer);
-    g.portrait(int(Resource::Kit), {56, 429}, 25);
-    g.text(76, 429, "1 kit per recruit", muted, Font::Tiny);
-    g.portrait(int(Resource::Wood), {229, 429}, 25);
-    g.text(250, 429, format("{} wood per archer", bowTimber), muted, Font::Tiny);
+    g.portrait(int(Resource::Sword), {56, 429}, 25);
+    g.text(76, 429, "Sword or spear", muted, Font::Tiny);
+    g.portrait(int(Resource::Bow), {229, 429}, 25);
+    g.text(250, 429, "One bow per archer", muted, Font::Tiny);
     divider(447);
     g.label(42, 470, "PATROL PRIORITY");
     std::vector<int> sites{0};
@@ -467,8 +466,9 @@ void Council::watch() {
         focusIndex ? "Locate the protected site" : "Guards prefer exposed workplaces and spread out");
     g.text(42, 542, "Right click a finished building to protect it.", muted, Font::Tiny);
     divider(559);
-    g.portrait(int(Resource::Kit), {65, 593}, 44);
-    g.text(97, 583, format("{} spare {}", t.armour, t.armour == 1 ? "kit" : "kits"), cream, Font::Bold);
+    g.portrait(int(Resource::Sword), {65, 593}, 44);
+    const int surplus=t.armoury[Resource::Sword]+t.armoury[Resource::WarSpear]+t.armoury[Resource::Bow];
+    g.text(97,583,format("{} weapons",surplus),cream,Font::Bold);
     g.text(97, 604,
            report.vacancies()
                ? format("{} open {}", report.vacancies(), report.vacancies() == 1 ? "post" : "posts")
@@ -517,12 +517,11 @@ void Council::watch() {
         },
         false, "Plan defences and training sites");
     button(
-        {161, 661, 112, 35}, "Armour",
+        {161, 661, 112, 35}, "Armoury",
         [this] {
-          good = Resource::Kit;
-          setPage(Page::Market);
+          setPage(Page::Armoury);
         },
-        false, "Set a reserve or buy armour kits");
+        false, "Lend, buy and order equipment");
     button(
         {280, 661, 111, 35}, "Watch pay",
         [this] {
@@ -557,14 +556,14 @@ void Council::watch() {
              firstGuard ? "During a raid, the town centre can train"
                         : "Trainees leave their regular jobs and",
              muted, Font::Tiny);
-      g.text(91, 763, firstGuard ? "one guard with a kit." : "join the patrol after their shift.", muted,
+      g.text(91, 763, firstGuard ? "one guard with a weapon." : "join the patrol after their shift.", muted,
              Font::Tiny);
     }
     return;
   }
   std::vector<const Resident *> people;
   for (auto &r : t.adults)
-    if (r.agreement.kit || military(w.objects[r.id].kind))
+    if (r.agreement.training() || military(w.objects[r.id].kind))
       people.push_back(&r);
   int pages = std::max(1, (int(people.size()) + 4) / 5);
   rosterPage = std::clamp(rosterPage, 0, pages - 1);
@@ -579,7 +578,7 @@ void Council::watch() {
   for (int i = 0; i < 5 && rosterPage * 5 + i < int(people.size()); ++i) {
     const auto &r = *people[rosterPage * 5 + i];
     const auto &u = w.objects[r.id];
-    bool training = r.agreement.kit;
+    bool training = r.agreement.training();
     float y = 317.f + i * 57;
     Box box{42, y - 26, 349, 51};
     auto shade = std::ranges::find(selected, r.id) != selected.end() ? light
@@ -645,7 +644,7 @@ void Council::watch() {
         {42 + 118.f * i, 684, 112, 36}, std::array{"Advance", "Patrol", "Hold"}[i],
         [this, order] {
           if (order == Verb::Hold) {
-            command({order, 0, 0, {}, selected});
+            field(FieldOrder::Hold);
             manoeuvre = Verb::Go;
           } else {
             setPage(Page::None);

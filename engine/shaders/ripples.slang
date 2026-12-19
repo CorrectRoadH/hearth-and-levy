@@ -7,7 +7,7 @@
 #include "view.slang"
 #include "terrain.slang"
 
-static const float2 WIND = float2(0.8, 0.6);
+#include "swell.slang"
 static const int MIRROR_TAPS = 12;
 static const float MOSTLY_WATER = 0.3; // share of samples from which a pixel may be looked up
 static const float USUAL_DISTANCE = 6.0; // metres to whatever is mirrored, where the sky hides the answer
@@ -17,25 +17,8 @@ static const float SPARK = 0.018; // metres, the size of a facet that flashes
 static const float GLITTER = 0.3; // strength of sun and lantern in the waves. All of it would hide the water
 static const float GLOW = 0.05; // share of the glitter that is an even shine, the rest is sparks
 static const float FOCUSING = 0.25; // sideways shift of light per metre of depth and unit of slope: 1 - 1/1.333
-static const float2x2 WAVE_TURN = float2x2(0.82, 0.57, -0.57, 0.82); // of the second tile against the first
-static const float2x2 FINE_TURN = float2x2(0.28, -0.96, 0.96, 0.28); // of its small copy, which makes the finest ripples
-static const float FINE = 3.3; // how much smaller that is
 static const float CLOUD_HEIGHT = 130.0; // metres. Low, so that their mirror images keep a shape between the waves
 static const float CLOUD_TILE = 210.0; // metres after which they repeat
-
-struct Ripples {
-  float2 slope;
-  float hidden; // variance of the slopes that no tile shows
-};
-
-// How strong the wind is over a spot. Gusts wander over open water as darker, rougher patches, and
-// between them it lies almost smooth.
-float windAt(float2 p) {
-  let drift = p - WIND * view.time * 1.1;
-  let broad = waves.SampleLevel(linearRepeat, float3(drift / 97.0, 2), 2.0).y;
-  let fine = waves.SampleLevel(linearRepeat, float3(drift.yx / 41.0 + 0.3, 2), 1.0).x;
-  return 0.25 + 0.55 * broad + 0.35 * fine;
-}
 
 // What wake.slang knows about a spot.
 float4 wakeAt(float2 p) {
@@ -51,33 +34,15 @@ float2 wakeSlope(float2 p) {
   return float2(wakeAt(p + e).r - wakeAt(p - e).r, wakeAt(p + e.yx).r - wakeAt(p - e.yx).r) / (2.0 * WAKE_CELL);
 }
 
-// One tile of waves: slope, height, and square of the slope. Far zoom reads its smaller copies.
-float4 waveTile(float2 p, uint layer, float smaller) {
-  let metres = WAVE_TILES[layer] / smaller;
-  let lod = max(0.0, log2(float(WAVE_TEXELS) / (metres * view.pixelsPerMetre)));
-  return waves.SampleLevel(linearRepeat, float3(p / metres, layer), lod);
-}
-
-// `wind` is world.ripple times windAt(), which hardly changes from one pixel to the next.
 Ripples ripplesAt(float2 p, float depth, float wind) {
-  // Long waves die out first where it gets shallow. Ripples gather on the crests.
-  let long = waveTile(p, 0u, 1.0);
-  let short = waveTile(mul(p, WAVE_TURN), 1u, 1.0);
-  let fine = waveTile(mul(p, FINE_TURN), 1u, FINE);
-  let crest = clamp(0.75 + 0.9 * long.b, 0.35, 1.5);
-  let strength = wind * float3(smoothstep(0.0, 0.9, depth), smoothstep(0.0, 0.2, depth), 0.85 * crest * smoothstep(0.0, 0.1, depth));
-  let unseen = max(float3(0.0), float3(long.a - dot(long.xy, long.xy), short.a - dot(short.xy, short.xy), fine.a - dot(fine.xy, fine.xy)));
-  // Small waves ride on those of the wake and break up the light on them.
-  let wake = wakeSlope(p);
-  let slope = long.xy * strength.x + mul(WAVE_TURN, short.xy) * strength.y + mul(FINE_TURN, fine.xy) * strength.z + wake;
-  return Ripples(slope, dot(unseen, strength * strength) + 0.12 * dot(wake, wake));
+  return swellAt(p, depth, wind, 1.0 / view.pixelsPerMetre, wakeSlope(p));
 }
 
 // How high the water stands at this moment, waves included.
 float surfaceOf(float2 p) {
   let level = waterLevel(p);
   let strength = world.ripple * windAt(p) * smoothstep(0.0, 0.9, level - groundHeight(p));
-  return level + waveTile(p, 0u, 1.0).b * strength + wakeAt(p).r;
+  return level + waveTile(p, 0u, 1.0, 1.0 / view.pixelsPerMetre).b * strength + wakeAt(p).r;
 }
 
 static const float CAUSTICS_END = 1.5; // metres of depth from where on the bed is too dim for them

@@ -7,10 +7,45 @@ using enum WarStage;
 bool accepts(Kind site, Resource g) {
   return store(site) || (site == Kind::Market && (g == Resource::Food || g == Resource::Wood));
 }
-bool canServe(const Resident &r, const Object &u) {
+bool canServe(const Resident &r, const Object &u, bool starving) {
   return military(u.kind) && u.active() && !u.controlled() && !u.enemy && !u.load && u.hp * 2 >= u.maxHp &&
-         !r.unpaidSince && !r.visit.active() && !r.agreement.active() && !r.fitting && !r.manualUntil &&
+         (!r.unpaidSince||(starving&&!r.marchOwed)) && !r.visit.active() && !r.agreement.active() && !r.fitting && !r.manualUntil &&
          (r.post.duty == Duty::Patrol || r.post.duty == Duty::None);
+}
+// Families may offer their own arms for a food expedition. A volunteer
+// cannot abandon a contract, act under two commanders, or pledge a loan.
+// The home watch keeps its reserve. At most one in three adults can leave
+// as civilians and at most one person from any household goes at a time.
+Resource offeredWeapon(const World& w,const Resident& r){
+  if(r.equipped.ownsWeapon())return r.equipped.pieces.weapon==Resource::Pebble?Resource::Count:r.equipped.pieces.weapon;
+  for(auto g:{Resource::Bow,Resource::WarSpear,Resource::Sword,Resource::Stick})
+    if(r.possessions[g]&&canEquip(people::bodyFor(w.personSeed(r.id)),g))return g;
+  return Resource::Count;
+}
+void foodVolunteers(const World& w,int player,TownView& t,std::vector<int>& available){
+  auto& c=t.war;
+  if(!t.famine()||c.reason!=Resource::Food||c.stage!=WarStage::Petition||
+     c.minimum>WarCouncil::minimumForce||c.ready-c.reserve>=c.minimum)return;
+  const auto limit=std::min(int(t.adults.size()/3),c.minimum-(c.ready-c.reserve));
+  if(!limit)return;
+  std::vector<bool> pledged(t.families.size());
+  int count=0;
+  for(auto& r:t.adults){
+    const auto& f=t.families[r.family];
+    const auto& u=w.objects[r.id];
+    if(pledged[r.family]||f.grievance[warIndex(Resource::Food)]<warSupport||
+       f.hunger<2||f.pantry||u.kind!=Kind::Worker||!u.active()||u.controlled()||u.levy||u.load||u.enemy||
+       u.hp*4<u.maxHp*3||r.manualUntil||r.choice!=Job::Auto||r.freeUntil>w.tick||
+       r.directed||r.equipping||r.post.duty!=Duty::None||r.equipped.borrowed||r.marchOwed||
+       r.fitting||r.trip.active()||r.agreement.active()||r.visit.active()||t.committed(r)||
+       r.id==t.leader.resident||r.id==t.market.office.resident||
+       !w.nearTown(player,u.p)||offeredWeapon(w,r)==Resource::Count)continue;
+    pledged[r.family]=true;
+    // Put civilians ahead of the reserved watch, never in its place.
+    available.insert(available.end()-c.reserve,r.id);
+    ++c.ready;
+    if(++count==limit)break;
+  }
 }
 void change(WarCouncil &c, WarStage stage, int tick, int duration = 0) {
   c.stage = stage;
@@ -73,7 +108,7 @@ int Community::visibleForces(int observer, int defendingTeam, Point centre, floa
   int total = 0;
   w.space.around(centre, radius, [&](int id) {
     const auto &actor = w.objects[id];
-    if (actor.active() && military(actor.kind) && w.enemy(observer, actor.owner) &&
+    if (actor.active() && actor.armedThreat() && w.enemy(observer, actor.owner) &&
         (defendingTeam < 0 || w.allied(defendingTeam, actor.owner)) && w.visible(observer, actor) &&
         (actor.p - centre).sq() <= radius * radius)
       ++total;
@@ -106,14 +141,15 @@ void Community::campaign(int player, TownView &t) {
   observeStores(player);
   if (c.threatened() && w.config.slots[player].bot())
     considerTerms(player);
+  const bool famine=t.famine();
   std::vector<int> available, party;
   bool overdue = false;
   for (const auto &r : t.adults) {
     const auto &u = w.objects[r.id];
     if (r.post.duty == Duty::Expedition) {
       party.push_back(r.id);
-      overdue |= r.unpaidSince != 0;
-    } else if (canServe(r, u) && w.nearTown(player, u.p))
+      overdue |= r.unpaidSince != 0 && c.reason!=Resource::Food;
+    } else if (canServe(r, u, famine) && w.nearTown(player, u.p))
       available.push_back(r.id);
   }
   c.ready = int(available.size());
@@ -186,11 +222,14 @@ void Community::campaign(int player, TownView &t) {
   // Keep a petition on one good. A previous authorisation must never carry
   // over to another shortage, even if both get a majority in the same vote.
   if (c.stage != Scout) {
-    if (c.stage != Petition || !c.cause()->majority(families)) {
+    // Several unfilled building orders can predate the first missed meal.
+    // A majority of households going hungry for two mealtimes may replace
+    // an earlier petition. The new cause needs fresh consent.
+    if (c.stage != Petition || !c.cause()->majority(families) || (famine&&c.reason!=Resource::Food)) {
       int best = -1;
       for (int i = 0; i < int(c.demand.size()); i++) {
         auto &d = c.demand[i];
-        if (!d.shortage() || !d.pressure)
+        if ((famine&&warGoods[i]!=Resource::Food)||!d.shortage() || !d.pressure)
           continue;
         auto score = [](const WarDemand &need) { return 101 * need.support + need.pressure; };
         if (best < 0 || score(d) > score(c.demand[best]))
@@ -276,7 +315,7 @@ void Community::campaign(int player, TownView &t) {
     }
     if (distance(scout.p, side.capital) > 12.f && w.tick < c.until)
       return;
-    r.post = {};
+    finishExpedition(t,r,scout);
     w.issue(scout, {});
     intel.nextScout = w.tick + tickRate * 30;
     change(c, Petition, w.tick);
@@ -325,6 +364,7 @@ void Community::campaign(int player, TownView &t) {
       return;
     }
   }
+  if(famine)foodVolunteers(w,player,t,available);
   if (!w.valid(side.base) || !w.objects[side.base].complete() || c.ready <= c.reserve) {
     c.block = WarBlock::Troops;
     return;
@@ -368,7 +408,7 @@ void Community::campaign(int player, TownView &t) {
       return 100 * u.hp / u.maxHp + (u.kind == Kind::Bowman ? 15 : 0);
     });
     auto &u = w.objects[*scout];
-    t.find(u.id)->post = {Duty::Expedition};
+    signExpedition(t,*t.find(u.id),u);
     w.issue(u, {Task::Move, 0, goal});
     u.urgent = true;
     change(c, Scout, w.tick, std::max(day / 2, int(tickRate * (8 + distance(u.p,goal)/2.55f))));
@@ -381,22 +421,36 @@ void Community::campaign(int player, TownView &t) {
     return;
   }
   // Keep an infantry front even when there are many archers on the roster.
-  auto front = std::ranges::find_if(available, [&](int id) { return w.objects[id].kind != Kind::Bowman; });
+  auto infantry=[&](int id){
+    const auto& u=w.objects[id];
+    return u.kind==Kind::Worker?offeredWeapon(w,*t.find(id))!=Resource::Bow:u.kind!=Kind::Bowman;
+  };
+  auto front = std::ranges::find_if(available, infantry);
   if (front == available.end()) {
     c.block = WarBlock::Troops;
     return;
   }
   std::iter_swap(available.begin(), front);
   int funding = side.stock[0] + side.stock[3] / WarCouncil::marchPay;
+  if(funding<c.minimum&&famine&&c.reason==Resource::Food&&c.minimum==WarCouncil::minimumForce){
+    // Only volunteers not already owed march pay can front a sortie.
+    // Keep the march small and leave the garrison's reserve untouched.
+    std::erase_if(available,[&](int id){return t.find(id)->marchOwed!=0;});
+    if(int(available.size())-c.reserve>=c.minimum&&
+       std::ranges::any_of(available,infantry)){
+      std::stable_partition(available.begin(),available.end(),infantry);
+      funding=c.minimum;
+    }
+  }
   if (funding < c.minimum) {
     c.block = WarBlock::Funds;
     return;
   }
-  int force = std::min({funding, c.ready - c.reserve, maxSelection});
+  int force = std::min({funding, int(available.size()) - c.reserve, maxSelection});
+  if(force<c.minimum){c.block=WarBlock::Funds;return;}
   if (raid) {
     force = std::min(force, raiders::expedition(c.minimum, c.cause()->shortage()));
-    std::stable_partition(available.begin(), available.end(),
-                          [&](int id) { return w.objects[id].kind != Kind::Bowman; });
+    std::stable_partition(available.begin(), available.end(),infantry);
   }
   available.resize(force);
   intel.holdingSince = 0;

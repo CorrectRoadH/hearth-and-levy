@@ -12,7 +12,7 @@ std::string Community::tradeOffice(int player, const Command &c) {
       auto *r = t.find(c.target);
       if (!r || !w.valid(r->id) || w.objects[r->id].owner != player)
         return "Choose a resident of this town.";
-      if (military(w.objects[r->id].kind) || r->agreement.kit ||
+      if (military(w.objects[r->id].kind) || r->agreement.training() ||
           (r->choice != Job::Auto && r->choice != Job::Trade))
         return "Release the resident from their current role first.";
     }
@@ -44,7 +44,7 @@ TradeRequest Community::guidedTrade(int player, const TownView &t, int purse) co
     int income = 0;
     TradeRequest best;
     for (auto g : goods) {
-      if (m.wanted[g] || g == Kit)
+      if (m.wanted[g] || armament(g))
         continue;
       // Treasury exports come from physical public surplus only. Never
       // include a household's offer, a pending delivery or reserved seed.
@@ -55,6 +55,8 @@ TradeRequest Community::guidedTrade(int player, const TownView &t, int purse) co
         keep = std::max(keep, 155);
       if (crop(g))
         keep = std::max(keep, 8);
+      if (g == Fish)
+        keep = std::max(keep, fishForMeals(m.wanted[Food], side.stock[1]));
       if (!t.plans.empty() && (g == Wood || g == Stone))
         keep = std::max(keep, t.plans.front().cost()[int(g)]);
       int price = post.quote(g, false);
@@ -68,8 +70,10 @@ TradeRequest Community::guidedTrade(int player, const TownView &t, int purse) co
   }
   if (defence) {
     auto strength = t.watchReport(w, player);
-    int shortfall = std::max(3, strength.vacancies()) - t.armour;
-    if (auto order = buy(Kit, std::min(4, shortfall)); order.quantity)
+    if(strength.archers.vacancies())if(auto bows=buy(Bow,std::min(4,m.wanted[Bow]));bows.quantity)
+      return bows;
+    int shortfall = std::max(3, strength.guards.vacancies()) - t.armoury[Sword]-t.armoury[WarSpear];
+    if (auto order = buy(Sword, std::min(4, shortfall)); order.quantity)
       return order;
     if (auto order = buy(Stone, std::min(18, m.wanted[Stone])); order.quantity)
       return order;

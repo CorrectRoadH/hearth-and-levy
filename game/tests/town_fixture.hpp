@@ -47,7 +47,7 @@ inline int coins(const World& w,const Community& host){
     value+=w.sides[i].stock[3]+t.heldCoins;
     for(auto& f:t.families)value+=f.coins+f.held+f.clothingHeld;
     for(auto& r:t.adults){
-      value+=r.visit.payment;
+      value+=r.visit.payment+r.pocket;
       auto& u=w.objects[r.id];
       if(u.cargo==Resource::Gold)value+=u.load;
       auto& a=r.agreement;

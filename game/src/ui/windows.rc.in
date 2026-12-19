@@ -19,7 +19,7 @@ BEGIN
       VALUE "InternalName", "HearthAndLevy\0"
       VALUE "OriginalFilename", "HearthAndLevy.exe\0"
       VALUE "ProductName", "Hearth & Levy\0"
-      VALUE "ProductVersion", "@PROJECT_VERSION@\0"
+      VALUE "ProductVersion", "@PROJECT_VERSION@ Alpha\0"
     END
   END
   BLOCK "VarFileInfo"

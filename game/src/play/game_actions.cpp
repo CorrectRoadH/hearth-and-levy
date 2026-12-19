@@ -1,6 +1,8 @@
 #include "game_link.hpp"
 #include "council.hpp"
 #include "game_report.hpp"
+#include "town/siege.hpp"
+#include "rts/hydrology.hpp"
 #include <charconv>
 #include <sstream>
 #include <stdexcept>
@@ -36,8 +38,8 @@ struct LinkRequest {
 };
 std::string pair(Point p){return format("[{:.3f},{:.3f}]",p.x,p.z);}
 constexpr std::string_view pages[]={"none","town","residents","contracts","market","projects","accounts",
-   "inventory","clothing","help","menu","skills","fields","watch","households","trader","war","leader"};
-static_assert(std::size(pages)==int(Page::Leader)+1);
+   "inventory","clothing","help","menu","skills","fields","watch","households","trader","war","leader","orders","armoury","relations","justice","docks"};
+static_assert(std::size(pages)==int(Page::Docks)+1);
 }
 
 class GameActions {
@@ -55,27 +57,38 @@ class GameActions {
   }
   std::string describe(const Object& o)const{
     auto p=o.prev+(o.p-o.prev)*s.alpha;
-    auto at=c.project(p,mobile(o.kind)?.96f:o.radius()*.47f);
+    auto at=o.afloat?c.g.ui(screen.project(p,waterLevel+.85f)):c.project(p,mobile(o.kind)?.96f:o.radius()*.47f);
     auto result=format(R"({{"id":{},"kind":{},"name":{},"owner":{},"position":{},"screen":{},"radius":{:.2f},"hp":{},"max_hp":{})",
       o.id,int(o.kind),quote(c.objectName(o.kind)),o.owner,pair(p),pair(at*c.g.scale),o.radius(),o.hp,o.maxHp);
     if(mobile(o.kind)){
       result+=format(R"(,"task":{},"facing":{:.2f},"pace":{:.3f},"stride":{:.4f},"running":{:.3f})",
         o.owner==s.local&&c.town().find(o.id)?quote(c.activity(*c.town().find(o.id),o)):quote(name(o.order.task)),o.angle,distance(o.prev,o.p)*tickRate,o.stride.phase,o.stride.run);
+      auto item=[](Resource g){return g==Resource::Count?-1:int(g);};
+      result+=format(R"(,"militia":{},"afloat":{},"weapon":{},"protection":{},"shield":{})",
+        o.levy,o.afloat,item(o.arms.weapon),item(o.arms.coat),o.arms.shield);
       if(o.owner==s.local){
+        result+=format(R"(,"stones":{})",o.stones);
         int target=o.order.target;
         if(!c.world().valid(target)||!visible(c.world().objects[target]))target=0;
         result+=format(R"(,"resident":{},"target":{},"inside":{},"load":{},"goods":{})",
                        quote(c.residentName(o.id)),target,o.inside,o.load,quote(name(o.cargo)));
         if(auto resident=c.town().find(o.id)){
           auto& family=c.town().families.at(resident->family);
+          result+=format(R"(,"siege_eligible":{},"siege_post":{})",siegeEligible(c.world(),*resident),siegePost(c.world(),*resident));
           result+=format(R"(,"job":{},"chosen":{},"duty":{},"family":{},"home":{},"coins":{},"pantry":{})",
             quote(name(resident->job)),quote(name(resident->choice)),quote(name(resident->post.duty)),
             family.id,family.house,family.coins,family.pantry);
+          result+=format(R"(,"commandable":{},"can_train":{},"field_role":{},"directed":{},"equipping":{},"pocket":{},"hunger":{},"trust":{},"march_owed":{},"offences":{},"debt":{},"due":{},"exile_allowed":{},"journey":{},"partner":{})",
+            c.canDirect(o.id),jobAllowed(Job::Watch,c.world().personSeed(o.id)),int(resident->fieldRole),
+            resident->directed,resident->equipping,resident->pocket,family.hunger,family.civic.trust,resident->marchOwed,
+            resident->offences,resident->debt,resident->deadline,!o.afloat&&c.town().canExile(*resident,c.world().tick),
+            int(resident->trip.stage),resident->trip.partner);
         }
       }
     }else if(building(o.kind)){
       result+=format(R"(,"complete":{},"progress":{:.4f},"facing":{:.3f})",o.complete(),o.progress(),o.angle);
       if(o.owner==s.local)result+=format(R"(,"sheltered":{})",o.sheltered.size());
+      if(o.owner==s.local&&o.kind==Kind::Armoury)result+=format(R"(,"ram_ticks":{})",o.amount);
     }else if(o.owner<0)result+=format(R"(,"remaining":{})",o.amount);
     return result+"}";
   }
@@ -87,10 +100,14 @@ class GameActions {
     out+=R"(,"lobby":)"+report::lobby(s);
     if(c.playing()){
       auto& w=c.world();auto& town=c.town();auto& realm=c.side();
-      out+=format(R"(,"tick":{},"day":{},"paused":{},"speed":{},"map":{},"bound":{},"base":{},"capital":{},"people":{},"families":{},"food":{},"wood":{},"stone":{},"gold":{},"armour":{},"plans":{},"site":{},"selected":[)",
+      int armour=0;
+      for(auto g:protection)armour+=town.armoury[g];
+      out+=format(R"(,"swords":{},"fish":{},"armour":{},"hungry_homes":{},"famine":{})",
+         town.armoury[Resource::Sword],town.balance(realm,Resource::Fish),armour,town.hungryHomes(),town.famine());
+      out+=format(R"(,"tick":{},"day":{},"paused":{},"speed":{},"map":{},"bound":{},"base":{},"capital":{},"people":{},"families":{},"food":{},"wood":{},"stone":{},"gold":{},"plans":{},"site":{},"selected":[)",
          w.tick,w.tick/Community::day+1,s.paused,s.speed,quote(name(w.config.map)),edge,realm.base,
          pair(realm.capital),town.adults.size(),town.families.size(),realm.stock[0],realm.stock[1],
-         realm.stock[2],realm.stock[3],town.armour,town.plans.size(),c.site);
+         realm.stock[2],realm.stock[3],town.plans.size(),c.site);
       for(int id:c.selected){if(out.back()!='[')out+=',';out+=std::to_string(id);}
       out+="]";
     }
@@ -131,9 +148,9 @@ class GameActions {
   }
   void order(){
     Command o;
-    o.verb=Verb(r.number(0,int(Verb::Counter)));
+    o.verb=Verb(r.number(0,int(Verb::Ordnance)));
     switch(o.verb){
-    case Verb::Build: case Verb::Train: case Verb::Research: case Verb::Rally:
+    case Verb::Build: case Verb::Research: case Verb::Rally:
     case Verb::Drop: case Verb::Evacuate: case Verb::Demolish: case Verb::Give:
       throw std::runtime_error("Use projects, contracts and the watch to manage a town");
     case Verb::Direct:throw std::runtime_error("Use look, key and pointer while in first person");
@@ -145,6 +162,7 @@ class GameActions {
              uint8_t(r.number(0,255)),people::Body(r.number(0,1))};
     for(int n=r.number(0,maxSelection);n>0;--n)o.ids.push_back(r.number(0,maxObjects-1));
     r.finish();
+    if(o.verb==Verb::Train&&o.value!=int(Kind::Ram))throw std::runtime_error("Select trained soldiers and an armoury for a battering ram");
     if(o.verb==Verb::Possess){lookup(o.target);c.viewControl.request(o.target);return;}
     if(o.verb==Verb::Relinquish){
       if(c.viewControl.active())c.input({WM_KEYDOWN,'V',{}});
@@ -226,13 +244,14 @@ class GameActions {
       return state();
     }
     if(op=="objects")return objects();
+    if(op=="harbour"){r.finish();return report::harbour(c.world(),s.local);}
     if(op=="council"){r.finish();return report::council(c.world(),c.town(),s.local);}
     if(op=="market"){r.finish();return report::market(c.side(),c.town());}
     if(op=="family"){
       int id=r.number(1,maxObjects-1);r.finish();
       auto actor=c.town().find(id);
       if(!actor)throw std::runtime_error("Choose a resident of your own town");
-      return report::family(c.town(),*actor);
+      return report::family(c.town(),*actor,c.world().objects[id]);
     }
     if(op=="interaction"){
       r.finish();
@@ -249,7 +268,7 @@ class GameActions {
       if(speed!=0&&!s.rate(speed))throw std::runtime_error("Use 0.5, 1, 2 or 4");
       if(pause!=-1)s.pause(pause==1);
     }else if(op=="panel"){
-      int which=r.number(0,int(Page::Leader));r.finish();
+      int which=r.number(0,int(Page::Docks));r.finish();
       c.hud=true;c.setPage(Page(which));
     }else if(op=="select"){
       int id=r.number(0,maxObjects-1);int extend=r.number(0,1);r.finish();

@@ -24,7 +24,7 @@ void Writer::command(const Command& c){
   byte(int(c.ids.size()));
   for(int id:c.ids)small(id);
   if(c.verb==Verb::WallLine)point(c.end);
-  if(c.verb==Verb::Offer||c.verb==Verb::Allocate||c.verb==Verb::Counter)small(c.rate);
+  if(c.verb==Verb::Offer||c.verb==Verb::Relations||c.verb==Verb::Ordnance||c.verb==Verb::Allocate||c.verb==Verb::Counter)small(c.rate);
   if(c.verb==Verb::SwapGarment||c.verb==Verb::Household||c.verb==Verb::War||c.verb==Verb::Errand||c.verb==Verb::Leadership||c.verb==Verb::Counter)integer(c.serial);
   if(c.verb==Verb::Commission||(c.verb==Verb::Counter&&c.value==int(CounterAction::Commission))){
     byte(int(c.style.tier));byte(int(c.style.pattern));byte(int(c.style.dye));byte(c.style.cut);byte(int(c.style.fit));
@@ -72,10 +72,16 @@ Command Reader::command(){
   Command c;
   c.verb=Verb(byte());c.value=small();c.target=small();c.p=point();c.append=byte()!=0;
   auto n=byte();
-  if(n>maxSelection||c.verb>Verb::Counter||(c.verb==Verb::Counter&&c.value>=int(CounterAction::Count)))throw Error{};
+  if(n>maxSelection||c.verb>Verb::Ordnance||
+     (c.verb==Verb::Justice&&c.value>=int(Justice::Count))||
+     (c.verb==Verb::Relations&&c.value>=int(Relations::Count))||
+     (c.verb==Verb::Fishery&&c.value>=int(Fishery::Count))||
+     (c.verb==Verb::Ordnance&&c.value>=int(Ordnance::Count))||
+     (c.verb==Verb::Counter&&c.value>=int(CounterAction::Count))||
+     (c.verb==Verb::FieldOrder&&c.value>=int(FieldOrder::Count)))throw Error{};
   c.ids.reserve(n);for(int i=0;i<n;i++)c.ids.push_back(small());
   if(c.verb==Verb::WallLine)c.end=point();
-  if(c.verb==Verb::Offer||c.verb==Verb::Allocate||c.verb==Verb::Counter)c.rate=small();
+  if(c.verb==Verb::Offer||c.verb==Verb::Relations||c.verb==Verb::Ordnance||c.verb==Verb::Allocate||c.verb==Verb::Counter)c.rate=small();
   if(c.verb==Verb::SwapGarment||c.verb==Verb::Household||c.verb==Verb::War||c.verb==Verb::Errand||c.verb==Verb::Leadership||c.verb==Verb::Counter){auto serial=integer();if(serial>1000000000)throw Error{};c.serial=int(serial);}
   if(c.verb==Verb::Commission||(c.verb==Verb::Counter&&c.value==int(CounterAction::Commission))){
     c.style={people::Quality(byte()),people::Pattern(byte()),people::Dye(byte()),byte(),people::Body(byte())};

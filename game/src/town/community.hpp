@@ -1,12 +1,16 @@
 #pragma once
 #include "ledger.hpp"
 #include "ambitions.hpp"
+#include "armoury.hpp"
+#include "bandits.hpp"
+#include "personal.hpp"
 
 namespace battle::rts {
 // Only an authoritative Session owns a Community. Guests receive a private
 // ledger and the currently visible part of the world.
 class Community {
 public:
+  void spentStone(Object&);
   static constexpr int day=120*tickRate;
   static int hour(int tick){return (6+24*(tick%day)/day)%24;}
   static void found(World&);
@@ -23,13 +27,36 @@ public:
   void step();
   void disconnect(int player);
   const TownView& view(int player)const{return towns[player];}
+  const Bandits& banditFactions()const{return bands;}
   const Exchange& exchange()const{return post;}
+  uint64_t scoutDigest(uint64_t sum)const{
+    for(const auto& run:scouts)sum=run.digest(sum);
+    for(const auto& cycle:personalTime)sum=cycle.digest(sum);
+    return bands.digest(sum);
+  }
 
 private:
   friend class World;
   World& w;
   std::array<TownView,players> towns;
   std::array<Ambitions,players> ambitions;
+  std::array<ScoutRun,players> scouts{};
+  std::array<PersonalTime,players> personalTime{};
+  Bandits bands;
+  void outlaw(Resident person);
+  void banditTurn();
+  void outlawLoot(Object&,Object&);
+  void outlawWork(Object&);
+  void scoutTown(int player,TownView&);
+  std::string ordnance(int player,const Command&);
+  std::string fieldOrder(int player,const Command&);
+  std::array<std::vector<int>,players> machines;
+  std::string fitRam(int player,const Command&);
+  void siegeWork(int player);
+  void releaseCrew(int player,int station);
+  void interruptDuty(TownView&,Resident&,Object&);
+  void improvise(TownView&,Resident&,Object&);
+  void fieldService(int player,TownView&);
   Exchange post;
   std::array<Controller,players> controllers{};
   std::string control(int player,const Command&);
@@ -40,6 +67,7 @@ private:
   Resource kitchen(int player,const TownView&,bool& timber)const;
   void relinquish(int player);
   void driveResident(Object&);
+  void retaliate(Object&,const Object&);
   void operate(Resident&,Object&,bool personal);
   void fight(Object&,Controller&);
   int defend(Object& victim,Object& striker,int damage,bool projectile,Point release);
@@ -65,11 +93,33 @@ private:
     int available(const Object& site)const{return std::max(0,site.amount-uncut[site.id]);}
     void record(const Resident&,const Object&,int sign=1);
   };
+  bool personalTurn(TownView&,Resident&,Object&,HarvestClaims&);
   bool accept(Resident&,Object&,Job,int site,bool personal=false,int customer=0,const HarvestClaims* claims=nullptr);
   void finishStation(Resident&,Object&);
   void demobilise(Resident&,Object&);
+  int dischargeSite(const Object&)const;
+  void beginDischarge(Resident&,Object&,int site);
   void leave(Object&);
   void removeDead(int,TownView&);
+  void compactHouseholds(TownView&);
+  void borders();
+  std::string fishery(int player,const Command&);
+  void sail();
+  void settleFleet(int player);
+  void sendHome(Skiff&);
+  void beach(Skiff&);
+  bool fitOut(int player,int port);
+  void net(Skiff&);
+  int landing(int player,Point near)const;
+  void contractBoat(Resident&,Object&);
+  void dispatchBoat(Resident&,Object&);
+  void redirectBoat(int id,const Command&);
+  void pact(int player,int other,bool yes);
+  std::string relations(int,const Command&);
+  void foreignMarket(int,Resident&,Object&);
+  bool migrate(int,Resident&,Object&);
+  void casework(int player,TownView&);
+  std::string justice(int player,const Command&);
   void settleLosses(int player);
   void clearPost(TownView&,Resident&);
 
@@ -137,7 +187,7 @@ private:
   std::vector<Stool> coppice;
   void growTimber();
   void breed(int,Point,int age);
-  Inventory prices(int,TownView&,Kind);
+  Inventory prices(int,TownView&,Kind,Inventory* publicSale=nullptr);
   TradeRequest relief(int player,const TownView&,int cash=-1)const;
   TradeRequest grainRelief(int player,const TownView&,int purse)const;
   TradeRequest purchase(int player,const TownView&,Resource,int need,int purse,int minimum=1)const;
@@ -178,6 +228,8 @@ private:
 
   int visibleForces(int observer,int defendingTeam,Point centre,float radius) const;
   void observeStores(int player);
+  void signExpedition(TownView&,Resident&,Object&);
+  void finishExpedition(TownView&,Resident&,Object&);
   void muster(int player,const std::vector<int>&,Point);
   static bool atStore(const Object&,const Object&);
   const Object* observedStore(const WarCouncil&) const;

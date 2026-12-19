@@ -15,20 +15,29 @@ server = FastMCP("hearth-and-levy", instructions=(
     "not completion. Check the next game tick and message for the host's decision. Coordinates are world x,z "
     "in metres or viewport pixels measured from top left. All actions stay inside the game."))
 game = Game()
-PAGES = "none town residents contracts market projects accounts inventory clothing help menu skills fields watch households trader war leader".split()
+PAGES = "none town residents contracts market projects accounts inventory clothing help menu skills fields watch households trader war leader orders armoury relations justice docks".split()
 OBJECTS = {key: n for n, key in enumerate(
-    "worker guard spear bowman champion trader ram town house farm mine barracks range market smithy tower workshop wall tree berries rock ore post crag pasture weaver tannery tailor hall manor palisade gate".split())}
+    "worker guard spear bowman champion trader ram town house farm mine barracks range market smithy tower workshop wall tree berries rock ore post crag pasture weaver tannery tailor hall manor palisade gate camp armoury wharf".split())}
 BUILDINGS = {key: OBJECTS[key] for key in
-             "house farm mine barracks range market smithy tower wall pasture weaver tannery tailor hall manor palisade gate".split()}
+             "house farm mine barracks range market smithy tower wall pasture weaver tannery tailor hall manor palisade gate armoury wharf".split()}
 VERBS = (
     "go advance patrol hold stop target build train research cancel rally buy sell drop evacuate demolish "
     "surrender give formation project pledge assign release reserve charter time_off trade_policy plan "
     "cancel_plan offer withdraw take_offer commission clear_commission crop_plan allocate swap_garment household "
-    "watch wall_line trade_office possess direct relinquish war errand leadership counter").split()
+    "watch wall_line trade_office possess direct relinquish war errand leadership counter "
+    "field_order justice relations fishery ordnance").split()
 TOWN_VERBS = {name: n for n, name in enumerate(VERBS)
               if name not in {"build", "train", "research", "rally", "drop", "evacuate", "demolish", "give", "direct"}}
-JOBS = "auto build food timber stone ore smith watch trade archer shepherd weave tan tailor sow cook explore".split()
-GOODS = "food wood stone gold ore kit wool cloth hide leather dye wheat barley peas hat shirt legwear boots".split()
+JOBS = "auto build food timber stone ore smith watch trade archer shepherd weave tan tailor sow cook fish explore".split()
+ARMS = "sword war_spear bow shield hide_coat gambeson mail plate".split()
+GOODS = ("food wood stone gold ore sword wool cloth hide leather dye wheat barley peas "
+         "war_spear bow shield hide_coat gambeson mail plate fish club pebble hat shirt legwear boots").split()
+FIELD = "move advance attack hold patrol halt muster arm recall release".split()
+ROLES = "none levy sword spear archer scout fists club stones".split()
+JUSTICE = "pardon restitution exile".split()
+TRAVEL = "stay visit settle".split()
+FISHERY = "launch fish return resume".split()
+ORDNANCE = "borrow return purchase commission household equip stow".split()
 RECALL = {f"alt+{n}": n for n in range(1, 5)}
 KEYS = {"space": 32, "esc": 27, "tab": 9, "home": 36, "shift": 16, "ctrl": 17, "enter": 13,
         "plus": 187, "minus": 189, "left": 37, "up": 38, "right": 39, "down": 40,
@@ -37,12 +46,14 @@ KEYS = {"space": 32, "esc": 27, "tab": 9, "home": 36, "shift": 16, "ctrl": 17, "
 
 
 @server.tool()
-def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster"] = "plains",
-               seed: int = 913, rivals: int = 1, paused: bool = False,
+def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster", "estuary"] = "plains",
+               seed: int = 913, rivals: int | None = None, paused: bool = False,
                faction: Literal["medieval", "rome", "greek"] = "medieval",
                first_rival: Literal["medieval", "rome", "greek", "barbarian"] | None = None,
                speed: float = 4) -> dict[str, Any]:
     """Start a visible solo playtest. MCP tests default to 4x. Ordinary play starts at 1x."""
+    if rivals is None:
+        rivals = 3 if map_name in ("estuary", "muster") else 1
     if seed not in range(2**32) or rivals not in (1, 2, 3) or speed not in (.5, 1, 2, 4):
         raise ValueError("Set a 32-bit seed, 1 to 3 rivals and speed 0.5, 1, 2 or 4")
     args = ["--map", map_name, "--seed", str(seed), "--rivals", str(rivals), "--faction", faction]
@@ -55,7 +66,7 @@ def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "m
 @server.tool()
 def game_lan(mode: Literal["host", "join"], address: str = "", port: int = 27770, name: str = "Player",
              faction: Literal["medieval", "rome", "greek"] = "medieval",
-             map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster"] = "plains",
+             map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster", "estuary"] = "plains",
              seed: int = 913, speed: float = 4, loopback: bool = False) -> dict[str, Any]:
     """Open a visible LAN lobby. Host listens on the chosen game port. Join takes the host IPv4.
     Run a separate MCP server per player. Hosts default to 4x for testing. Use loopback for one-PC tests.
@@ -191,6 +202,11 @@ def look(yaw_degrees: float, pitch_degrees: float = 0) -> dict[str, Any]:
 def catalogue() -> dict[str, Any]:
     """Discover names and numeric IDs for orders, projects and panels. Lists are indexed from zero."""
     return dict(pages=PAGES, buildings=BUILDINGS, objects=OBJECTS, verbs=TOWN_VERBS, jobs=JOBS, goods=GOODS, keys=[*KEYS, *RECALL],
+                field_order=FIELD, roles=ROLES, justice=JUSTICE, relations=["free_trade", "travel"], travel=TRAVEL,
+                journeys=["home", "outward", "meeting", "inward"], ordnance=ORDNANCE, arms=ARMS, fishery=FISHERY,
+                sailing=["fitting", "moored", "outward", "nets", "inward"],
+                war_block="none consent defence_only home_threat troops funds trade no_target".split(),
+                war_outcome="none relieved recalled alarm losses empty timeout captured treaty outnumbered".split(),
                 seats=["open", "human", "easy", "normal", "hard", "closed"],
                 factions=["medieval", "rome", "greek", "barbarian"],
                 charters=["reciprocal", "wages", "commons"],
@@ -230,6 +246,98 @@ def order(verb: str, value: int = 0, target: int = 0, ids: list[int] | None = No
         raise ValueError("Choose a town verb from catalogue")
     return game.command("order", TOWN_VERBS[verb.lower()], value, target, x, z, end_x, end_z, rate,
                         serial, style.tier, style.pattern, style.dye, style.cut, style.fit, len(ids), *ids)
+
+
+@server.tool()
+def field_order(action: Literal["move", "advance", "attack", "hold", "patrol", "halt", "muster", "arm", "recall", "release"],
+                ids: list[int] | None = None, everyone: bool = False,
+                role: Literal["levy", "sword", "spear", "archer", "scout", "fists", "club", "stones"] | None = None,
+                target: int = 0, x: float | None = None, z: float | None = None) -> dict[str, Any]:
+    """Override the selected adults or the given IDs. Interrupted work may cost household trust.
+    Set everyone to command the town. Arm filters the town to eligible recruits for the requested role.
+    Fists are immediate. Club uses one wood and stones split one stone into six throws.
+    Wait until equipping clears or issue an immediate attack to interrupt assembly.
+    Move, advance and patrol take coordinates. Attack takes a visible enemy ID. Release returns loans."""
+    if (action == "arm") != (role is not None) or (action == "attack") != (target > 0) or target < 0:
+        raise ValueError("Use role only for arm and a positive target only for attack")
+    located = action in ("move", "advance", "patrol")
+    if located != (x is not None) or located != (z is not None):
+        raise ValueError("Use both x and z only for move, advance or patrol")
+    if everyone:
+        if ids is not None:
+            raise ValueError("Choose either everyone or explicit IDs")
+        residents = visible_objects("residents", limit=200)["items"]
+        ids = [p["id"] for p in residents if p["commandable"]
+               and (role not in ("sword", "spear", "archer") or p["can_train"])]
+    elif ids is None:
+        ids = game_state()["selected"]
+    if not ids or len(ids) != len(set(ids)):
+        raise ValueError("Select eligible residents with distinct IDs")
+    return order("field_order", FIELD.index(action), ROLES.index(role) if role else target,
+                 ids, x if located else 0, z if located else 0)
+
+
+@server.tool()
+def equipment(action: Literal["borrow", "return", "purchase", "commission", "household", "equip", "stow"],
+              item: str, resident: int = 0, amount: int = 0) -> dict[str, Any]:
+    """Order one article from catalogue arms. Purchase uses the resident's purse and household uses family money.
+    Set amount to the current market_book price for either purchase. Commission sets a public stock goal of
+    zero to 32 with no resident. Loans and purchases require travel. Equip and stow use private possessions."""
+    if item not in ARMS or resident < 0 or (action == "commission") != (resident == 0):
+        raise ValueError("Choose an arms item and a resident except when commissioning stock")
+    if action == "commission":
+        if not 0 <= amount <= 32:
+            raise ValueError("Set a stock goal of 0 to 32")
+    elif action in ("purchase", "household"):
+        if amount < 1:
+            raise ValueError("Supply the price from market_book")
+    elif amount:
+        raise ValueError("Set amount only for purchases and commissions")
+    return order("ordnance", ORDNANCE.index(action), GOODS.index(item), [resident] if resident else [], rate=amount)
+
+
+@server.tool()
+def battering_ram(ids: list[int] | None = None, armoury: int = 0) -> dict[str, Any]:
+    """Build a ram with three trained soldiers from the selection or supplied IDs.
+    The host chooses an idle armoury unless given its ID. Order one crew member to move the ram."""
+    group = ids if ids is not None else game_state()["selected"]
+    if len(group) < 3 or len(group) != len(set(group)):
+        raise ValueError("Select at least three distinct soldiers")
+    return game.command("order", VERBS.index("train"), OBJECTS["ram"], armoury,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, len(group), *group)
+
+
+@server.tool()
+def diplomacy(slot: int, policy: Literal["propose", "withdraw", "stay", "visit", "settle"]) -> dict[str, Any]:
+    """Propose or accept reciprocal free trade with a slot, or withdraw. After signing, choose whether
+    your residents stay, visit the other market or may move permanently. Read town_council for responses."""
+    if slot not in range(4):
+        raise ValueError("Supply a town slot from 0 to 3")
+    if policy in TRAVEL:
+        return order("relations", 1, slot, rate=TRAVEL.index(policy))
+    return order("relations", 0, slot, rate=int(policy == "propose"))
+
+
+@server.tool()
+def justice(resident: int, action: Literal["pardon", "restitution", "exile"]) -> dict[str, Any]:
+    """Decide a current offence or debt. Exile expels the person permanently and can strengthen a bandit camp."""
+    return order("justice", JUSTICE.index(action), ids=[resident])
+
+
+@server.tool()
+def harbour() -> dict[str, Any]:
+    """Survey a landing near town, or inspect your wharves, skiff positions, crew, catch and return orders."""
+    return game.command("harbour")
+
+
+@server.tool()
+def fishing(wharf: int, action: Literal["launch", "fish", "return", "resume"],
+            x: float | None = None, z: float | None = None) -> dict[str, Any]:
+    """Launch a skiff for 24 timber, mark reachable surveyed water, recall and hold, or resume automatic fishing.
+    Assign a fisher through order with verb assign and the fish job index. Only fish takes x,z."""
+    if (action == "fish") != (x is not None) or (action == "fish") != (z is not None):
+        raise ValueError("Supply both coordinates for a fishing ground only")
+    return order("fishery", FISHERY.index(action), wharf, x=x or 0, z=z or 0)
 
 
 @server.tool()

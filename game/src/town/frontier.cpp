@@ -1,5 +1,6 @@
 #include "community.hpp"
 #include "layout.hpp"
+#include "perimeter.hpp"
 
 namespace battle::rts {
 using enum Kind;
@@ -80,8 +81,8 @@ constexpr Holding holdings[]{
   {House,{18.93f,-25.09f},eastLane},
   {House,{19.67f,-12.11f},eastLane},
   // Two rows separated by the glade at the coppice edge.
-  {House,{15.76f,12.77f},southLane},
-  {House,{20.62f,12.15f},southLane},
+  {House,{15.56f,12.77f},southLane},
+  {House,{20.f,12.15f},southLane},
   {House,{14.28f,20.24f},southLane},
   {House,{19.44f,19.46f},southLane},
   {House,{2.31f,15.31f},southHeathLane},
@@ -156,6 +157,7 @@ void World::frontier(int player) {
   // stems come from the original timber budget.
   int trees=woodland?30:5;
   auto plant=[&](Point p,float gap){
+    if(!perimeter(config).clear(district.local(p),spec(Tree).radius+.72f))return false;
     for(int id=side.base;id<int(objects.size());++id){
       const auto& other=objects[id];
       if((other.p-p).sq()<sq(other.radius()+spec(Tree).radius+gap))return false;
@@ -179,9 +181,9 @@ void World::frontier(int player) {
   }
   // A deep gable or an unusually close neighbour can occupy one of the
   // inner spots. Move the remaining stems uphill, preserving the yield.
-  for(int n=0;n<16&&trees;++n){
-    float a=(64.f+5.4f*(n%8)+jitter(.54f))*pi/180;
-    float r=34.34f+2.91f*(n/8)+jitter(.32f);
+  for(int n=0;n<24&&trees;++n){
+    float a=(58.f+5.4f*(n%12)+jitter(.54f))*pi/180;
+    float r=34.34f+2.91f*(n/12)+jitter(.32f);
     plant(at(r*std::cos(a),r*std::sin(a)),.27f);
   }
 

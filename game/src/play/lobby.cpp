@@ -61,12 +61,14 @@ void Council::matchRules(float y){
   };
   g.label(117,y+8,"MAP");
   g.text(582,y+8,s.muster?"12 days of work. Armies begin in the field."
+                          :s.map==Map::Estuary?"Fish the coast. Control the river crossings."
                          :frontier?"Established towns compete for scarce supplies."
                                   :"Choose Frontier for towns or Muster for armies.",
          frontier?gold:muted,Font::Tiny,Aln::Right);
   // Muster uses Frontier's geography and economy. Changing the opening
   // also invalidates readiness so guests can review the terms.
-  constexpr float widths[]{73,74,108,94,88};
+  constexpr float widths[]{62,59,95,76,72,66};
+  static_assert(std::size(widths)==int(Map::Count)+1);
   float x=117;
   for(int i=0;i<=int(Map::Count);++i){
     const bool muster=i==int(Map::Count);
@@ -75,7 +77,7 @@ void Council::matchRules(float y){
       auto& options=session.settings;
       if(options.map==chosenMap&&options.muster==muster)return;
       if(!limitChosen)options.limit=chosenMap==Map::Frontier?200:120;
-      if(muster&&session.mode==Mode::Local)localRivals=players-1;
+      if((muster||chosenMap==Map::Estuary)&&session.mode==Mode::Local)localRivals=players-1;
       options.map=chosenMap;
       options.muster=muster;
       publish();
@@ -119,6 +121,7 @@ void Council::lobby(){
              mode==Mode::Connecting?"Connecting":"Town lobby";
   g.label(191,y+46,headingText);
   g.text(188,y+88,"Hearth & Levy",cream,Font::Large);
+  g.label(581,y+46,"0.1 ALPHA",brass,Aln::Right);
   g.rect({117,y+139,465,1},line);
   if(session.restoring()){
     const int percent=session.restorePercent();
@@ -291,16 +294,16 @@ void Council::help(){
     {"J","Volunteer for an errand"},{"V","Take over a resident"},
     {"Click a building","Inspect the site"},{"9","Show controls"}};
   static constexpr Help orders[]{
-    {"Click or drag","Select residents"},{"Shift + click","Change selection"},
+    {"Click / Shift + click","Select / Change group"},{"B / Ctrl + A","Orders / Everyone"},
+    {"M / R","Militia / Stand down"},{"X / Ctrl + R","Stop / Recall"},
     {"Right-click","Move, work or attack"},{"Ctrl + right-click","Advance and engage"},
-    {"P then click / H","Patrol / Hold"},{"X / R","Recall / Release"},
-    {"F","Follow a resident"},{"G / Shift + G","Watch / War council"},
+    {"P then click / H","Patrol / Hold"},{"G / Shift + G","Watch / War council"},
     {"Ctrl / Alt + 1 to 4","Save / Recall group"},{"F1 through F4","Roster formation"}};
   static constexpr Help eyes[]{
     {"W A S D / Shift","Walk / Sprint"},{"Hold E at a site","Work for the town"},
     {"Hold F by a resource","Gather for yourself"},{"R at a door","Browse the counter"},
     {"Scroll / arrows","Change item"},{"E / F / Q","Choose a listed action"},
-    {"Left mouse","Strike or draw bow"},{"Hold left, release","Power attack or shoot"},
+    {"Left mouse","Strike, throw or draw"},{"Hold left, release","Power attack or shoot"},
     {"Right mouse","Guard or cancel draw"},{"V","Return to town"}};
   static constexpr Section subjects[]{
     {"View","CAMERA & TIME",view},{"Town","PEOPLE & STORES",townKeys},
@@ -323,7 +326,7 @@ void Council::help(){
   constexpr std::string_view hints[]{
     "Only the host can change the shared clock.",
     "Your bag, home and town hold separate goods.",
-    "Drag a wall plan to connect several sections.",
+    "Drag to select a group. F follows one resident.",
     "Stand still and face the work to see the prompt."};
   g.text(42,605,hints[helpCategory],muted,Font::Tiny);
   button({42,625,349,30},"Back to town",[this]{setPage(Page::None);});

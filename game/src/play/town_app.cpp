@@ -2,6 +2,7 @@
 #include "architecture.hpp"
 #include "daylight.hpp"
 #include "council.hpp"
+#include "map_surface.hpp"
 #include "game_link.hpp"
 #include "rts/woodland.hpp"
 #include "rts/session.hpp"
@@ -52,8 +53,9 @@ struct Options {
         if(value=="plains")settings.map=Map::Plains;
         else if(value=="ridge")settings.map=Map::Ridge;
         else if(value=="crossroads")settings.map=Map::Crossroads;
+        else if(value=="estuary")settings.map=Map::Estuary;
         else if(value=="frontier"||settings.muster)settings.map=Map::Frontier;
-        else throw std::runtime_error("Choose plains, ridge, crossroads, frontier or muster");
+        else throw std::runtime_error("Choose plains, ridge, crossroads, frontier, estuary or muster");
       }
       else if(arg=="--rivals"){
         const auto value=next();
@@ -162,7 +164,7 @@ struct Options {
       }else throw std::runtime_error("Unknown town option "+std::string(arg));
     }
     if(!explicitLimit&&settings.map==Map::Frontier)settings.limit=200;
-    if(start&&!host&&join.empty()&&settings.muster&&!rivals)rivals=players-1;
+    if(start&&!host&&join.empty()&&(settings.muster||settings.map==Map::Estuary)&&!rivals)rivals=players-1;
     if(rivals){
       if(!start||host||!join.empty())throw std::runtime_error("--rivals needs a local game started with --screen town");
       configureLocalRivals(settings,rivals);
@@ -221,7 +223,7 @@ int chooseResident(Session& game,Kind role){
   for(const auto& r:game.ledger()->adults){
     const auto& u=w.objects[r.id];
     if(!w.valid(r.id)||r.fitting||r.visit.carrying()||(role!=Kind::Count&&role!=u.kind))continue;
-    if(!u.inside&&!u.load&&!r.agreement.kit)return r.id;
+    if(!u.inside&&!u.load&&!r.agreement.training())return r.id;
     if(!fallback)fallback=r.id;
   }
   return fallback;
@@ -285,7 +287,7 @@ int playTown(int argc,char** argv){
       const bool bow=o.role==Kind::Bowman;
       session.command({Verb::WatchPlan,int(bow?WatchRule::Archers:WatchRule::Guards),2});
       session.command({Verb::Pledge,int(bow?Job::Archer:Job::Watch),2});
-      session.command({Verb::Reserve,int(Resource::Kit),3});
+      session.command({Verb::Reserve,int(Resource::Sword),3});
       session.command({Verb::Reserve,int(Resource::Wood),155});
     }
     // Setup exercises ordinary host commands, including serial checks.
@@ -391,11 +393,12 @@ int playTown(int argc,char** argv){
     if(s.subject)land.focus(float(s.lens.eye[0]),float(s.lens.eye[2]));
     else land.focus(float(s.cam.target[0]),float(s.cam.target[2]));
     wood.update(world,alpha,local);
-    s.cam.target[1]=heightAt(float(s.cam.target[0]),float(s.cam.target[2]))+(playing?1.4f:1.83f);
+    const Point focus{float(s.cam.target[0]),float(s.cam.target[2])};
+    s.cam.target[1]=playing?mapSurface(world.config,focus)+1.4f:heightAt(focus.x,focus.z)+1.83f;
     frame.camera=s.cam;
     frame.time=(world.tick+alpha)*tickSeconds;
     scene.samples=s.subject?(o.samples>0?unsigned(o.samples):3u):overheadSamples;
-    scene.draw(world,local,alpha,s,council.selected);
+    scene.draw(world,local,alpha,s,council.selected,session.ledger());
     Architecture::draw(scene,world,local,s,alpha);
     crowd=scene.finish();
     frame.crowd=&crowd;

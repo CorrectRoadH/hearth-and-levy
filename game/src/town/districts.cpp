@@ -1,6 +1,8 @@
 #include "layout.hpp"
+#include "perimeter.hpp"
 #include "leadership.hpp"
 #include "rts/homes.hpp"
+#include "rts/hydrology.hpp"
 
 namespace battle::rts {
 using enum Kind;
@@ -9,7 +11,7 @@ enum class Quarter { Homes, Market, Workshops, Fields, Watch, Mines };
 Quarter quarter(Kind k){
   if(residence(k))return Quarter::Homes;
   if(k==Farm||k==Pasture)return Quarter::Fields;
-  if(k==Barracks||k==Range||k==Tower)return Quarter::Watch;
+  if(k==Barracks||k==Range||k==Tower||k==Armoury)return Quarter::Watch;
   if(k==Depot)return Quarter::Mines;
   if(k==Market||k==Tailor)return Quarter::Market;
   return Quarter::Workshops;
@@ -74,8 +76,23 @@ constexpr Point watch[]{{12.39f,0},{13.42f,-3.81f},{13.56f,-8.42f},
 constexpr Point croft[]{{-5.66f,3.79f},{-4.63f,7.18f},{-4.37f,10.74f},
   {-9.73f,10.59f},{-15.22f,10.82f},{-20.57f,10.94f}};
 constexpr Point heath[]{{-5.66f,3.79f},{-8.15f,3.42f},{-13.41f,3.87f},
-  {-18.72f,4.06f},{-24.04f,3.61f},{-28.11f,3.27f},{-29.65f,7.57f},
-  {-29.12f,12.86f},{-27.86f,18.32f},{-25.4f,23.4f}};
+  {-18.72f,4.06f},{-24.04f,3.61f},{-22.79f,5.52f},{-22.f,8.41f},
+  {-22.12f,11.23f},{-23.59f,16.35f},{-22.78f,21.54f}};
+constexpr Point outerCorner{-26.13f,10.16f};
+
+// A separate ward grows along the far side of the western gate. The first
+// frontages face the through street, then the side streets take the overflow.
+constexpr Point borough[]{{-18.72f,4.06f},{-24.04f,3.61f},{-29.4f,2.34f},
+  {-32.75f,1.84f},{-36.6f,1.84f},{-41.55f,1.74f},{-46.71f,1.29f},
+  {-51.91f,1.56f},{-57.27f,1.84f}};
+constexpr Point northRow[]{{-36.6f,1.84f},{-40.13f,1.77f},{-40.23f,-3.42f},
+  {-41.16f,-7.92f},{-46.55f,-8.64f},{-51.93f,-8.21f},{-56.96f,-7.36f}};
+constexpr Point southRow[]{{-36.6f,1.84f},{-40.13f,1.77f},{-40.42f,6.81f},
+  {-41.43f,11.32f},{-46.67f,12.26f},{-52.17f,12.12f},{-57.31f,11.24f}};
+// Once the first plots are farmed, new fields line the outside approach
+// to the agricultural gate. The middle of the road is left for carts.
+constexpr Point farmRoad[]{{-2.37f,-6.77f},{-3.43f,-11.28f},{-3.54f,-17.05f},
+  {-3.54f,-22.61f},{-3.16f,-28.67f},{-1.97f,-34.99f},{-.76f,-41.31f}};
 
 // The established town can extend the headland beyond its last field.
 // Keep an outer market near the junction with the farmhouses and farms.
@@ -83,9 +100,9 @@ constexpr Point headland[]{{-7.72f,-20.16f},{-10.44f,-19.76f},
   {-10.58f,-23.46f},{-10.07f,-27.32f},{-15.6f,-27.63f},
   {-21.13f,-27.38f},{-26.6f,-26.35f}};
 constexpr Point eastFields[]{{2.33f,-20.06f},{6.24f,-20.84f},{9.52f,-21.43f},
-  {9.85f,-24.5f},{10.04f,-28.06f},{12.14f,-29.61f},{17.48f,-29.59f},{23.06f,-28.47f}};
-constexpr Point upperFields[]{{-10.07f,-27.32f},{-9.8f,-31.3f},{-9.05f,-34.57f},
-  {-4.93f,-35.19f},{.92f,-35.05f},{6.56f,-34.41f}};
+  {9.85f,-24.5f},{10.04f,-28.06f},{12.65f,-28.42f},{18.22f,-28.19f},{21.44f,-27.54f}};
+constexpr Point upperFields[]{{-10.07f,-27.32f},{-9.8f,-31.3f},{-9.75f,-36.74f},
+  {-9.75f,-40.07f},{-9.12f,-45.91f},{-7.61f,-52.23f},{-6.04f,-58.62f}};
 constexpr Point crofts[]{{-13.86f,-19.41f},{-20.5f,-19.46f},
   {-24.63f,-18.21f},{-27.39f,-14.33f},{-28.46f,-9.22f},
   {-27.87f,-3.66f},{-28.11f,3.27f}};
@@ -107,7 +124,7 @@ void reserve(std::vector<Lane>& streets,const District& d){
 
 std::vector<Parcel> parcels(Kind k,uint32_t seed,bool established){
   std::vector<Parcel> lots;
-  lots.reserve(18);
+  lots.reserve(36);
   // A frontage is a station on a measured length of street. Neighbouring
   // parcels share a bearing. Shallow, seeded setbacks vary their eaves.
   auto add=[&](std::span<const Point> road,float station,float side,float order){
@@ -125,10 +142,9 @@ std::vector<Parcel> parcels(Kind k,uint32_t seed,bool established){
       add(headland,5.02f,1,1);
       add(headland,6.f,1,2);
       add(eastFields,5.08f,-1,1);
-      add(eastFields,6.24f,-1,2);
-      add(upperFields,2.95f,-1,3);
-      add(upperFields,4.f,-1,4);
-      add(upperFields,5.f,-1,5);
+      add(eastFields,6.08f,-1,2);
+      add(crofts,1.87f,1,1);
+      add(crofts,3.42f,1,3);
     }else if(k==Market){
       add(crofts,1.43f,-1,0);
       add(heath,7.48f,-1,0);
@@ -159,6 +175,7 @@ std::vector<Parcel> parcels(Kind k,uint32_t seed,bool established){
     }
   }else if(k==Market){
     lots.push_back({marketCorner,Point{.08f,1}.unit(),homes,0});
+    lots.push_back({outerCorner,Point{1.f,.04f}.unit(),heath,1});
     add(homes,3.56f,1,1);
     add(homes,4.07f,-1,1);
     add(croft,4.07f,-1,1);
@@ -182,11 +199,22 @@ std::vector<Parcel> parcels(Kind k,uint32_t seed,bool established){
     add(craft,6.54f,-1,k==Weaver?0.f:2.f);
     add(craft,7.72f,-1,k==Tannery?0.f:3.f);
     add(craft,8.91f,-1,4);
-  }else if(k==Barracks||k==Range||k==Tower){
+  }else if(k==Barracks||k==Range||k==Tower||k==Armoury){
     add(gate,.49f,1,0);
     add(gate,.32f,-1,1);
     add(watch,4.44f,1,2);
     add(watch,2.91f,-1,3);
+  }
+  if(residence(k)||k==Market){
+    for(int n=0;n<4;++n)for(float side:{1.f,-1.f}){
+      add(borough,5.f+n,side,3.f+n);
+      if(established)add(side>0?northRow:southRow,3.f+n,side,6.f+n);
+    }
+  }else if(k==Farm||k==Pasture){
+    for(int n=0;n<3;++n)for(float side:{1.f,-1.f}){
+      if(established)add(upperFields,4.f+n,side,3.f+n);
+      else add(farmRoad,4.f+n,side,5.f+n);
+    }
   }
   return lots;
 }
@@ -210,6 +238,8 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
   const TownGoal goal=leader.resident?leader.current:TownGoal::Auto;
   auto streets=nearbyStreets(w,player,origin);
   const bool frontier=w.config.map==Map::Frontier;
+  const auto& ring=perimeter(w.config);
+  const bool newWard=(zone==Quarter::Homes||kind==Market)&&extendBorough(w,player);
   const auto lots=parcels(kind,w.config.seed,frontier);
   if(!frontier)reserve(streets,d);
   std::vector<Point> neighbours;
@@ -249,6 +279,13 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
     if(frontageLot){
       const Point lot=lots[n].p;
       where=d.at(lot.x,lot.z);
+    }else if(newWard&&n>=320&&n<384){
+      // Infill the outer ward separately. A single search centred on
+      // the keep can only reach the inside bank of the old rampart.
+      const float angle=n*2.399963f+cycle;
+      const float x=.5f*(ring.west+ring.outer)+std::cos(angle)*(5.f+n%8);
+      const float z=Proposal::spacing+std::sin(angle)*(frontier?1.4f:1.f)*(5.f+n%9);
+      where=d.at(x,z);
     }else if(extension&&n<64){
       auto lot=shops.frontageLot(n,square,n*2.399963f+random(salt));
       where=d.at(lot.x,lot.z);
@@ -261,6 +298,7 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
     const Point p=d.local(where);
     float score=.31f*distance(where,origin)+.66f*distance(p,focus)+1.42f*random(salt+n);
     if(extension)score*=.19f;
+    if(newWard&&ring.borough(p)&&!extension)score-=22.f;
     if(frontageLot){
       // A frontage may use a closer legal spacing than an isolated
       // building since its access and road are reserved in advance.
@@ -286,6 +324,8 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
     if(zone==Quarter::Market)
       score-=std::min(3.5f,junction)*(goal==TownGoal::Trade?1.63f:1.f);
     if(shops.stalls.empty()&&kind!=Market&&distance(p,square)<r+spec(Market).radius+.62f)score+=38;
+    if(!frontier&&shops.stalls.size()<=1&&kind!=Market&&
+       distance(p,outerCorner)<r+spec(Market).radius+.62f)score+=36;
     // When a town has already filled its farm lanes, use an outer
     // headland before turning a busy entrance or trading yard into a field.
     if(extendFields&&p.z>-17)score+=35;
@@ -325,6 +365,10 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
 }
 
 float streetFacing(const World& w,const Object& building){
+  if(building.owner<0||building.owner>=players)return building.angle;
+  if(building.kind==Wharf){
+    if(auto landing=berth(w.config,building.p))return landing->heading;
+  }
   const District d(w.sides[building.owner].capital);
   Point p=d.local(building.p);
   const auto lot=address(w,building);
@@ -349,7 +393,7 @@ float streetFacing(const World& w,const Object& building){
   Point to=destination-building.p;
   float aim=std::atan2(to.x,to.z);
   if(!residence(building.kind))return aim;
-  const auto faction=w.config.slots[building.owner].faction;
+  const auto faction=w.faction(building.owner);
   auto door=homeDoor(building,faction)-building.p;
   for(int n=0;n<20;++n){
     float a=aim+((n+1)/2)*(n%2?.31416f:-.31416f);

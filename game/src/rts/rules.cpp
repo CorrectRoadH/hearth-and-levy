@@ -34,7 +34,10 @@ constexpr Spec catalogue[]{
  {"Hall house",{0,88,18,0},19,490,2.54f,0,0,0,2,0,"A five-person home with room for 64 goods."},
  {"Manor",{0,138,64,0},29,780,3.26f,0,0,0,3,0,"A large six-person home with a private store of 108 goods."},
  {"Palisade",{0,4,0,0},2,156,.96f,0,0,0,1,0,"Quick timber cover. Drag a line and leave two sections for a gate."},
- {"Timber gate",{0,16,0,0},8,312,1.84f,0,0,0,2,0,"Lets traffic through in peace. Closes under threat once the entrance is clear."}
+ {"Timber gate",{0,16,0,0},8,312,1.84f,0,0,0,2,0,"Lets traffic through in peace. Closes under threat once the entrance is clear."},
+ {"Outlaw camp",{0,4,0,0},8,210,2.75f,0,0,0,0,0,"Outlaws return here with stolen supplies."},
+ {"Armoury",{0,82,28,0},16,480,2.38f,0,0,0,2,0,"Lend weapons, armour and shields to residents."},
+ {"Fishing wharf",{0,72,12,0},14,350,2.21f,0,0,0,1,0,"Build a skiff and bring fish ashore."}
 };
 static_assert(std::size(catalogue)==kinds);
 constexpr Upgrade advances[]{
@@ -70,15 +73,17 @@ std::string_view bonus(Faction f){
    "Woodcutters work 20% faster. Favours raiders and timber defences."sv}[int(f)];
 }
 std::string_view name(Seat s){return std::array{"Open"sv,"Human"sv,"Easy AI"sv,"Normal AI"sv,"Hard AI"sv,"Closed"sv}[int(s)];}
-std::string_view name(Resource r){return std::array{"Food"sv,"Wood"sv,"Stone"sv,"Gold"sv,"Ore"sv,"Armour"sv,
- "Wool"sv,"Cloth"sv,"Hide"sv,"Leather"sv,"Dye"sv,"Wheat"sv,"Barley"sv,"Peas"sv,"Hat"sv,"Shirt"sv,"Legwear"sv,"Boots"sv}[int(r)];}
+std::string_view name(Resource r){return std::array{"Food"sv,"Wood"sv,"Stone"sv,"Gold"sv,"Ore"sv,"Sword"sv,
+ "Wool"sv,"Cloth"sv,"Hide"sv,"Leather"sv,"Dye"sv,"Wheat"sv,"Barley"sv,"Peas"sv,"Spear"sv,"Bow"sv,"Shield"sv,"Hide coat"sv,"Gambeson"sv,"Mail"sv,"Plate"sv,"Fish"sv,"Wooden club"sv,"Throwing stone"sv,
+ "Hat"sv,"Shirt"sv,"Legwear"sv,"Boots"sv}[int(r)];}
 std::string_view name(Task task){return std::array{"Idle"sv,"Moving"sv,"Advancing"sv,"Patrolling"sv,"Holding"sv,
  "Gathering"sv,"Returning goods"sv,"Building"sv,"Trading"sv,"Attacking"sv,"Taking shelter"sv,"Shearing"sv,"Sowing"sv}[int(task)];}
-std::string_view name(Map map){return std::array{"Plains"sv,"Ridge"sv,"Crossroads"sv,"Frontier"sv}[int(map)];}
+std::string_view name(Map map){return std::array{"Plains"sv,"Ridge"sv,"Crossroads"sv,"Frontier"sv,"Estuary"sv}[int(map)];}
 std::string_view objective(Map map){
   return std::array{"Open grasslands along the trade roads."sv,"Rocky passes guard the richest veins."sv,
    "Trade routes meet around a wooded centre."sv,
-   "Established towns compete over scarce timber and ore."sv}[int(map)];
+   "Established towns compete over scarce timber and ore."sv,
+   "Settle the coast, fish the river and hold the bridges."sv}[int(map)];
 }
 bool needsCharter(Kind k){return k==Champion||k==Workshop||k==Ram;}
 bool trains(Kind b,Kind u){

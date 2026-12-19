@@ -1,4 +1,6 @@
 #include "layout.hpp"
+#include "perimeter.hpp"
+#include "rts/hydrology.hpp"
 
 namespace battle::rts {
 using enum Kind;
@@ -14,6 +16,10 @@ struct Dice {
 Point wayhouse(Point capital){
   return District(capital).at(39.5f,14.5f);
 }
+Point quayPost(Point capital){
+  return District(capital).at(29.f,13.f);
+}
+Point riverPost(float bank){return {41*bank,-24.f};}
 }
 
 void foundingCamp(World& w,int player){
@@ -51,8 +57,8 @@ void foundingCamp(World& w,int player){
   w.spawn(Ore,-1,at(10.48f,8.87f,.22f));
   constexpr Point stand[]{
     {2.4f,9.9f},{5.9f,10.8f},{1.2f,13.4f},{4.4f,14.4f},{8.1f,13.8f},
-    {-1.5f,16.2f},{2.f,17.7f},{5.8f,18.6f},{9.8f,17.1f},{12.1f,13.8f},
-    {-5.78f,18.43f},{-8.94f,18.74f},{-12.36f,18.21f},{-15.4f,20.83f},{-18.8f,19.94f}
+    {-.04f,16.44f},{3.f,17.84f},{6.37f,18.32f},{9.8f,17.1f},{12.1f,13.8f},
+    {-7.62f,18.43f},{-10.94f,18.04f},{-13.96f,18.21f},{-15.4f,26.52f},{-18.8f,25.94f}
   };
   for(auto p:stand)w.spawn(Tree,-1,at(p.x,p.z,.43f));
 
@@ -98,6 +104,38 @@ std::vector<Lane> highways(const Settings& settings) {
       prev=p;
     }
   };
+  if(settings.map==Map::Estuary){
+    for(const auto& crossing:bridges(settings)){
+      roads.push_back({crossing.a,crossing.b,1.62f});
+      for(float bank:{-1.f,1.f}){
+        const Point end=bank<0?crossing.a:crossing.b;
+        const Point junction{35*bank,end.z};
+        roads.push_back({end,junction,1.36f});
+      }
+    }
+    for(int n=0;n<settings.count();++n){
+      const District d(regions[n]);
+      roads.push_back({d.at(3,.84f),d.at(11,0),1.22f});
+      roads.push_back({d.at(11,0),d.at(29,0),1.11f});
+      way(d.at(29,0),quayPost(regions[n]),.94f);
+    }
+    // The crossing never moves with the seed. Old towpaths fork before
+    // each bend and climb away from the flood plain at the widest loops.
+    for(float bank:{-1.f,1.f}){
+      Point post{35*bank,-16.f};
+      Point bend{(bank<0?52.f:39.f)*bank,-63.f};
+      way({35*bank,-106},bend,.93f);
+      way(bend,post,.93f);
+      way(post,riverPost(bank),.87f);
+      way(post,{44*bank,27},.94f);
+      way({44*bank,27},{35*bank,66},.94f);
+      way({35*bank,66},{52*bank,101},.91f);
+      way({52*bank,101},{92*bank,120},.8f);
+      way({35*bank,-106},{61*bank,-168},.91f);
+      way({61*bank,-168},{82*bank,-249},.76f);
+    }
+    return roads;
+  }
   for(int n=0;n<settings.count();++n){
     District d(regions[n]);
     // Stay on the axis through the full gate survey, including the
@@ -154,7 +192,9 @@ std::vector<Lane> highways(const Settings& settings) {
 void hinterland(World& w){
   const auto& config=w.config;
   const bool established=w.managed&&config.map==Map::Frontier;
-  if(config.map==Map::Crossroads){
+  if(config.map==Map::Estuary){
+    for(float bank:{-1.f,1.f})w.spawn(Post,-1,riverPost(bank));
+  }else if(config.map==Map::Crossroads){
     for(float x:{-24.f,24.f})for(float z:{-12.f,12.f})w.spawn(Post,-1,{x,z});
   }else{
     w.spawn(Post,-1,{0,-31});
@@ -162,7 +202,8 @@ void hinterland(World& w){
   }
   if(config.map!=Map::Frontier){
     auto starts=config.startingRegions();
-    for(int n=0;n<config.count();++n)w.spawn(Post,-1,wayhouse(starts[n]));
+    for(int n=0;n<config.count();++n)
+      w.spawn(Post,-1,config.map==Map::Estuary?quayPost(starts[n]):wayhouse(starts[n]));
   }
   const auto roads=highways(config);
   // Keep world generation local as the countryside grows. A candidate
@@ -181,8 +222,16 @@ void hinterland(World& w){
   auto spaceFor=[&](Point p,Kind kind){
     const float radius=spec(kind).radius;
     if(clampToMap(p,radius+1)!=p)return false;
-    for(const auto& side:w.sides)
-      if(side.base&&(p-side.capital).sq()<sq(radius+(established?38.f:27.f)))return false;
+    if(config.map==Map::Estuary&&(!landPassage(config,p,radius+1)||onBridge(config,p)))return false;
+    for(const auto& side:w.sides)if(side.base){
+      const float gap=(p-side.capital).sq();
+      if(gap<sq(radius+(established?38.f:27.f)))return false;
+      if(!w.managed||gap>sq(80.f))continue;
+      const auto& line=perimeter(config);
+      const Point parcel=District(side.capital).local(p);
+      if(!line.clear(parcel,radius+.75f))return false;
+      if(line.borough(parcel)&&parcel.x>line.outer&&std::abs(parcel.z)<(established?23.f:17.f))return false;
+    }
     for(const auto& lane:roads)
       if(lane.gap2(p)<sq(radius+lane.width+.57f))return false;
     int x=index(p.x),z=index(p.z);

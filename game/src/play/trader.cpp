@@ -18,7 +18,7 @@ void Council::trader() {
   residentPicker(*candidate, 177);
   const bool chosen = candidate == trader;
   auto eligible = [this](const Resident &r) {
-    return world().valid(r.id) && !military(world().objects[r.id].kind) && !r.agreement.kit &&
+    return world().valid(r.id) && !military(world().objects[r.id].kind) && !r.agreement.training() &&
            (r.choice == Job::Auto || r.choice == Job::Trade);
   };
   Box action{42, 221, 170, 33};
@@ -76,10 +76,10 @@ void Council::trader() {
     static constexpr const char *descriptions[][2][2] = {
         {{"Meet town and household needs.", "Leave private sales untaxed."},
          {"Buy shortages and sell extra stock.", "Prefer lower prices at known markets."}},
-        {{"Collect 10% on private sales of 5+ coins.", "Minimum 1 coin. Food and crops are exempt."},
+        {{"Collect 10% on private sales of 5+ coins.", "Minimum 1 coin. Meals, crops and fish exempt."},
          {"Sell public surpluses to raise coin.", "Protect seed, food and building reserves."}},
-        {{"Stock four kits beyond unfilled posts.", "Raise demand for stone and materials."},
-         {"Buy kits, stone and ore first.", "Keep military supplies in town."}}};
+        {{"Keep spare weapons and protection.", "Raise demand for stone and materials."},
+         {"Buy weapons, stone and ore first.", "Keep military supplies in town."}}};
     auto &hint = descriptions[int(choice)][!local];
     g.text(42, y + 69, hint[0], cream);
     g.text(42, y + 90, hint[1], muted, Font::Tiny);

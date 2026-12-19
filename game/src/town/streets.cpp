@@ -1,4 +1,5 @@
 #include "layout.hpp"
+#include "perimeter.hpp"
 #include <optional>
 
 namespace battle::rts {
@@ -68,6 +69,9 @@ bool extend(const District& d,const Parcel& lot,const Navigation& nav,
 
 Point shopLanding(const Navigation& nav,const Object& b) {
   Point facing=frontOf(b);
+  // The fish counter and pontoon face the river. Porters and carts
+  // approach via the dry entrance on the opposite side.
+  if(b.kind==Wharf)facing=facing*(-1.f);
   for(int n=0;n<32;++n){
     float a=((n+1)/2)*(n%2?1.f:-1.f)*pi/16;
     auto p=b.p+(facing*std::cos(a)+right(facing)*std::sin(a))*(b.radius()+.87f);
@@ -150,13 +154,24 @@ void World::connectStreets(){
         if(!fields)fields.emplace(nav);
         fields->obstacle(tree.p,.61f);
       }
+      // Survey access to outer fields through the future gates. This is
+      // a separate chart, never a collision or visibility change in play.
+      const auto& ring=perimeter(config);
+      for(const auto& realm:sides){
+        if(!realm.base)continue;
+        const District d(realm.capital);
+        if(!fields)fields.emplace(nav);
+        for(const auto& wing:ring.wing)for(const auto& post:wing)
+          if(post.kind!=Kind::Gate)
+            fields->obstacle(d.at(post.site.x,post.site.z),spec(post.kind).radius);
+      }
     }
     surveyed=true;
     return fields?*fields:nav;
   };
   for(int id:structures){
     auto& b=objects[id];
-    if(!b.alive()||b.owner<0||fortification(b.kind))continue;
+    if(!b.alive()||b.owner<0||b.owner>=players||fortification(b.kind))continue;
     auto& roads=network[b.owner];
     if(roads.empty())roads=trunk;
     auto& path=b.street;

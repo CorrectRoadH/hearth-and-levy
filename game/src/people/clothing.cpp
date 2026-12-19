@@ -10,6 +10,12 @@ V tint(Style s){
 }
 }
 Wardrobe::Garments::Garments(const Assets& a){
+  if(a.has("m-hide")){
+    auto layer=[&](const std::string& base){
+      return Defence{a.id(base),a.id(base+"-arm"),a.id(base+"-cuff")};
+    };
+    hide=layer("m-hide");gambeson=layer("m-gambeson");mail=layer("m-mail");
+  }
   auto series=[&](auto& out,std::string prefix){
     for(size_t i=0;i<std::size(out);i++)out[i]=a.id(prefix+std::to_string(i));
   };
@@ -40,7 +46,8 @@ Clothing Clothing::harness(int id){
 Coverage Clothing::coverage()const{
   bool closed=head==Headwear::Helm||head==Headwear::Visor||head==Headwear::Sallet;
   bool plate=coat==Coat::Plate;
-  return {closed,head!=Headwear::None||outfit.has_value(),plate,plate,gloves==Gloves::Gauntlets,gloves!=Gloves::None};
+  return {closed,head!=Headwear::None||(outfit.has_value()&&coat<Coat::Hide),plate,plate,
+          gloves==Gloves::Gauntlets,gloves!=Gloves::None};
 }
 Wardrobe::Wardrobe(const Assets& library){
   if(library.has("m-coat0-0"))garments.emplace(library);
@@ -62,7 +69,10 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
   const bool fitted=clothes.outfit&&clothes.outfit->fits(body);
   // A cuirass covers the torso. Fitted boots and legwear remain visible
   // when the issued kit leaves those slots unarmoured.
-  const auto* g=garments&&(fitted||labour)?&*garments:nullptr;
+  const auto* g=garments&&(fitted||labour||clothes.coat>=Coat::Hide)?&*garments:nullptr;
+  const auto* layer=!g||woman||!g->hide.torso?nullptr:
+      clothes.coat==Coat::Hide?&g->hide:clothes.coat==Coat::Gambeson?&g->gambeson:
+      clothes.coat==Coat::Mail?&g->mail:nullptr;
   const auto style=[&](Slot slot){
     if(fitted)return (*clothes.outfit)[slot];
     constexpr Dye samples[]{Dye::Flax,Dye::Flax,Dye::Woad,Dye::Umber};
@@ -82,6 +92,7 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
     case Headwear::Visor:a.route(Head,Visor);break;
     default:
       a.hide(Head);
+      if(layer)break;
       if(g){
         Basis crown=a.at(Head)*(hat.cut==0?pitch(-.164f):pitch(0));
         uint32_t model=hat.cut==0?straw:hat.cut==1?(woman?g->bonnet:cap):(woman?g->kerchief:g->bycocket);
@@ -97,7 +108,8 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
   }
   if(!plate){
     a.hide(Torso);a.hide(Hips);
-    if(g){
+    if(layer)a.mount(layer->torso,Torso);
+    else if(g){
       if(!woman){
         a.mount(g->coat[shirt.cut][int(shirt.pattern)],a.at(Torso),tint(shirt));
       }else{
@@ -124,9 +136,10 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
         a.mount(g->workBraces,Torso);
         a.mount(g->workSkirt,scaled(cloth,1,1,1+knee*.47f));
       }
-    }else if(g)a.mount(g->waist,hips,tint(legs));
+    }else if(g)a.mount(g->waist,layer?scaled(hips,.925f,1.f,.855f):hips,tint(legs));
     else a.mount(f.hem,hips*pitch(-std::max(l,r)*.4f));
-    if(clothes.belt&&!(g&&woman&&labour))a.mount(f.belt,g&&clothes.coat!=Coat::Apron?scaled(hips,.929f,1.f,.94f):hips);
+    if(clothes.belt&&!(g&&woman&&labour))
+      a.mount(f.belt,layer?scaled(hips,1.f,1.f,1.042f):g&&!labour?scaled(hips,.929f,1.f,.94f):hips);
     if(labour&&!(g&&woman)){
       a.mount(f.bib,Torso);
       auto panel=[&](uint32_t model,float angle){
@@ -140,7 +153,10 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
     Joint thigh=i?RightThigh:LeftThigh,shin=i?RightShin:LeftShin,foot=i?RightFoot:LeftFoot;
     if(!plate){
       a.hide(upper);
-      if(g){
+      if(layer){
+        a.mount(layer->arm,upper);
+        a.mount(layer->cuff,fore);
+      }else if(g){
         if(!woman){
           a.mount(g->arm[shirt.cut],a.at(upper),tint(shirt));
           if(shirt.cut)a.mount(g->cuff[shirt.cut-1],a.at(fore),tint(shirt));

@@ -4,8 +4,26 @@ namespace battle::rts {
 using namespace ink;
 using std::format;
 std::string Council::activity(const Resident& r,const Object& u)const{
+  if(r.trip.active())return r.trip.stage==Journey::Meeting?"Visiting neighbours":
+      r.trip.stage==Journey::Inward?"Returning home":"Visiting another town";
   if(r.post.duty==Duty::Shelter)return u.inside?"Sheltered":"Seeking shelter";
-  if(r.agreement.kit)return u.inside?"Training":"Going to train";
+  if(r.agreement.training())return u.inside?"Training":"Going to train";
+  if(r.directed&&!u.enemy&&!r.visit.active()&&!r.agreement.active()){
+    if(r.equipping&&irregular(r.fieldRole)){
+      if(u.order.task==Task::Move)return "Collecting supplies";
+      return r.fieldRole==FieldRole::Club?"Shaping a club":"Filling stone pouch";
+    }
+    if(r.equipping)return "Waiting for equipment";
+    if(u.order.task==Task::Move)return r.fieldRole==FieldRole::Scout?"Scouting":"Marching";
+    if(u.order.task==Task::AttackMove)return "Advancing";
+    if(u.order.task==Task::Patrol)return "Patrolling";
+    if(u.levy){
+      if(u.arms.weapon==Resource::Pebble)return format("Thrower   {} left",u.stones);
+      if(u.arms.weapon==Resource::Stick)return "Club militia";
+      if(!weapon(u.arms.weapon))return "Unarmed militia";
+      return "On militia duty";
+    }
+  }
   if(military(u.kind)&&u.swing>=0)return "Fighting";
   if(military(u.kind)&&r.post.duty!=Duty::None)return std::string(name(r.post.duty));
   if(r.visit.active()&&!r.agreement.active())return std::string(name(r.visit.action));
@@ -14,7 +32,8 @@ std::string Council::activity(const Resident& r,const Object& u)const{
   if(military(u.kind))return "On watch";
   if(u.order.task==Task::Deposit)return "Returning";
   if(u.inside)return "Working inside";
-  if(r.job==Job::Explore)return "Exploring";
+  if(r.job==Job::Fish)return u.afloat?"Fishing":"Walking to the wharf";
+  if(r.job==Job::Explore)return r.agreement.publicWork()?"Surveying the site":"Exploring";
   if(u.order.task==Task::Garrison)return r.agreement.active()?"Going to work":"Heading home";
   if(!r.agreement.active()&&u.order.task==Task::Idle)return "At rest";
   return std::string(name(u.order.task));
@@ -35,7 +54,7 @@ std::string Council::goodsOwner(const Resident& r)const{
       default:return format("Family {}",town().families[r.family].id);
     }
   }
-  if(military(world().objects[r.id].kind))return r.personalKit?"Personal kit":"Town kit";
+  if(military(world().objects[r.id].kind))return r.privateWeapon()?"Personal weapon":"Town weapon";
   return "-";
 }
 void Council::overview(){

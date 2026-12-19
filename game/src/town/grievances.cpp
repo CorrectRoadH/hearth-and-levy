@@ -34,11 +34,12 @@ void Community::deliberate(int player, TownView &t, Kind project, const Inventor
   const auto watch = t.watchReport(w, player);
   if (watch.eligible) {
     if (w.count(player, Kind::Range))
-      need[Wood] += bowTimber * std::min(watch.eligible, watch.archers.vacancies());
+      need[Wood] += bowTimber * std::max(0,std::min(watch.eligible,watch.archers.vacancies())-t.armoury[Bow]-arriving[Bow]);
     if (w.count(player, Kind::Forge)) {
-      int kits = std::max(0, std::min(watch.vacancies(), watch.eligible) - t.armour - arriving[Kit]);
-      need[Wood] += kits * 2;
-      need[Ore] = kits * 4;
+      int blades=std::max(0,std::min(watch.guards.vacancies(),watch.eligible)-
+                            t.armoury[Sword]-t.armoury[WarSpear]-arriving[Sword]-arriving[WarSpear]);
+      need[Wood]+=blades*2;
+      need[Ore]=blades*4;
     }
   }
 
@@ -78,6 +79,9 @@ void Community::deliberate(int player, TownView &t, Kind project, const Inventor
       int change = -4;
       if (gap && home.people && (stalled || hardship)) {
         change = 1 + std::min(2, hardship);
+        // Hunger outlasts one shopping trip. Missing consecutive mealtimes
+        // brings a food petition forward even on a busy construction day.
+        if(good==Food&&hardship>=2&&!d.arriving)change+=std::min(3,hardship-1);
         // A blocked supply line prompts a faster petition. A local source
         // or funded delivery still gives the ordinary economy first call.
         if (w.config.slots[player].raiders() && stalled && !d.arriving)

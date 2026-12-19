@@ -15,8 +15,10 @@ void Council::eyeHud() {
   const auto &r = *town().find(u.id);
   float tick = w.tick - 1 + session.alpha;
   const float mid = g.width * .5f, y = g.height * .5f, low = g.height - 59;
-  const bool bow = u.kind == Kind::Bowman;
-  const bool soldier = military(u.kind);
+  const bool bow = u.bow();
+  const bool stone = u.throwing();
+  const bool ranged = bow || stone;
+  const bool soldier = military(u.kind) || u.levy || u.arms.weapon != Resource::Count;
   auto title = [&](float x, float at, std::string_view text, Colour c, Font font = Font::Bold,
                    float opacity = 1) {
     g.text(x + 1, at + 2, text, 0x050607, font, Aln::Middle, 0, opacity * .92f);
@@ -97,7 +99,7 @@ void Council::eyeHud() {
       title(x, 88, format("{} m", int(std::round(std::sqrt(to.sq())))), cream, Font::Tiny);
     }
   }
-  const int enemy = aimedEnemy(w, u, lens.yaw, lens.pitch, bow ? w.range(u) : 7.f, .043f);
+  const int enemy = aimedEnemy(w, u, lens.yaw, lens.pitch, ranged ? w.range(u) : 7.f, .043f);
   if (enemy) {
     auto &target = w.objects[enemy];
     title(mid, 124, objectName(target.kind), cream, Font::Button);
@@ -110,7 +112,7 @@ void Council::eyeHud() {
   const bool hitMarker = recent && (state.result == Result::Hit || state.result == Result::Kill);
   g.disc({mid, y}, 3.6f, 0, .89f, false);
   g.disc({mid, y}, 1.9f, enemy ? red : cream, 1, false);
-  float radius = (bow ? 14.f : 8.f) - strength * (bow ? 9.f : 3.f);
+  float radius = (ranged ? 14.f : 8.f) - strength * (ranged ? 9.f : 3.f);
   for (float dx : {-1.f, 1.f})
     for (float dz : {-1.f, 1.f}) {
       auto colour = hitMarker ? red : strength == 1 ? gold : cream;
@@ -171,7 +173,7 @@ void Council::eyeHud() {
   else if (recent && state.result == Result::Completed)
     prompt.caption = "Shift complete";
   else if (u.stance == Stance::WindUp && strength == 1)
-    prompt.caption = bow ? "Release to shoot" : "Power strike";
+    prompt.caption = bow ? "Release to shoot" : stone ? "Release to throw" : "Power strike";
   else if (!enemy || u.stance == Stance::Work) {
     const auto aimed = focusAt(w, u, lens.yaw, lens.pitch, 3.f);
     prompt = handPrompt(w, town(), u, aimed);
@@ -202,14 +204,25 @@ void Council::eyeHud() {
   bar(mid + 34, low, 222, float(state.stamina) / drive::full, 0x326952, 0x86cd99);
   g.disc({mid, low + 3}, 24, 0x0d1317, .87f, false);
   g.ring({mid, low + 3}, 23, 23, brass);
-  g.mark(bow ? Mark::Aim : soldier ? Mark::Helmet : Mark::Person, {mid, low + 3}, 23, gold);
+  g.mark(ranged ? Mark::Aim : soldier ? Mark::Helmet : Mark::Person, {mid, low + 3}, 23, gold);
   title(mid - 144, low - 17, residentName(u.id), cream, Font::Bold);
+  std::string equipment = u.levy && u.bare() ? "Bare hands" : objectName(u.kind);
+  if (u.arms.weapon != Resource::Count) {
+    equipment = name(u.arms.weapon);
+    if (stone)
+      equipment += format("   x{}", int(u.stones));
+    if (u.shield())
+      equipment += " & shield";
+    if (protective(u.arms.coat))
+      equipment += format("  /  {}", name(u.arms.coat));
+  }
   title(mid + 144, low - 17,
-        u.load ? format("{} {}   /   {}", u.load, name(u.cargo), goodsOwner(r)) : objectName(u.kind), cream,
-        Font::Bold);
+        u.load ? format("{} {}   /   {}", u.load, name(u.cargo), goodsOwner(r)) : equipment,
+        cream, Font::Bold);
   if (viewControl.elapsed() < 9.f) {
     std::string_view action = delivery ? "Follow the gold marker    /    E   Deliver"
                               : bow    ? "Hold to draw    /    Right click to lower"
+                              : stone  ? "Click to throw    /    Hold for distance    /    Right click to lower"
                               : soldier
                                   ? "Click to strike    /    Hold for power    /    Right click to block"
                                   : "E   Town work    /    F   Private    /    R   Inspect";

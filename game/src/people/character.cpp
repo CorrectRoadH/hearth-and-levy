@@ -1,5 +1,7 @@
 #include "character.hpp"
+#include "rowing.hpp"
 #include "skin.hpp"
+#include "improvised.hpp"
 #include <stdexcept>
 
 namespace battle::people {
@@ -8,7 +10,7 @@ Loadout Loadout::permitted(Body body)const{
   auto& c=result.clothes;
   if(c.outfit&&!c.outfit->fits(body))c.outfit.reset();
   if(!canWearArmour(body)){
-    if(c.coat==Coat::Plate)c.coat=Coat::None;
+    if(c.coat!=Coat::Apron)c.coat=Coat::None;
     if(c.head>=Headwear::Helm)c.head=Headwear::None;
     if(c.gloves==Gloves::Gauntlets)c.gloves=Gloves::None;
     if(c.cloak==Cloak::Mantle)c.cloak=Cloak::None;
@@ -34,26 +36,38 @@ Characters::Characters(const Assets& assets):models(assets),wardrobe(assets),arm
 }
 void Characters::compose(const Person& person,const Loadout& requested,const Motion& motion,Basis root,
     float alpha,float time,int style,V colour,iso_crowd_instance& result,
-    std::vector<iso_crowd_piece>& pieces,const ViewArms* view)const{
+    std::vector<iso_crowd_piece>& pieces,const ViewArms* view,const Rowing* rowing,
+    const iso_crowd_instance* articulated)const{
   const auto look=requested.permitted(person.body);
   iso_crowd_instance skeleton;
   Motion pose=motion;
   if(person.body==Body::Female&&(look.clothes.outfit||look.clothes.coat==Coat::Apron))
     pose.hemClearance=look.clothes.coat==Coat::Apron?.095f:.076f;
-  pose.emptyLeft=look.gear.shield==Shield::None && look.gear.weapon!=Weapon::Bow;
-  pose.emptyRight=look.gear.weapon==Weapon::None;
+  const auto grip=look.grip();
+  pose.emptyLeft=look.gear.shield==Shield::None && look.gear.weapon!=Weapon::Bow &&
+                 grip!=Grip::LongSpear && grip!=Grip::Fists;
+  pose.emptyRight=(look.gear.weapon==Weapon::None && grip!=Grip::Fists)||
+                  (grip==Grip::Throw&&!stoneInHand(pose));
   HandSockets palms;
   Basis body=root;
-  if(view){
+  if(articulated)skeleton=*articulated;
+  else if(rowing)rowing->animate(pose,skeleton,root);
+  else if(view){
     palms=animateArms(pose,skeleton,*view,time,look.grip(),body);
     root=scaled(view->eye,pose.scale(),pose.scale(),pose.scale());
   }else animate(pose,skeleton,alpha,time,style,look.grip());
+  if(grip==Grip::LongSpear&&motion.alive()){
+    // The right hand is on the rear binding. Place the balance point of
+    // the spear farther forward between the two independently posed hands.
+    auto* handle=skeleton.joints[unsigned(Joint::MainHand)];
+    writePose(handle,readPose(handle)*shift({0,.34f,0}));
+  }
   skeleton.tint[0]=colour.x;skeleton.tint[1]=colour.y;skeleton.tint[2]=colour.z;
   result=skeleton;
   Attachments a{skeleton,result,pieces};
-  const bool free=look.action==Action::Ready||look.action==Action::Fight;
-  a.relaxed[0]=free && look.gear.shield==Shield::None && look.gear.weapon!=Weapon::Bow;
-  a.relaxed[1]=free && look.gear.weapon==Weapon::None;
+  const bool free=!rowing&&!articulated&&(look.action==Action::Ready||look.action==Action::Fight);
+  a.relaxed[0]=free&&pose.emptyLeft;
+  a.relaxed[1]=free&&pose.emptyRight;
   if(view)for(int i:{0,1}){
     auto hand=grasp[int(look.clothes.gloves)];
     if(!hand||!palms.closed[i])continue;

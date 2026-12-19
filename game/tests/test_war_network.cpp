@@ -154,8 +154,17 @@ struct Settlement {
             "host did not reserve exactly the agreed amount");
       accepted = true;
     }
-    if (!returned)
-      check(domesticStock(t, w) == atHome + c.delivered, "treasury credited before delivery");
+    if (!returned){
+      int actual=domesticStock(t,w);
+      if(actual!=atHome+c.delivered){
+        std::fprintf(stderr,"Treaty mismatch at %d first %d good %d domestic %d expected %d delivered %d stock %d\n",
+                    w.tick,offer.tick,int(offer.good),actual,atHome,c.delivered,t.balance(w.sides[0],offer.good));
+        for(auto& e:t.history)if(e.tick==w.tick)
+          std::fprintf(stderr,"entry reason %d quantity %d good %d ticket %d resident %d\n",
+                       int(e.reason),e.quantity,int(e.good),e.ticket,e.resident);
+      }
+      check(actual == atHome + c.delivered, "treasury credited before delivery");
+    }
     int cargo = 0, count = 0;
     for (const auto &r : t.adults) {
       if (r.post.duty != Duty::Expedition)
@@ -228,6 +237,8 @@ struct Report {
   bool ready = false, ordered = false, started = false, scarcity = false, scout = false, muster = false,
        march = false, warning = false;
   bool archery = false, combat = false, recovered = false;
+  int lastContact = -1;
+  std::vector<int> engaged;
   int initial = 0, peak = 0, incoming = -1, first = -1, largest = 0, retained = 0, shotCount = 0,
       changed = -1;
   void update(Session &s, bool host, bool settle) {
@@ -249,7 +260,7 @@ struct Report {
       check(t.adults.size() == 64 && t.families.size() == 32, "founding families");
       check(!w.count(s.local, Kind::Guard) && !w.count(s.local, Kind::Bowman), "free troops");
       started = true;
-      initial = t.armour;
+      initial = t.armoury[Resource::Sword];
       if (settle) {
         check(war.policy == WarPolicy::Consult && t.market.automatic, "unexpected starting policy");
         if (host)
@@ -311,18 +322,36 @@ struct Report {
         if (arrow.start == w.tick)
           ++shotCount;
       }
+    // The declaration ends as soon as the column turns round. A casualty
+    // on the way out still belongs to this battle. Require a real fighter
+    // seen by the defender during the declaration, never an unrelated death.
     if (war.declared() || war.threatened()) {
-      for (int id : w.remains)
-        if (w.objects[id].killed >= std::max(first, incoming))
-          combat = true;
+      lastContact = w.tick;
+      for (int id : w.actors) {
+        const auto &u = w.objects[id];
+        if (u.owner == 1 && military(u.kind) &&
+            (host ? w.sight[0].at(u.p) == 2 : t.find(id) && t.find(id)->post.duty == Duty::Expedition) &&
+            std::ranges::find(engaged, id) == engaged.end())
+          engaged.push_back(id);
+      }
     }
+    if (lastContact > 0 && w.tick - lastContact <= 12 * tickRate)
+      for (int id : w.remains) {
+        const auto &fallen = w.objects[id];
+        if (fallen.killed != w.tick || !military(fallen.kind)) continue;
+        if (std::ranges::find(engaged, id) != engaged.end() ||
+            (fallen.owner == 0 && lastContact == w.tick))
+          combat = true;
+      }
   }
   void finish(Session &s, bool host) {
     auto &w = *s.world;
-    std::printf("%s tick %d, initial kits %d, war at %d, peak active swings %d, shots %d, largest %d, "
+    std::printf("%s tick %d, initial swords %d, war at %d, peak active swings %d, shots %d, largest %d, "
                 "retained %d, snapshots %u.\n",
                 host ? "Host" : "Guest", w.tick, initial, (host ? incoming : first) / tickRate, peak,
                 shotCount, largest, retained, s.verified);
+    if(!combat||!archery)std::fprintf(stderr,"Combat %d archery %d casualties %d %d declared %d outcome %d\n",
+          int(combat),int(archery),w.sides[0].slain,w.sides[1].slain,s.ledger()->war.declarations,int(s.ledger()->war.outcome));
     check(started && combat && archery, "expected combat and real arrow flights");
     if (host) {
       check(warning && incoming > 0 && s.ledger()->raidTick >= 0, "defender not warned");

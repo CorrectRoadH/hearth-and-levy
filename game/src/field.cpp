@@ -1,5 +1,6 @@
 #include "field.hpp"
 #include "terrain_window.hpp"
+#include "rts/hydrology.hpp"
 
 #include "base/check.hpp"
 #include "realm/realm.hpp"
@@ -52,8 +53,86 @@ struct Ground {
   std::vector<iso_plant> plants, around, original,meadow;
   std::array<iso_species,4> grasses{};
   std::vector<uint8_t> untouched;
-  void wear(int i,int j,std::span<const Track> tracks,bool reset=true,bool clip=true) {
-    if(reset){soil=untouched;plants=meadow;}else if(clip)plants=original;
+  bool coastal=false;
+  void shore(int i,int j,const rts::Settings* map,const std::vector<iso_species>& types){
+    const bool tide=map&&map->map==rts::Map::Estuary;
+    if(!tide&&!coastal)return;
+    coastal=tide;
+    for(int k=0;k<count;++k){
+      const float x=i*32+(k%side+.5f)/perMetre,z=j*32+(k/side+.5f)/perMetre;
+      float bank=tide?rts::bankDistance(*map,{x,z}):1000.f;
+      heights[2*k+1]=tide?rts::waterLevel:-20.f;
+      float width=bank<16?rts::bankWidth({x,z}):4.f;
+      float& bed=heights[2*k];
+      bed=bank>=width?relief(x,z,true):rts::waterLevel-rts::waterDepth(*map,{x,z});
+      // Seat the deck on a level, grass-free pocket at each abutment.
+      // The ends must remain flush across the full width of the planks.
+      if(tide&&bank>0&&std::abs(x)<32.f)for(auto& crossing:rts::bridges(*map)){
+        float end=std::abs(x)-crossing.b.x,across=std::abs(z-crossing.a.z);
+        if(end>1.5f||across>4.6f)continue;
+        float blend=float(smooth(1.5,-.32,end)*smooth(4.6,3.28,across));
+        float crown=heightAt(x,crossing.a.z)-.155f;
+        bed+=blend*(std::min(bed,crown)-bed);
+      }
+      if(bank>width+2.f)continue;
+      // A foreshore of gravel and silt, with longer beaches on the ocean
+      // side. Carry the light sediment under the shallows for refraction.
+      const double drift=hills(.23*x,.23*z,3,419);
+      float blend=float(smooth(width+1.3,.26*width,bank+1.82*drift));
+      float ocean=float(smooth(93.,169.,z));
+      float gravel=.12f+.48f*float(smooth(-.31,.44,drift))*(1-.51f*ocean);
+      float sand=(1-gravel)*(.48f+.48f*ocean);
+      auto mix=[&](int layer,float value){
+        auto& c=soil[(layer/4)*count*4+k*4+layer%4];
+        c=uint8_t(c*(1-blend)+255.f*value*blend);
+      };
+      mix(0,0);mix(1,0);mix(2,0);mix(3,gravel);
+      mix(4,sand);mix(5,1-gravel-sand);mix(6,0);mix(7,0);
+    }
+    if(!tide)return;
+    auto clearDeck=[&](float x,float z){
+      for(auto& span:rts::bridges(*map))
+        if(std::abs(x)<span.b.x+1.38f&&std::abs(z-span.a.z)<4.43f)return false;
+      return true;
+    };
+    std::erase_if(plants,[&](const iso_plant& p){
+      float bank=rts::bankDistance(*map,{p.x,p.z});
+      return (bank<16&&bank<rts::bankWidth({p.x,p.z})+.24f)||!clearDeck(p.x,p.z);
+    });
+    // Common reed and bulrush grow in pockets of the quieter freshwater
+    // shallows. Rushes, dogstail and ferns take the drier upper bank.
+    // Leave broad gaps between beds, especially on the open coast.
+    Random rng((i+18)*9323+(j+18)*3613);
+    for(int n=0;n<1030;++n){
+      const float x=float((i+rng())*32),z=float((j+rng())*32);
+      float bank=rts::bankDistance(*map,{x,z});
+      if(bank<-.89f||bank>14||!clearDeck(x,z))continue;
+      const float cut=bank/rts::bankWidth({x,z});
+      if(cut>1.f)continue;
+      const double patch=hills(.14*x,.14*z,3,321),tidewater=smooth(99.,146.,z);
+      const double cluster=hills(.29*x,.29*z,2,733);
+      using enum FloraKind;
+      FloraKind species;
+      float scale,sink;
+      if(cut<.28f&&patch+.4*cluster>.045+.53*tidewater){
+        species=bank<.42f?(cluster>.06?Bulrush:Reed):Rush;
+        scale=float(.42+.35*rng()+.21*patch);
+        sink=.055f;
+      }else if(cut>.25f&&patch+.33*cut>.16&&rng()<.52+.43*patch-.34*tidewater){
+        species=rng()<.33?Fern:Dogstail;
+        scale=float(.31+.43*rng());
+        sink=.049f;
+      }else if(cluster>.19-.11*patch&&rng()<.33-.18*tidewater){
+        species=rng()<.65?Boulder:Pebble;
+        scale=float((.38+.7*rng())*(species==Boulder?.55:.68));
+        sink=.19f;
+      }else continue;
+      const float y=rts::waterLevel-rts::waterDepth(*map,{x,z})-sink*scale;
+      if(plants.size()<ISO_MAX_PLANTS)
+        plants.push_back({x,y,z,scale,types[size_t(species)],uint32_t(rng()*8),float(rng())});
+    }
+  }
+  void wear(int i,int j,std::span<const Track> tracks,bool clip=true) {
     for(size_t n=0;n<tracks.size();++n){
       const auto& t=tracks[n];
       const float reach=t.extent();
@@ -85,6 +164,7 @@ struct Ground {
         }
         std::erase_if(plants,[](const iso_plant& p){return p.scale<.001f;});
       }
+      if(t.surface==Surface::Landing)continue; // clear reeds below the gangway without painting water
       // A footpath touches only a small part of its chunk. Bound the
       // raster before evaluating the soil and wheel-rut noise.
       auto texel=[](float v,int chunk){return std::clamp(int((v-chunk*32)*perMetre),0,side-1);};
@@ -159,6 +239,7 @@ struct Ground {
             gravel=.14f+.075f*scatter;
             mud=.35f+.115f*(1-scatter);
             break;
+          case Surface::Landing:
           case Surface::Yard:break;
         }
         float weights[8]{grass,woodland,1-grass-woodland-gravel-mud-sand-straw,gravel,sand,mud,straw};
@@ -281,7 +362,7 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
   constexpr const char* catalogue[]{ "trodden","clover","dogstail","redfescue","poppy","cornflower",
       "oak","birch","hawthorn","maple","poplar","boulder","royalfern","riverstone","bilberry",
       "splintered","leaflitter","granite","limestone","wheat","pine","appletree","grapevine","englishivy","breadwheat","fieldbarley","gardenpea","daisy",
-      "gorse","lavender"};
+      "gorse","lavender","reed","bulrush","rush"};
   static_assert(std::size(catalogue)==size_t(FloraKind::Count));
   for(size_t i=0;i<(settlement?std::size(catalogue):size_t(FloraKind::Bilberry));i++)
     seeds.push_back(game::speciesNamed(catalogue[i]));
@@ -307,15 +388,17 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
   });
   state->dirty.set();
 }
-void Landscape::reset(std::span<const Track> tracks) {
+void Landscape::reset(std::span<const Track> tracks,const rts::Settings* map) {
   auto& s=*state;
   s.patches.clear();
   std::for_each(std::execution::par,s.ground.begin(),s.ground.end(),[&](Ground& g){
     int k=int(&g-s.ground.data());
     if(g.heights.empty())return;
+    g.soil=g.untouched;
+    g.plants=g.meadow;
+    g.shore(Grid::column(k),Grid::row(k),map,s.types);
     g.wear(Grid::column(k),Grid::row(k),tracks);
-    g.original.swap(g.plants);
-    g.plants=g.original;
+    g.original=g.plants;
   });
   s.dirty.set();
 }
@@ -336,7 +419,8 @@ void Landscape::addTracks(std::span<const Track> tracks){
   }
   for(int k=0;k<Grid::total;k++)if(touched[k]){
     auto& g=s.ground[k];
-    g.wear(Grid::column(k),Grid::row(k),tracks,false,clip[k]);
+    if(clip[k])g.plants=g.original;
+    g.wear(Grid::column(k),Grid::row(k),tracks,clip[k]);
     if(clip[k])g.original.swap(g.plants);
   }
   s.dirty|=clip;

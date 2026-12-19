@@ -57,7 +57,7 @@ void Assets::load(const std::filesystem::path& file){
     ensure(part.key[0] && part.key[23]==0 && part.vertices && part.indices && part.indices%3==0);
     // Bound the shared resident geometry by its actual upload size. Every
     // person and building references this buffer, regardless of population.
-    constexpr size_t vertexBudget=(128u<<20)/sizeof(iso_crowd_vertex);
+    constexpr size_t vertexBudget=ISO_MESH_VERTEX_BYTES/sizeof(iso_crowd_vertex);
     if(mesh.vertices.size()+part.vertices>vertexBudget || mesh.indices.size()+part.indices>0xffffff)
       throw std::runtime_error("Asset budget exceeded by "+std::string(part.key)+" ("+
         std::to_string(mesh.vertices.size()+part.vertices)+" vertices, "+

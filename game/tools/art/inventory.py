@@ -21,6 +21,8 @@ from settlement.markets import bolt, crust, meal, madder, weld, woad, plum, bala
 from settlement.joinery import pot, fired, ashlar
 from settlement.yard import hemp, ironstone, hematite
 from settlement.industry import anvil
+from settlement.maritime import mackerel
+from settlement.military import arming_sword, heater_shield, corselet
 from settlement.textiles import buff
 
 COLUMNS,ROWS,TILE=28,26,72
@@ -108,21 +110,6 @@ def staples():
             b.hoop((X,y,Z+.053),.15,.009,bronze,n=26,tube=5)
             b.lathe((X,y,Z+.051),[(0,.094),(.016,.086)],brass,6)
     cell(3,b)
-    # A complete harness represented by a barred iron helm with brass trim.
-    b=Batch()
-    b.lathe((0,0,0),[(0,.201,.236),(.083,.165,.189),(.162,.169,.202),(.238,.149,.191),
-                      (.298,.127,.144),(.343,.084,.093),(.366,.02,.036)],steel,32,smooth=True)
-    b.lathe((0,0,0),[(.016,.201,.231),(.021,.207,.237),(.042,.191,.22)],bronze,32)
-    b.lathe((0,-.067,0),[(.076,.171,.148),(.157,.157,.222),(.18,.166,.172),
-                         (.214,.158,.151),(.239,.143,.141)],iron,32)
-    for s in (-1,1):
-        b.box((.073*s,-.225,.196),(.141,.034,.024),shadow,rot(.138*s))
-        for j in range(4):
-            b.box((s*(.033+j*.027),-.264+.018*j,.134),(.011,.025,.04),shadow,rot(-.314,'X'))
-        b.blob((s*.163,-.061,.201),(.021,.026,.026),brass,0,2,smooth=True)
-    b.sweep([(0,-.278,.136),(0,-.251,.203),(0,-.169,.294),(0,-.058,.371),
-             (0,.041,.373),(0,.168,.291)],.012,brass,9)
-    cell(5,b)
     cell(6,mesh('wool-basket',yaw=.129))
     b=Batch()
     for i in range(3):bolt(b,(i-1)*.151,0,.251 if i==1 else .089,[woad,madder,weld][i])
@@ -170,6 +157,94 @@ def staples():
             b.blob((r*cos(a),r*sin(a),top+.037*random.random()-r*.264),
                    ((.047,.019,.017),(.051,.014,.021),(.038,.039,.04))[j],surface,.107,1,rot(a),True)
         cell(11+j,b)
+
+
+def strung_bow():
+    """Assemble the articulated stave from the combat model at half draw."""
+    group=Matrix.Rotation(-.655,4,'Y')@Matrix.Rotation(1.983,4,'Z')
+    parts=[mesh("bow")]
+    thickness=Matrix.Diagonal((1.69,1.69,1.,1.))
+    parts[0].matrix_world=group@thickness
+    nock=Vector((0,.509,.056))
+    for side in (-1,1):
+        end=Vector((0,0,.1*side))
+        for i in range(6):
+            angle=-.945*(i+.5)/6+(.22 if i==5 else 0)
+            orientation=rot(pi if side<0 else 0,'Y')@rot(angle,'X')
+            section=mesh('stave-'+str(i))
+            section.matrix_world=group@Matrix.Translation(end)@orientation.to_4x4()@thickness
+            parts.append(section)
+            end+=orientation@Vector((0,0,.12))
+        axis=end-nock
+        string=mesh("string")
+        string.matrix_world=(group@Matrix.Translation(nock)@
+                axis.to_track_quat("Z","Y").to_matrix().to_4x4()@
+                Matrix.Diagonal((3.99,3.99,axis.length,1.)))
+        parts.append(string)
+    arrow=mesh("arrow")
+    arrow.matrix_world=(group@Matrix.Translation(nock+Vector((-.024,-.734,0)))@
+                       Matrix.Rotation(pi/2,4,"X")@Matrix.Diagonal((2.17,2.17,1.,1.)))
+    parts.append(arrow)
+    return parts
+
+
+def armoury():
+    """Item indices follow the stock goods in rts/rules.hpp."""
+    sword=Batch()
+    arming_sword(sword,(0,0,0))
+    sword.verts=[rot(.72,'Y')@Vector((p.x*1.28,p.y,p.z)) for p in sword.verts]
+    cell(5,sword,scale=.894)
+
+    spear=mesh("spear",yaw=.18,tilt=.721)
+    # Keep slender weapons readable at the 49-pixel list size.
+    spear.matrix_world=spear.matrix_world@Matrix.Diagonal((1.86,1.54,1,1))
+    cell(14,spear,scale=.913)
+    cell(15,*strung_bow(),scale=.896)
+    shield=Batch()
+    heater_shield(shield,(0,0,0),1,woad)
+    cell(16,shield,scale=.894)
+    for index,key in ((17,"m-hide"),(18,"m-gambeson"),(19,"m-mail")):
+        plates=[mesh(key,tone=woad)]
+        for side in (-1,1):
+            plates.append(mesh(key+"-arm",(side*.204,0,.443),tilt=-side*.292,tone=woad))
+        cell(index,*plates,scale=.879)
+    helmet=Batch()
+    helmet.lathe((0,0,0),[(0,.201,.236),(.083,.165,.189),(.162,.169,.202),(.238,.149,.191),
+                      (.298,.127,.144),(.343,.084,.093),(.366,.02,.036)],steel,32,smooth=True)
+    helmet.lathe((0,0,0),[(.016,.201,.231),(.021,.207,.237),(.042,.191,.22)],bronze,32)
+    helmet.lathe((0,-.067,0),[(.076,.171,.148),(.157,.157,.222),(.18,.166,.172),
+                         (.214,.158,.151),(.239,.143,.141)],iron,32)
+    for s in (-1,1):
+        helmet.box((.073*s,-.225,.196),(.141,.034,.024),shadow,rot(.138*s))
+        for j in range(4):
+            helmet.box((s*(.033+j*.027),-.264+.018*j,.134),(.011,.025,.04),shadow,rot(-.314,'X'))
+        helmet.blob((s*.163,-.061,.201),(.021,.026,.026),brass,0,2,smooth=True)
+    helmet.sweep([(0,-.278,.136),(0,-.251,.203),(0,-.169,.294),(0,-.058,.371),
+             (0,.041,.373),(0,.168,.291)],.012,brass,9)
+    helmet.verts=[Vector(v)+Vector((0,0,.886)) for v in helmet.verts]
+    cuirass=Batch()
+    corselet(cuirass,(0,0,0),stand=False)
+    cell(20,helmet,cuirass)
+    fish=Batch()
+    for i,angle in enumerate((-.493,-.351)):
+        mackerel(fish,((i-.5)*.109,-i*.046,(i-.5)*.128),rot(angle,'Y'),1.154)
+    cell(21,fish,scale=.876)
+
+    club=mesh("rough-stick",yaw=.261,tilt=.701)
+    club.matrix_world=club.matrix_world@Matrix.Diagonal((1.342,1.342,1,1))
+    cell(22,club,scale=.91)
+    cell(23,mesh("thrown-stone",yaw=-.41,tilt=1.039),scale=.803)
+    # Generic goods in store use a single representative cut. Household
+    # garments still use the exact cut, dye and pattern tiles below.
+    cell(24,mesh("straw"),mesh("hatband0"))
+    cell(25,mesh("m-coat0-0"),*[mesh("m-arm0",(s*.198,0,.381),tilt=-s*.409) for s in (-1,1)])
+    cell(26,mesh("m-belt",(0,0,-.042)),
+         *[mesh("trouser0",(s*.094,0,0),tilt=-s*.095) for s in (-1,1)])
+    cell(27,*[item for s in (-1,1) for item in (
+        mesh("boot0",(s*.092,.031,.431),yaw=-.083*s),
+        mesh("bootband0",(s*.092,.031,.431),yaw=-.083*s),
+        mesh("turnshoe",(s*.092,0,0),yaw=-.083*s))])
+
 
 def clothing():
     # Each garment occupies a row. The four patterns and seven colours are
@@ -247,6 +322,7 @@ def trades():
 
 
 staples()
+armoury()
 clothing()
 trades()
 # A single Cycles pass shades all plates with the same key and fill.

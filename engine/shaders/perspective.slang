@@ -1,12 +1,14 @@
 // First-person pinhole path tracer. Primary, sun and secondary paths all
 // visit both hardware acceleration structures in world coordinates.
 #define ISO_PERSPECTIVE
+[[vk::binding(11)]] Texture2DArray<float4> waves;
 // A separate vertex stream lets a small flexible surface change shape
 // without invalidating the acceleration structures of the static library.
 [[vk::binding(41)]] StructuredBuffer<float> deformed;
 [[vk::binding(42)]] StructuredBuffer<uint> deformedIndices;
 float3 posedXYZ(uint i) { return float3(deformed[i],deformed[i+1],deformed[i+2]); }
 #include "paths.slang"
+#include "swell.slang"
 
 float3 skyRadiance(float3 d){
   let sunCosine=saturate(dot(d,view.sunDirection));
@@ -54,6 +56,68 @@ bool closestSurface(float3 eye,float3 dir,out Surface surface){
   return true;
 }
 
+// A foreground shield, a boat, or a bridge deck can win the primary ray.
+// The water itself is evaluated in world space, so a reflection can see
+// buildings and trees which are entirely outside the camera frustum.
+bool meetsWater(float3 eye,float3 dir,float limit,out float3 point,out float depth){
+  point=0.;depth=0.;
+  if(view.water==WATER_NONE||dir.y>=-.0001)return false;
+  let anchor=clamp(eye.xz+dir.xz*limit,world.corner+.5,world.corner+WINDOW-.5);
+  let level=waterLevel(anchor);
+  let distance=(level-eye.y)/dir.y;
+  if(distance<=0.||distance>limit)return false;
+  point=eye+distance*dir;
+  let atlas=clamp(point.xz,world.corner+.5,world.corner+WINDOW-.5);
+  depth=waterLevel(atlas)-groundHeight(atlas);
+  return depth>0.;
+}
+
+float3 waterRay(float3 p,float3 direction,float3 light,float limit,out float travel){
+  Surface b;
+  let moving=figure(p,direction,limit,b,2u);
+  let ray=traceRay(p,direction,moving?distance(p,b.p):limit,false);
+  if(ray.distance>0.){
+    travel=ray.distance;
+    let place=p+travel*direction;
+    let material=matterAt(ray,place);
+    let n=select(dot(material.normal,material.normal)<.1,float3(0.,1.,0.),material.normal);
+    let origin=place+n*.016;
+    let direct=blocked(origin,light,24.,2u)?0.:saturate(dot(n,light))*visibility(origin,light,40.);
+    return material.albedo*(.34*view.horizon+direct*view.sunColour/PI);
+  }
+  if(!moving){
+    travel=limit;
+    return direction.y>0.?skyRadiance(direction):float3(0.);
+  }
+  travel=distance(p,b.p);
+  float visible;
+  let sun=sunResponse(b,-direction,light,visible);
+  return sun*visible+lampResponse(b,-direction)+b.colour*view.horizon*.24;
+}
+
+float3 surfaceLight(float3 p,float3 dir,float depth,float3 l,out float3 n){
+  let footprint=distance(view.focus,p)/max(1.,view.pixelsPerMetre*sqrt(max(.02,-dir.y)));
+  let sea=swellAt(p.xz,depth,world.ripple*windAt(p.xz),footprint,float2(0.));
+  n=normalize(float3(-sea.slope.x,1.,-sea.slope.y));
+  var mirror=reflect(dir,n);
+  // At a grazing angle a wave can hide its own back face.
+  mirror.y=abs(mirror.y);
+  float reach;
+  let reflected=waterRay(p+float3(0,.015,0),mirror,l,110.,reach);
+  let fresnel=.0204+.9796*pow(1.-saturate(dot(-dir,n)),5.);
+  let distanceFalloff=1.-exp(-.0045*reach);
+  let gloss=lerp(reflected,sky(mirror),distanceFalloff*(reach<110.?1.:0.));
+  let below=refract(dir,n,1./REFRACTION);
+  float path;
+  let bottom=waterRay(p-float3(0,.015,0),below,l,18.,path);
+  // groundMatter already includes the light lost over a vertical path.
+  // Add the extra optical length of an oblique path below the surface.
+  let filter=exp(-world.waterAbsorption*max(0.,path-depth));
+  let haze=world.waterTint*(view.horizon+view.sunColour*saturate(l.y));
+  let transmitted=bottom*filter+haze*(1.-exp(-world.waterAbsorption*path));
+  return min(float3(9.),lerp(transmitted,gloss,fresnel));
+}
+
 // entry: perspectivePaths compute
 [shader("compute")]
 [numthreads(8,8,1)]
@@ -81,7 +145,27 @@ void perspectivePaths(uint3 id:SV_DispatchThreadID){
     let xy=offset+jitter;
     let d=normalize(-view.toEye*view.pixelsPerMetre+view.right*xy.x-view.up*xy.y);
     Surface h;
-    if(!closestSurface(eye,d,h)){
+    let found=closestSurface(eye,d,h);
+    let l=sunSample(frac(sunTurn+float2(t,count==2?t:float(k)*.41421356)));
+    float3 surface;
+    float water;
+    if(meetsWater(eye,d,found?distance(eye,h.p):FAR,surface,water)){
+      hits++;
+      let z=dot(surface-eye,view.toEye);
+      if(view.debugView==6u){
+        sun+=float3(1./(1.-.17*z));
+        continue;
+      }
+      float3 n;
+      let light=surfaceLight(surface,d,water,l,n);
+      sun+=light;
+      lit+=luminance(light);
+      depth+=z;
+      normal+=n;
+      metal+=.95;
+      continue;
+    }
+    if(!found){
       air+=skyRadiance(d);
       continue;
     }
@@ -91,7 +175,6 @@ void perspectivePaths(uint3 id:SV_DispatchThreadID){
       sun+=float3(1./(1.-.17*z));
       continue;
     }
-    let l=sunSample(frac(sunTurn+float2(t,count==2?t:float(k)*.41421356)));
     float visible;
     let direct=min(float3(12),sunResponse(h,-d,l,visible));
     let lamps=lampResponse(h,-d);

@@ -23,7 +23,7 @@ void Community::listings(){
       // Established Frontier towns advertise sale lots at the common post.
       // Only the quote is public. Sight and military intelligence are unchanged.
       const bool known=!embargo&&offer.serial&&
-        (w.config.map==Map::Frontier||w.sight[buyer].at(w.objects[offer.market].p));
+        (w.truce(buyer,seller)||w.config.map==Map::Frontier||w.sight[buyer].at(w.objects[offer.market].p));
       m.listings[seller]=known?offer:Offer{};
       if(m.request.partner==seller&&m.request.serial!=m.listings[seller].serial)
         m.request={};

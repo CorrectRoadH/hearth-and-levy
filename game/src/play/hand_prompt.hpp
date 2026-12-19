@@ -145,27 +145,35 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
     return hint("Hold E   Sow field");
   }
   switch (job) {
-  case Job::Smith:
-    return hint(side.ore < 4 || side.stock[1] < 2 ? "Armour needs 4 ore and 2 timber"
-                                                  : "Hold E   Forge armour    /    4 ore, 2 timber");
+  case Job::Smith:{
+    auto g=forgeOrder(t,side,side.stock[1],true);
+    auto recipe=armRecipe(g);
+    if(!recipe)return hint("Sword needs 4 ore and 2 timber");
+    std::string text=format("Hold E   Make {}",name(g));
+    for(auto [n,item]:{std::pair{recipe->ore,Ore},std::pair{recipe->wood,Wood},std::pair{recipe->hide,Hide},
+                       std::pair{recipe->cloth,Cloth},std::pair{recipe->leather,Leather}})
+      if(n)text+=format("   {} {}",n,name(item));
+    return hint(text);
+  }
   case Job::Watch:
   case Job::Archer:
-    if (!r.possessions[Kit] && !t.armour)
-      return hint("Forge armour before training");
-    if (job == Job::Archer && side.stock[1] < bowTimber)
-      return hint("Archer training needs 6 timber");
+    if(!canTrain(t,r,job))return hint(job==Job::Archer?"Bring a bow to the range":"Bring a sword or spear");
     if (k == Kind::Town)
-      return hint("Hold E   Join the militia    /    1 kit");
+      return hint("Hold E   Join the militia");
     return hint(job == Job::Watch ? "Hold E   Join the watch" : "Hold E   Train as an archer");
-  case Job::Cook:
+  case Job::Cook: {
     if (t.counter.site != b.id)
       return hint("Kitchen");
-    if (t.counter.crop == Count)
-      return hint(t.counter.timber ? "Need 4 measures and a spare seed"
-                                   : "Need 6 measures and a spare seed");
-    return hint(format("Hold E   Cook {} meals    /    {} {}{}", cropInfo(t.counter.crop).meals,
-                       t.counter.timber ? 4 : 6, name(t.counter.crop),
-                       t.counter.timber ? ", 1 timber" : ""));
+    const auto batch = mealRecipe(t.counter.crop, t.counter.timber);
+    if (!batch.meals) {
+      if (!t.counter.timber && t.granary[Fish] >= mealRecipe(Fish, true).measures)
+        return hint("Fish needs 1 available timber");
+      return hint(t.counter.timber ? "Need 3 fish or 4 measures and a spare seed"
+                                   : "Need 6 measures and a spare seed, or fish and timber");
+    }
+    return hint(format("Hold E   Cook {} meals    /    {} {}{}", batch.meals, batch.measures,
+                       name(t.counter.crop), t.counter.timber ? ", 1 timber" : ""));
+  }
   case Job::Weave:
     if (loomProduct(side, t) == Cloth)
       return hint("Hold E   Weave 2 cloth    /    3 wool");

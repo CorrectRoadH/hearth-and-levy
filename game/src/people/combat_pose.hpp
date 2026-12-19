@@ -18,4 +18,11 @@ inline float bowOpen(float phase, float limit) {
   return ease(std::min(phase, limit) / .305f) * (1 - ease((phase - .736f) / .264f));
 }
 DrawPose drawPose(float phase, float bounce, float stride, float limit = 1);
+// The rear hand drives the spear. The guiding hand slides down its shaft
+// at full extension. The wrist spacing is measured along that same axis.
+struct SpearPose {
+  V rear,front;
+  float tilt,sweep;
+};
+SpearPose thrustPose(float phase,float bounce,float stride,float guard,bool eye);
 } // namespace battle::people

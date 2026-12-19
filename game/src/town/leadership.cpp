@@ -44,7 +44,12 @@ int familySize(const TownView &t, int family) {
 
 void TownView::pay(Resident &r, int coins) {
   auto &f = families[r.family];
-  f.coins += coins;
+  // Set aside one coin in four once the household is secure. No second
+  // wage is minted. Residents can spend this share independently.
+  const int savings=std::min({(r.earned+coins)/4-r.earned/4,std::max(0,40-r.pocket),
+                               std::max(0,f.coins+coins-36-f.policy.savings)});
+  f.coins += coins-savings;
+  r.pocket += savings;
   r.earned += coins;
   // Fix the rate when income is earned. Keep hundredths of a coin between
   // days, so ten one-coin shifts and one ten-coin shift have the same tax.
@@ -96,7 +101,7 @@ void Community::setGoal(int player) {
     else if (w.count(player, Kind::Market) && t.market.open &&
              (s.stock[3] < mouths || t.market.request.quantity || t.market.office.resident))
       choose(Trade, GoalReason::Trade);
-    else if (mobilise && (t.watchReport(w, player).vacancies() || !t.armour))
+    else if (mobilise && (t.watchReport(w, player).vacancies() || !t.armoury[Resource::Sword]))
       choose(Defence, GoalReason::Watch);
     else
       choose(s.stock[0] < 2 * mouths ? Food : Housing, GoalReason::Reserve);
@@ -388,13 +393,14 @@ int Community::influence(const Resident &r, const Object &u, Job job, int workpl
 bool Community::callForWork(Resident &r, Object &u) {
   auto &t = towns[u.owner];
   auto &l = t.leader;
-  if (!l.active() || r.choice != Job::Auto || !contributes(w, l.current, r.job, r.workplace) ||
-      !r.agreement.publicWork())
+  if (!l.resident || r.choice != Job::Auto || !r.agreement.publicWork())
     return true;
   auto &f = t.families[r.family];
   auto &a = f.civic;
   auto &cash = w.sides[u.owner].stock[3];
   auto &shift = r.agreement;
+  // A household owes one public shift, even if the project that led to
+  // the refusal is complete. Concurrent relatives cannot clear it twice.
   if (a.duty) {
     bool other = std::ranges::any_of(
         t.adults, [&](const Resident &v) { return v.family == r.family && v.agreement.conscripted; });
@@ -402,6 +408,7 @@ bool Community::callForWork(Resident &r, Object &u) {
       shift.conscripted = true;
     return true;
   }
+  if (!l.active() || !contributes(w, l.current, r.job, r.workplace))return true;
   const int extra = r.job == Job::Trade ? tradePremium(u.owner, r) : l.extraPay(cash);
   if (extra) {
     cash -= extra;
@@ -419,6 +426,7 @@ bool Community::callForWork(Resident &r, Object &u) {
     pollFamilies(t);
     return true;
   }
+  r.offences=std::min(65535,r.offences+1);
   ++l.refusals;
   ++a.refusals;
   t.log(w.tick, r, Entry::CivicRefusal, Resource::Gold, 0);
@@ -428,6 +436,11 @@ bool Community::callForWork(Resident &r, Object &u) {
   r.freeUntil = w.tick + 8 * tickRate;
   if (l.penalty == Penalty::Fine) {
     int coins = std::min(2, f.spareCoins(familySize(t, r.family), t.foodPrice));
+    if(coins<2){
+      if(!r.debt)r.deadline=w.tick+day;
+      r.debt+=2-coins;
+      t.log(w.tick,r,Entry::Debt,Resource::Gold,0,2-coins);
+    }
     if (coins) {
       f.coins -= coins;
       cash += coins;

@@ -219,7 +219,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
       page.detail = format("Stock {}    /    Goal {}    /    Bag {}", stock, market.goal[g], bag);
       if (stock > 0)
         transfer('E', "Issue one", Allocation::Grant, g);
-      const int goal = std::min(g == Kit ? 32 : 500, market.goal[g] + (g == Kit ? 1 : 5));
+      const int goal = std::min(g == Sword ? 32 : 500, market.goal[g] + (g == Sword ? 1 : 5));
       if (bag)
         page.offer('F', "Donate one", counter(CounterAction::Donate, int(g), 1));
       else if (goal > market.goal[g])
@@ -252,7 +252,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     bool bows = page.index != 0;
     auto rule = bows ? WatchRule::Archers : WatchRule::Guards;
     int minimum = bows ? t.watch.archers : t.watch.guards;
-    page.icon = int(Kit);
+    page.icon = int(Sword);
     page.title = format("{}    /    {} strength", site, b.hp);
     page.detail = format("Town watch    /    {} {} requested", minimum, bows ? "archers" : "guards");
     if (t.watch.archers + t.watch.guards < w.config.limit)
@@ -270,7 +270,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
                     : kind == Kind::Weaver  ? Cloth
                     : kind == Kind::Tannery ? Leather
                     : kind == Kind::Tailor  ? Dye
-                                            : Kit);
+                                            : Sword);
   }
   const bool tailor = kind == Kind::Tailor && b.complete() && b.hp == b.maxHp;
   constexpr int tiers = int(people::Quality::Count);

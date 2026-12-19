@@ -23,10 +23,12 @@ std::string Community::control(int player, const Command &c) {
   if (!r || u.kind == Ram)
     return "Select a resident.";
   if (c.verb == Verb::Possess) {
+    if(u.afloat)return "Wait for this rower to land before taking control.";
     if (c.value || state.resident || u.controlled())
       return "Already in direct control.";
     // A tailor or a runner already holds the goods. Do not turn their
     // transaction into a second copy by interrupting it partway through.
+    if (r->trip.active())return "Recall the traveller before taking control.";
     if (r->fitting || r->visit.carrying() || t.committed(*r))
       return "Let this resident finish the delivery first.";
     // Indoors, the actor's stored position is the closed threshold. Give
@@ -207,7 +209,7 @@ void Community::driveResident(Object &u) {
     input.released = false;
     input.buffered = -1;
     if (u.stance == Stance::WindUp)
-      u.pose(u.kind == Bowman ? Stance::LetDown : Stance::Ready, w.tick);
+      u.pose(u.bow() || u.stone() ? Stance::LetDown : Stance::Ready, w.tick);
   }
   u.angle = input.yaw;
   u.lookPitch = input.pitch;

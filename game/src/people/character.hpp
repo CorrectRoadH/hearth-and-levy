@@ -32,7 +32,8 @@ class Characters {
   explicit Characters(const Assets&);
   void compose(const Person& person,const Loadout& look,const Motion& motion,Basis root,
       float alpha,float time,int style,V colour,iso_crowd_instance& result,
-      std::vector<iso_crowd_piece>& pieces,const ViewArms* view=nullptr)const;
+      std::vector<iso_crowd_piece>& pieces,const ViewArms* view=nullptr,
+      const struct Rowing* rowing=nullptr,const iso_crowd_instance* articulated=nullptr)const;
  private:
   Models models;
   Wardrobe wardrobe;

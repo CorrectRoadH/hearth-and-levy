@@ -15,7 +15,7 @@ Skill skillFor(Job job){
     case Job::Tan:case Job::Weave:case Job::Tailor:return Skill::Textiles;
     case Job::Smith:return Skill::Smithing;
     case Job::Trade:return Skill::Trade;
-    case Job::Watch:case Job::Archer:case Job::Explore:return Skill::Fieldcraft;
+    case Job::Fish:case Job::Watch:case Job::Archer:case Job::Explore:return Skill::Fieldcraft;
     default:return Skill::Count;
   }
 }

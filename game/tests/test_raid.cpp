@@ -42,7 +42,7 @@ struct Commander {
       s.command({Verb::WatchPlan, int(WatchRule::Archers), 2});
       s.command({Verb::Pledge, int(Job::Archer), 2});
       s.command({Verb::Pledge, int(Job::Watch), 1});
-      s.command({Verb::Reserve, int(Resource::Kit), 3});
+      s.command({Verb::Reserve, int(Resource::Sword), 3});
       s.command({Verb::Reserve, int(Resource::Wood), 155});
     }
     if (!household && w.tick > 120 * tickRate) {
@@ -59,7 +59,7 @@ struct Commander {
     watch |= t->watch.guards == 1 && t->watch.archers == 2;
     for (auto &r : t->adults) {
       auto &u = w.objects[r.id];
-      if (!r.agreement.kit || !u.inside)
+      if (!r.agreement.training() || !u.inside)
         continue;
       atRange |= w.objects[u.inside].kind == Range;
       atBarracks |= w.objects[u.inside].kind == Barracks;
@@ -272,7 +272,7 @@ struct Observer {
         if (item.reason == Entry::Rations && item.resident && w.valid(item.resident) &&
             military(w.objects[item.resident].kind))
           rations += item.quantity;
-        if (item.good != Resource::Kit)
+        if (item.good != Resource::Sword)
           continue;
         if (item.reason == Entry::Forged)
           forged += item.quantity;
@@ -292,7 +292,7 @@ struct Observer {
     for (auto &f : t.families)
       maxMemory = std::max(maxMemory, f.memory);
     if (raid >= 0) {
-      alarm = std::max(alarm, t.market.wanted[Resource::Kit]);
+      alarm = std::max(alarm, t.market.wanted[Resource::Sword]);
       guards = std::max(guards, w.count(0, Guard));
       archers = std::max(archers, w.count(0, Bowman));
       if (guards && firstGuard < 0)

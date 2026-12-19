@@ -95,7 +95,8 @@ struct Town {
       return;
     ++stats.townSeconds;
     check(side.population == int(t.adults.size()), "payroll and population differ");
-    check(side.ore >= 0 && t.armour >= 0 && t.heldMeals >= 0 && t.heldCoins >= 0,
+    check(side.ore >= 0 && std::ranges::all_of(militaryGoods, [&](auto g) { return t.armoury[g] >= 0; }) &&
+              t.heldMeals >= 0 && t.heldCoins >= 0,
           "negative public balance or escrow");
     for (int n : side.stock)
       check(n >= 0, "negative public stock");
@@ -314,7 +315,7 @@ int main(int argc, char **argv) try {
   std::cout
       << "case,seed,profile,seats,supply,seconds,declarations,first_war_s,food_wars,wood_wars,stone_wars,"
          "ore_wars,"
-         "trained,forged,smith_ore,kit_bow_wood,largest_force,peak_soldiers,peak_engaged,residents_lost,"
+         "trained,forged,smith_ore,smith_wood,largest_force,peak_soldiers,peak_engaged,residents_lost,"
          "trips,recovered,successful_raids,settled,settled_goods,empty_store,repelled,outnumbered,"
          "peak_seat_pop,seats_at_cap,town_s,shortage_town_s,majority_hunger_town_s,max_majority_hunger_s,"
          "max_empty_food_s,max_empty_wood_s,hungry_end,families_end,peak_sampled_bytes,digest,status\n";

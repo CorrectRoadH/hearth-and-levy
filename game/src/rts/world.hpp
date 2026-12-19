@@ -1,5 +1,6 @@
 #pragma once
 #include "navigation.hpp"
+#include "skiff.hpp"
 #include "direct.hpp"
 #include <deque>
 #include <optional>
@@ -76,6 +77,11 @@ struct Object {
   Resource cargo=Resource::Food;
   int load=0;
   int tradePartner=-1; // Host-only safe conduct while on a contracted trade route.
+  Arms arms{};
+  uint8_t stones=0; // Finite throws in hand, separate from carried building materials.
+  bool loosedStone=false; // Keep the follow-through after releasing the last stone.
+  bool recon=false; // Host only. A deep scout has been spotted on a rival approach.
+  bool levy=false; // A civilian called up to fight with the equipment on hand.
   int travelBonus=0; // Host-only percent, set for scouting and trade.
   int enemy=0,swing=-1,delay=0,stagger=-100,parrying=-100;
   int pursuers=0; // Rebuilt from active targets before each managed combat tick.
@@ -86,10 +92,37 @@ struct Object {
   uint8_t preparation=0; // Wind-up ticks retained for the release and let-down poses.
   int endurance=drive::full, recover=0; // Host only, survives leaving and returning.
   bool controlled()const{return stance!=Stance::Auto;}
+  bool bow()const{return arms.weapon==Resource::Bow;}
+  bool spear()const{return arms.weapon==Resource::WarSpear;}
+  bool stick()const{return arms.weapon==Resource::Stick;}
+  bool stone()const{return arms.weapon==Resource::Pebble&&stones>0;}
+  bool throwing()const{return stone()||(loosedStone&&swing>=0);}
+  bool bare()const{return kind==Kind::Worker&&arms.weapon==Resource::Count;}
+  bool countering()const{return kind==Kind::Worker&&order.task==Task::Guard&&order.response;}
+  bool shield()const{return arms.shield&&arms.weapon==Resource::Sword;}
+  bool shieldCovers(Point origin)const{
+    return shield()&&dot((origin-p).unit(),drive::forward(angle))>.36f;
+  }
+  // An equipped civilian keeps the same body, work history and training.
+  // The weapon determines reach and technique. Drilling improves cadence.
+  Kind attackKind()const{
+    if(!mobile(kind)||kind==Kind::Trader||kind==Kind::Ram)return kind;
+    if(bow())return Kind::Bowman;
+    if(spear())return Kind::Spear;
+    if(arms.weapon==Resource::Sword)return kind==Kind::Champion?kind:Kind::Guard;
+    return Kind::Worker;
+  }
+  int cooldown()const{
+    if(throwing())return 22;
+    if(stick())return 19;
+    if(bare())return 16;
+    const Kind technique=attackKind();
+    return spec(technique).cooldown+(kind==Kind::Worker&&technique!=kind?3:0);
+  }
   void pose(Stance next,int tick){
     if(stance==next)return;
     preparation=stance==Stance::WindUp&&(striking(next)||next==Stance::LetDown)
-        ? uint8_t(std::clamp(tick-stanceSince,0,kind==Kind::Bowman?drive::drawTicks:drive::heavyTicks)) : 0;
+        ? uint8_t(std::clamp(tick-stanceSince,0,bow()?drive::drawTicks:drive::heavyTicks)) : 0;
     stance=next;
     stanceSince=tick;
   }
@@ -104,7 +137,15 @@ struct Object {
   bool complete()const{return built>=spec(kind).seconds*tickRate*100;}
   float progress()const{return complete()?1.f:float(built)/(spec(kind).seconds*tickRate*100.f);}
   float radius()const{return spec(kind).radius;}
-  bool active() const{return alive()&&!inside;}
+  bool afloat=false;
+  bool active() const{return alive()&&!inside&&!afloat;}
+  bool armedThreat()const{
+    if(military(kind)||levy)return true;
+    // Carrying a hunting bow is peaceful. A visible draw, a strike or
+    // a deliberate advance counts even before the first wound.
+    return kind==Kind::Worker&&(bandit(owner)||countering()||order.task==Task::Attack||order.task==Task::AttackMove||
+           stance==Stance::WindUp||stance==Stance::Guard||striking(stance)||swing>=0);
+  }
   static constexpr int gateTicks=tickRate;
   static constexpr float hinge=1.73f;
   uint8_t gate=0,previousGate=0; // Swing of the leaves, from fully open to barred.
@@ -176,7 +217,8 @@ struct Missile {
   bool tower;
   bool focused=false; // A deliberate target order, fixed at release on the host.
   bool low=false; // The visible launch path, independent of private target IDs.
-  float draw=0, startHeight=0, endHeight=0; // A positive draw is a freely aimed arrow.
+  float draw=0, startHeight=0, endHeight=0; // A positive draw is a freely aimed shot.
+  bool stone=false;
   void aimAtGroundPoint();
   float bowArc()const{return arc((arrive-start)*tickSeconds);}
   float bowHeight(float t)const{return startHeight+(endHeight-startHeight)*t+bowArc()*t*(1.f-t);}
@@ -253,11 +295,21 @@ class World {
   uint32_t personSeed(int id) const{
     return id>0&&id<int(objects.size())&&objects[id].id==id?objects[id].appearance:config.seed+uint32_t(id);
   }
+  Faction faction(int owner)const{
+    return owner>=0&&owner<players?config.slots[owner].faction:Faction::Barbarian;
+  }
   bool allied(int a,int b)const{
-    return a>=0 && b>=0 && config.slots[a].team==config.slots[b].team;
+    if(bandit(a)||bandit(b))return a==b;
+    return a>=0 && b>=0 && a<players && b<players && config.slots[a].team==config.slots[b].team;
   }
   bool valid(int id)const{return id>0 && id<int(objects.size()) && objects[id].id==id && objects[id].alive();}
-  bool enemy(int a,int b)const{return a>=0 && b>=0 && !allied(a,b);}
+  // A trade pact permits passage and suspends hostility between its two
+  // signatories. It never grants a teammate's vision or command rights.
+  std::array<uint8_t,players> tradePacts{};
+  bool truce(int a,int b)const{
+    return managed&&a>=0&&b>=0&&a<players&&b<players&&(tradePacts[a]&(1u<<b));
+  }
+  bool enemy(int a,int b)const{return a>=0 && b>=0 && a<owners && b<owners && !allied(a,b) && !truce(a,b);}
   bool safeConduct(int player,const Object& u)const{
     return (managed&&allied(player,u.order.passage))||
            (u.kind==Kind::Trader&&!u.controlled()&&allied(player,u.tradePartner));
@@ -266,6 +318,7 @@ class World {
   int exchange(int resource,bool buying) const;
   int count(int player,Kind k,bool ready=true)const;
   int damage(const Object& u,const Object& enemy)const;
+  int power(const Object& u)const;
   int armour(const Object& u)const;
   float range(const Object& u)const;
   int caravanGold(int player,Point from,Point to)const;
@@ -273,12 +326,18 @@ class World {
   void notify(int player,std::string text,Point p);
   bool managed=false;
   Settings config;
-  std::array<Realm,players> sides{};
-  std::array<Vision,players> sight{};
+  std::array<Realm,owners> sides{};
+  std::array<Vision,owners> sight{};
   std::array<int,3> rates{62,71,88};
   std::deque<Object> objects{1}; // ID zero means no target, IDs are stable for the match.
   std::vector<int> actors,structures,sources,remains;
   std::vector<Sheep> sheep;
+  std::vector<Skiff> boats;
+  std::vector<Shoal> shoals;
+  const Skiff* skiff(int port)const{
+    auto it=std::ranges::find(boats,port,&Skiff::port);
+    return it==boats.end()?nullptr:&*it;
+  }
   std::vector<Missile> missiles;
   std::vector<EmbeddedArrow> shafts;
   std::vector<Effect> effects;
@@ -308,15 +367,19 @@ class World {
   void kill(Object& target,int from,bool sever=false);
   void lose(int player);
   void victory();
+  void consumeUnit(Object& node);
   void gather(Object& u);
   void trade(Object& u);
   void construct(Object& u,int bonus=0);
-  bool attack(Object& u);
+  bool attack(Object& u,Community* host=nullptr);
+  Point stoneOrigin(const Object&)const;
+  void launch(Object&,Missile,Community*);
   int wallCover(Point a,Point b,const Missile* arrow=nullptr,float begin=0,float end=1,
                 float* firstHit=nullptr)const;
   void impacts(Community*);
   void hurt(Community* host=nullptr);
   bool arrowImpact(Missile&,float begin,float end,Community*);
+  int projectileDamage(int force,bool tower,Point release,const Object& victim,bool stone=false)const;
   void advance(Community* host);
   void unit(Object& u,Community* host);
   void issue(Object& u,Order order,bool append=false);

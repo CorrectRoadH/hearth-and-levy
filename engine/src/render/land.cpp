@@ -200,16 +200,30 @@ void Land::buildGround(std::span<const Chunk* const> changed) {
   std::array<bool, slots> wanted{};
   for (const Chunk* chunk : changed)
     for (int dj = -1; dj <= 0; dj++)
-      for (int di = -1; di <= 0; di++)
-        if (holds(chunk->i + di, chunk->j + dj)) wanted[slotOf(chunk->i + di, chunk->j + dj)] = true;
+      for (int di = -1; di <= 0; di++) {
+        // The tile in the preceding slot may have just lost its east
+        // or south neighbour to the moving window. Refit that seam too.
+        auto slot = slotOf(chunk->i + di, chunk->j + dj);
+        if (chunks_[slot]) wanted[slot] = true;
+      }
   std::vector<Float3> corners(size_t(RayScene::side) * RayScene::side);
   for (uint32_t slot = 0; slot < slots; slot++) {
     if (!wanted[slot]) continue;
     const Chunk& chunk = *chunks_[slot];
     const int left = wrap(chunk.i, window_chunks) * chunk_texels, back = wrap(chunk.j, window_chunks) * chunk_texels;
+    // Atlas addressing wraps, physical terrain does not. Continue the
+    // last sample at the edge instead of pulling the opposite coast up
+    // from the sea floor into a vertical wall on the horizon.
+    const int last_x = holds(chunk.i + 1, chunk.j) ? chunk_texels : chunk_texels - 1;
+    const int last_z = holds(chunk.i, chunk.j + 1) ? chunk_texels : chunk_texels - 1;
+    const bool missing_corner =
+        last_x == chunk_texels && last_z == chunk_texels && !holds(chunk.i + 1, chunk.j + 1);
     for (int z = 0; z <= chunk_texels; z++)
       for (int x = 0; x <= chunk_texels; x++) {
-        const float height = all_heights_[size_t(wrap(back + z, side_texels)) * side_texels + wrap(left + x, side_texels)].x;
+        const bool missing = missing_corner && x == chunk_texels && z == chunk_texels;
+        const int u = left + (missing ? x - 1 : std::min(x, last_x));
+        const int v = back + (missing ? z - 1 : std::min(z, last_z));
+        const float height = all_heights_[size_t(wrap(v, side_texels)) * side_texels + wrap(u, side_texels)].x;
         corners[size_t(z) * RayScene::side + x] = {float(chunk.i * CHUNK + (x + 0.5) / chunk_texels * CHUNK), height,
                                                    float(chunk.j * CHUNK + (z + 0.5) / chunk_texels * CHUNK)};
       }

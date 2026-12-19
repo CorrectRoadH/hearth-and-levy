@@ -16,7 +16,12 @@ Settings match(int seats = 2, Map map = Map::Plains) {
 void hit(World &w, int shooter, int id) {
   const auto &victim = w.objects[id];
   check(victim.active(), "target already inside or dead");
-  Missile shot{shooter, w.sides[shooter].base, id, w.tick, w.tick + 1, victim.hp,
+  // This fixture supplies launch power. A hand bow loses two thirds of
+  // its force against structures before impact armour is deducted.
+  int force = victim.hp + w.armour(victim) + (victim.shield() ? 4 : 0);
+  if (building(victim.kind) || victim.kind == Kind::Ram)
+    force *= 3;
+  Missile shot{shooter, w.sides[shooter].base, id, w.tick, w.tick + 1, force,
                victim.p + battle::Point{.1f, 0}, victim.p, false};
   shot.draw = 1.f;
   shot.startHeight = shot.endHeight = battle::heightAt(victim.p.x, victim.p.z) + 1.f;

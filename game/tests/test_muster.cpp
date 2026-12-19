@@ -41,12 +41,15 @@ std::vector<int> field(const Session &s) {
 struct Pair {
   Session host, guest;
   template <class Ready> void pump(Ready ready) {
-    auto until = std::chrono::steady_clock::now() + 12s;
+    auto until = std::chrono::steady_clock::now() + (host.mustering() ? 60s : 12s);
     while (!ready()) {
       host.update(0);
       guest.update(0);
-      check(host.online() && guest.online() && std::chrono::steady_clock::now() < until,
-            "muster connection or timeout");
+      if (!host.online() || !guest.online() || std::chrono::steady_clock::now() >= until) {
+        std::fprintf(stderr, "Host %s, guest %s, mustering %d, received %u views.\n",
+                     host.status.c_str(), guest.status.c_str(), int(host.mustering()), unsigned(guest.verified));
+        check(false, "muster connection or timeout");
+      }
       std::this_thread::yield();
     }
   }

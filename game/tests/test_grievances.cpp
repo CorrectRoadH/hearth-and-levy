@@ -52,7 +52,7 @@ void votes() {
   Village g;
   for (Resource good : warGoods)
     g.send({Verb::Reserve, int(good), 500});
-  g.send({Verb::Reserve, int(Kit), 32});
+  g.send({Verb::Reserve, int(Sword), 32});
   g.observe(65);
   for (Resource good : warGoods)
     check(g.t.market.wanted[good] && !g.demand(good).pressure, "a reserve slider created a grievance");
@@ -94,7 +94,7 @@ void bottlenecks() {
   g.observe(60);
   const auto &ore = g.demand(Resource::Ore);
   check(ore.required == 4 && ore.majority(2), "smith could not fill a watch vacancy");
-  ++g.town.armour;
+  ++g.town.armoury[Resource::Sword];
   g.observe(1);
   check(!ore.shortage(), "a finished kit did not satisfy the ore need");
 
@@ -564,7 +564,7 @@ void homeDelivery(RouteEnd outcome) {
   Village g;
   g.keepBystanders = true;
   g.spawn(Barracks, {10, -11});
-  g.town.armour = 1;
+  g.town.armoury[Resource::Sword] = 1;
   int other = 1 - g.r().family;
   auto &buyer = g.town.families[other];
   int guard = 0;
@@ -710,15 +710,15 @@ void disabledForge() {
   g.send({Verb::WatchPlan, int(WatchRule::Guards), 2});
   g.send({Verb::TradePolicy, 1});
   g.set(Job::Trade);
-  int stock = g.host.exchange().stock[Kit];
+  int stock = g.host.exchange().stock[Sword];
   g.until([&] { return g.r().agreement.stage == Delivery::Import; });
   int quantity = g.r().agreement.quota;
-  check(g.r().agreement.good == Kit && quantity > 0 && quantity <= 2 &&
-            g.host.exchange().stock[Kit] == stock - quantity && !g.t.armour,
+  check(g.r().agreement.good == Sword && quantity > 0 && quantity <= 2 &&
+            g.host.exchange().stock[Sword] == stock - quantity && !g.t.armoury[Resource::Sword],
         "equipment was not reserved at the post");
   g.send({Verb::TradePolicy, 0});
   g.until([&] { return g.side.trips == 1; }, 42);
-  check(g.t.armour == quantity && !g.w.count(0, Guard) && g.t.market.office.spent > 0,
+  check(g.t.armoury[Resource::Sword] == quantity && !g.w.count(0, Guard) && g.t.market.office.spent > 0,
         "equipment order did not pay or spawned a soldier");
 }
 } // namespace

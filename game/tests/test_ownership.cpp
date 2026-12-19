@@ -66,21 +66,24 @@ void mineAndTraining(){
   check(g.side.stock[3]==100,"ore changed to coins");
   g.set(Job::Smith);
   g.until([&]{return g.u.inside!=0;});
-  check(g.side.ore==10&&g.side.stock[1]==108&&!g.t.armour,"smith's inputs");
+  check(g.side.ore==10&&g.side.stock[1]==108&&!g.t.armoury[Resource::Sword],"smith's inputs");
   g.stop();
-  check(g.side.ore==14&&g.side.stock[1]==110&&!g.t.armour&&!g.u.inside,"cancelled forge");
+  check(g.side.ore==14&&g.side.stock[1]==110&&!g.t.armoury[Resource::Sword]&&!g.u.inside,"cancelled forge");
   g.set(Job::Smith);
-  g.until([&]{return g.t.armour==1;});
+  g.until([&]{return g.t.armoury[Resource::Sword]==1;});
   g.set(Job::Watch); // Release a possible second contract on the same tick.
   check(g.side.ore==10&&g.side.stock[1]==108,"forge used inputs twice");
   g.until([&]{return g.u.inside!=0;});
-  check(!g.t.armour&&g.r().agreement.kit&&g.u.kind==Worker,"kit not locked during training");
-  g.stop();check(g.t.armour==1,"kit refund");
+  check(!g.t.armoury[Resource::Sword]&&g.r().agreement.training()&&g.u.kind==Worker,"kit not locked during training");
+  g.stop();check(g.t.armoury[Resource::Sword]==1,"kit refund");
   g.set(Job::Watch);
   g.until([&]{return g.u.kind==Guard;});
-  check(!g.t.armour&&g.u.id==g.id&&g.side.trained==0,"equipped new person");
+  check(!g.t.armoury[Resource::Sword]&&g.u.id==g.id&&g.side.trained==0,"equipped new person");
   g.send({Verb::Release,0,0,{},{g.id}});
-  check(g.u.kind==Worker&&g.t.armour==1,"failed to return kit");
+  check(g.r().visit.action==Allocation::Discharge&&g.r().equipped.loan(Resource::Sword)&&
+        !g.t.armoury[Resource::Sword],"kit credited before hand-in");
+  g.until([&]{return !g.r().visit.active();});
+  check(g.u.kind==Worker&&g.t.armoury[Resource::Sword]==1,"failed to return kit");
 }
 void forestAndRaid(){
   Game g;

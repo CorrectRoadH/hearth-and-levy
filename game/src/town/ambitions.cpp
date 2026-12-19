@@ -282,7 +282,7 @@ void Ambitions::settled(const World &w, const TownView &t, const Resident &r, co
     break;
   }
   case Wish::Watch:
-    if (r.job == g.job && a.kit && u.kind == (g.job == Job::Archer ? Kind::Bowman : Kind::Guard))
+    if (r.job == g.job && a.training() && u.kind == (g.job == Job::Archer ? Kind::Bowman : Kind::Guard))
       ++g.progress;
     break;
   case Wish::Explore:

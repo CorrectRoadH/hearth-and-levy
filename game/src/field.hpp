@@ -8,12 +8,13 @@
 #include <vector>
 
 namespace battle {
+namespace rts {struct Settings;}
 // TreeGen recipes are loaded once. A match can repopulate the terrain or
 // remove a single stand without growing the forest again.
 enum class FloraKind {
   Trodden,Clover,Dogstail,Fescue,Poppy,Cornflower,Oak,Birch,Hawthorn,Maple,Poplar,Boulder,Fern,
   Pebble,Bilberry,Stump,LeafLitter,Granite,Limestone,Wheat,Pine,Apple,Grapevine,Ivy,BreadWheat,Barley,GardenPea,Daisy,
-  Gorse,Lavender,Count
+  Gorse,Lavender,Reed,Bulrush,Rush,Count
 };
 struct Planting {
   FloraKind kind;
@@ -21,7 +22,7 @@ struct Planting {
   uint32_t seed;
   float sink=0;
 };
-enum class Surface { Yard, Path, Market, Cart, Litter, Green, Workshop, Field, Furrow, Worn };
+enum class Surface { Yard, Path, Market, Cart, Litter, Green, Workshop, Field, Furrow, Worn, Landing };
 struct Track {
   float x,z,toX,toZ,width;
   Surface surface=Surface::Yard;
@@ -34,7 +35,7 @@ struct Track {
 struct Landscape {
   Landscape(iso_engine*,iso_frame&,const std::function<void()>&,bool settlement=true);
   ~Landscape();
-  void reset(std::span<const Track> tracks);
+  void reset(std::span<const Track> tracks,const rts::Settings* map=nullptr);
   void addTracks(std::span<const Track> tracks);
   // Handle identifies the first stem, which can be felled independently.
   void plant(int handle,std::span<const Planting> patch);

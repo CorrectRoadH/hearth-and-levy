@@ -1,4 +1,5 @@
 #include "people/character.hpp"
+#include "people/rowing.hpp"
 #include "rts/loadouts.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -17,9 +18,73 @@ bool present(const float* j){
   return j[0]!=0||j[4]!=0||j[8]!=0;
 }
 bool near(V v,V w,float epsilon=.00001f){return (v-w).dot(v-w)<epsilon*epsilon;}
+void rower(){
+  Basis hull=shift({3,.71f,2})*yaw(-.634f)*pitch(.051f)*roll(-.016f);
+  for(float size:{.88f,1.f,1.07f})for(bool moving:{false,true}){
+    Motion m;
+    m.stature=size;m.seed=.076f/.147f;
+    V last[2]{},first[2]{};
+    float deep=1,high=-1;
+    for(int i=0;i<=94;++i){
+      auto stroke=Rowing::stroke(float(i)/94,moving);
+      iso_crowd_instance out;
+      stroke.animate(m,out,hull);
+      for(int side:{-1,1}){
+        int n=side>0;
+        Basis pin=stroke.oar(side);
+        auto hand=(hull*pin).at({-side*.55f,.077f,0});
+        auto upper=readPose(out.joints[n?11:9]);
+        auto lower=readPose(out.joints[n?12:10]);
+        check(near(upper.at({0,-.34f,0}),lower.p)&&near(lower.at({0,-.34f,0}),hand),
+              "rower lost a handle or elbow");
+        check(std::abs(lower.y.dot(lower.y)-size*size)<.001f,"rower overextended an arm");
+        if(!i)first[n]=hand;
+        if(i)check(near(last[n],hand,.061f),"oar jumped between frames");
+        if(i==94)check(near(first[n],hand),"stroke loop discontinuity");
+        last[n]=hand;
+        auto tip=pin.at({side*1.29f,-.1806f,0});
+        deep=std::min(deep,tip.y);high=std::max(high,tip.y);
+      }
+    }
+    check(moving?deep<-.11f&&high>.185f:deep>.1f,"oar missed water or dragged during recovery");
+  }
+}
+void equipment(const Assets& pack,Characters& wearer){
+  Object o;
+  o.kind=Kind::Guard;
+  o.id=47;
+  Person person{Body::Male,Hair::Cropped,Beard::Full,.48f,1};
+  Motion m;
+  person.fit(m);stepFeet(m,true);
+  for(auto coat:{Resource::Count,Resource::HideCoat,Resource::Gambeson,Resource::Mail,Resource::Plate}){
+    Loadout set;
+    wear(set,o,Faction::Greek,{Resource::Sword,coat,false},true);
+    check(set.gear.weapon==Weapon::Sword&&set.gear.shield==Shield::None,"invented stock on unshielded fighter");
+    check(set.permitted(Body::Female).clothes.coat==Coat::None,"restricted coat on female rig");
+    std::vector<iso_crowd_piece> parts;
+    iso_crowd_instance out{};
+    wearer.compose(person,set,m,{},1,0,47,{1,1,1},out,parts);
+    auto count=[&](const std::string& key){return std::ranges::count(parts,pack.id(key),&iso_crowd_piece::joint);};
+    check(present(out.joints[1])==(coat==Resource::Plate),"plate silhouette mismatch");
+    if(coat==Resource::Count||coat==Resource::Plate)continue;
+    std::string name=coat==Resource::HideCoat?"m-hide":coat==Resource::Mail?"m-mail":"m-gambeson";
+    check(count(name)==1&&count(name+"-arm")==2&&count(name+"-cuff")==2&&count("m-join")==1&&
+          count("m-belt")==1&&!count("m-coat0-0")&&!count("m-bib"),"wrong number of protective layers");
+  }
+  Loadout gear;
+  wear(gear,o,Faction::Rome,{Resource::Sword,Resource::Mail,true},true);
+  check(gear.gear.shield==Shield::Scutum,"lost issued shield");
+  wear(gear,o,Faction::Rome,{Resource::WarSpear},true);
+  check(gear.grip()==Grip::LongSpear&&gear.gear.shield==Shield::None,"two handed spear or phantom shield");
+  wear(gear,o,Faction::Rome,{Resource::Bow},true);
+  check(gear.grip()==Grip::Bow&&gear.gear.shield==Shield::None,"bow or phantom shield");
+  wear(gear,o,Faction::Rome,{},true);
+  check(gear.grip()==Grip::Fists,"unarmed resident received a weapon");
+}
 void raiderOutfit(const char* folder){
   Assets pack(folder,{"company","equipment","atelier","settlement","grips"});
   Characters wearer(pack);
+  equipment(pack,wearer);
   Person p{Body::Male,Hair::Cropped,Beard::Full,.48f,1};
   Motion m;
   p.fit(m);
@@ -48,6 +113,7 @@ void raiderOutfit(const char* folder){
 
 int main(int argc,char** argv){
   check(argc==2,"need directory of the actual runtime assets");
+  rower();
   raiderOutfit(argv[1]);
   Assets assets(argv[1],{"company","equipment"});
   Characters people(assets);

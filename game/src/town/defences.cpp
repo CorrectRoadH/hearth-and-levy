@@ -1,85 +1,47 @@
 #include "community.hpp"
-#include "layout.hpp"
+#include "perimeter.hpp"
 
 namespace battle::rts {
 using enum Kind;
 namespace {
-constexpr float bay=Proposal::spacing;
 Point facing(const Object& post){
   return {std::sin(post.angle),std::cos(post.angle)};
 }
-
-// A gatehouse takes two bays on the caravan route. Fit both wings before
-// spending anything. A passing cart or a player building may shift the
-// frontage, but neither can leave half a gate in the middle of a street.
-struct Frontage {
-  Proposal gate{};
-  int span=0;
-  Proposal stake(int side,int index)const{
-    return {Palisade,gate.site+gate.along*(side*(1.5f+index)*bay),gate.along};
+// A full pantry can feed its own family even when the public bin has
+// just sold its last meal. A rich family's surplus cannot feed a neighbour
+// by assumption. Goods in transit are not yet available on either side.
+bool supplied(const World& w,const TownView& town,int publicMeals,int portions){
+  int mouths=int(town.adults.size());
+  for(const auto& family:town.families)mouths+=int(family.children.size());
+  if(publicMeals>=mouths*portions)return true;
+  for(const auto& home:town.provisions(w)){
+    publicMeals-=std::max(0,home.people*portions-home.meals.stored-home.meals.personal);
+    if(publicMeals<0)return false;
   }
-};
-Frontage survey(const World& w,int player){
-  District town(w.sides[player].capital);
-  const bool frontier=w.config.map==Map::Frontier;
-  const std::array depths=frontier?std::array{25.2f,25.6f,24.9f,26.f,13.8f}:
-                                    std::array{18.f,18.9f,17.f,19.9f,16.1f};
-  Frontage best;
-  for(float x:depths)for(float offset:{0.f,.56f,-.56f}){
-    auto p=town.at(x,offset);
-    if(!w.canPlace(player,Gate,p)||!w.nav.straight(p-town.forward*2.f,p+town.forward*2.f))continue;
-    Frontage next{{Gate,p,right(town.forward)}};
-    for(int i=0;i<4;++i){
-      if(!w.canPlace(player,Palisade,next.stake(1,i).site)||
-         !w.canPlace(player,Palisade,next.stake(-1,i).site))break;
-      ++next.span;
-    }
-    if(next.span>best.span)best=next;
-    if(best.span==4)return best;
-  }
-  return best;
-}
-
-// Turn around the built-up district a few degrees at a time. The joining
-// ends coincide even on a bend. Two flanking gates keep paths to fields
-// and woodlots open. The rear remains accessible to a relief force.
-Proposal extendWing(const World& w,int player,const Object& last,int side,bool hasGate){
-  const Point centre=w.sides[player].capital;
-  const Point normal=facing(last);
-  const Point end=last.p+right(normal)*(side*bay*(last.kind==Gate?1.f:.5f));
-  const Point radial=(end-centre).unit(),tangent=right(radial)*float(side);
-  const float radius=w.config.map==Map::Frontier?32.f:21.8f;
-  const float adjustment=std::clamp((radius-distance(centre,end))*.24f,-.45f,.60f);
-  const Point desired=radial-tangent*adjustment;
-  const float turn=wrap(std::atan2(desired.x,desired.z)-last.angle);
-  if(dot(radial,District(centre).forward)<-.982f)return {};
-  const bool branch=!hasGate&&dot(radial,District(centre).forward)<.25f;
-  for(float offset:{0.f,.145f,-.145f,.33f,-.33f,.52f,-.52f}){
-    const float a=last.angle+std::clamp(turn+offset,-.51f,.51f);
-    Point front{std::sin(a),std::cos(a)};
-    if(dot(front,radial)<.52f)continue;
-    auto where=end+right(front)*(side*bay*(branch?1.f:.5f));
-    if(!w.canPlace(player,branch?Gate:Palisade,where))continue;
-    if(branch&&!w.nav.straight(where-front*2.f,where+front*2.f))continue;
-    return {branch?Gate:Palisade,where,right(front)};
-  }
-  return {};
+  return true;
 }
 } // namespace
 
 int Community::raiseDefences(int player,const TownView& t,Kind priority){
   auto& line=outworks[player];
   const auto& side=w.sides[player];
+  const auto& survey=perimeter(w.config);
+  const District town(side.capital);
   const bool directed=t.leader.defenceOrder()||t.watch.guards||t.watch.archers||
                       t.market.office.atHome(TradePolicy::Defence);
   const bool alarm=std::ranges::any_of(t.families,[](const Family& f){return f.memory>25;});
   const bool strategic=directed||alarm||w.config.slots[player].bot()||w.config.map==Map::Frontier;
-  const bool extraMarket=priority==Market&&w.count(player,Market)>=2;
+  const bool extraMarket=priority==Market&&w.count(player,Market)>0;
+  // The founding stores and the first gate always take precedence.
+  // An established town under a directed watch can fund the next
+  // section on one full meal, including food already in family homes.
+  const bool campaign=t.leader.defenceOrder()&&line.entrance&&w.tick>=day;
+  const bool growth=t.adults.size()>=24&&supplied(w,t,side.stock[0],campaign?1:2);
   // The household economy comes first. Unpaid walls never displace a
   // player's plan, an urgent farm or an order to train a depleted watch.
   if(!w.householdVictory||!t.plans.empty()||t.watch.alert(w.tick)||t.war.threatened()||
-     priority==Farm||residence(priority)||(priority==Market&&!extraMarket)||
-     w.tick-line.lastOrder<tickRate*12||side.stock[0]<int(t.adults.size())||
+     ((priority==Farm||residence(priority))&&!growth)||(priority==Market&&!extraMarket)||
+     w.tick-line.lastOrder<tickRate*(directed?4:8)||(!growth&&!supplied(w,t,side.stock[0],1))||
      (!strategic&&w.tick<day)||!w.count(player,Farm)||!w.count(player,Market)||
      !w.count(player,Town)||t.adults.size()<8)return 0;
   if(t.leader.reason==GoalReason::Directed&&t.leader.active()&&!directed&&!alarm)return 0;
@@ -101,18 +63,19 @@ int Community::raiseDefences(int player,const TownView& t,Kind priority){
     return r.preferenceOrder.active()||r.choice==Job::Shepherd||r.choice==Job::Weave||
            r.choice==Job::Tailor||r.choice==Job::Tan;
   });
-  // A raiding settlement with several trading streets will secure its
-  // first road before saving for another stall. All other towns keep
+  // A town explicitly mobilising for defence or raiding will secure
+  // its first road before saving for another stall. Other towns keep
   // the full cost of that expansion in reserve.
   bool optional=!line.entrance&&((textile&&!requested)||
-    (extraMarket&&w.config.slots[player].raiders()));
+    (extraMarket&&(directed||w.config.slots[player].raiders())));
   // Hold the next civic bill, fuel for households and the actual training
   // queue. A standing sell order or a higher reserve is also a commitment.
   Stock keep=priority==Count||optional?Stock{}:spec(priority).cost;
   const auto watch=t.watchReport(w,player);
-  int kits=std::max(0,std::min(watch.eligible,watch.vacancies())-t.armour);
-  int bows=std::min(watch.eligible,watch.archers.vacancies());
-  keep[1]+=2*kits+bowTimber*bows+std::max(10,int(t.adults.size()+6)/7);
+  int blades=std::max(0,std::min(watch.eligible,watch.guards.vacancies())-
+                        t.armoury[Resource::Sword]-t.armoury[Resource::WarSpear]);
+  int bows=std::max(0,std::min(watch.eligible,watch.archers.vacancies())-t.armoury[Resource::Bow]);
+  keep[1]+=2*blades+bowTimber*bows+std::max(10,int(t.adults.size()+6)/7);
   for(auto good:{Resource::Wood,Resource::Stone}){
     auto& n=keep[int(good)];
     n+=t.market.household[good];
@@ -130,15 +93,26 @@ int Community::raiseDefences(int player,const TownView& t,Kind priority){
     if(available<spec(Gate).cost[1]+6*spec(Palisade).cost[1])return 0;
     // Treat a hand-laid defensive line as the player's design.
     if(w.count(player,Gate,false)||w.count(player,Wall,false)||w.count(player,Palisade,false))return 0;
-    auto front=survey(w,player);
-    if(front.span<3||w.objects.size()+2*front.span+1>maxObjects)return 0;
-    if(available<spec(Gate).cost[1]+2*front.span*spec(Palisade).cost[1])return 0;
-    line.entrance=wallSection(player,front.gate,0);
-    for(int i=0;i<front.span;++i)for(int flank:{0,1}){
-      int id=wallSection(player,front.stake(flank?1:-1,i),0);
+    // Survey both sides of the road before funding a gate. A temporary
+    // obstruction postpones the contract instead of shifting the entire
+    // wall into an already occupied street.
+    const auto gate=survey.place(town,survey.entrance);
+    if(!w.canPlace(player,Gate,gate.site)||!w.nav.straight(gate.site-town.forward*2.f,gate.site+town.forward*2.f))return 0;
+    int span=0;
+    for(int i=0;i<4&&available>=spec(Gate).cost[1]+2*(i+1)*spec(Palisade).cost[1];++i){
+      if(!w.canPlace(player,Palisade,survey.place(town,survey.wing[0][i]).site)||
+         !w.canPlace(player,Palisade,survey.place(town,survey.wing[1][i]).site))break;
+      ++span;
+    }
+    if(span<3||w.objects.size()+2*span+1>maxObjects)return 0;
+    line.entrance=wallSection(player,gate,0);
+    if(!line.entrance)return 0;
+    for(int i=0;i<span;++i)for(int flank:{0,1}){
+      int id=wallSection(player,survey.place(town,survey.wing[flank][i]),0);
+      if(!id)break;
       line.wings[flank].push_back(id);
     }
-    w.notify(player,"The watch has marked a gate and palisade across the approach.",front.gate.site);
+    w.notify(player,"The watch has marked a gate and palisade across the approach.",gate.site);
     return funded(line.entrance);
   }
 
@@ -166,9 +140,10 @@ int Community::raiseDefences(int player,const TownView& t,Kind priority){
     const bool covered=w.valid(line.towers[0])||w.valid(line.towers[1]);
     for(int flank:{0,1}){
       if(w.valid(line.towers[flank]))continue;
-      if(covered&&(!strategic||line.wings[flank].size()<9))continue;
+      if(covered&&(!strategic||line.wings[flank].size()<18))continue;
       for(float depth:{3.95f,5.05f,3.38f,6.4f})for(float offset:{3.9f,5.f,6.3f,7.6f,8.3f}){
         auto p=gate.p+across*(flank?offset:-offset)-front*depth;
+        if(!districtAllowed(w,player,Tower,p))continue;
         int tower=project(player,Tower,p);
         if(!tower)continue;
         line.towers[flank]=tower;
@@ -183,16 +158,22 @@ int Community::raiseDefences(int player,const TownView& t,Kind priority){
   // contract round. A raiding town favours the timber returns first.
   bool firstFlanks=w.config.slots[player].raiders()&&line.wings[0].size()<6&&line.wings[1].size()<6;
   int first=firstFlanks?0:coverGate();
+  const bool enclosed=line.wings[0].size()>=survey.core[0]&&line.wings[1].size()>=survey.core[1];
+  const bool expand=enclosed&&extendBorough(w,player);
   int shorter=line.wings[1].size()<line.wings[0].size();
   for(int flank:{shorter,1-shorter}){
     auto& wing=line.wings[flank];
     if(wing.empty()||!w.valid(wing.back()))continue;
-    bool opening=std::ranges::any_of(wing,[&](int id){return w.objects[id].kind==Gate;});
-    for(int n=0;n<2;++n){
-      auto piece=extendWing(w,player,w.objects[wing.back()],flank?1:-1,opening);
-      if(piece.kind==Count||available<spec(piece.kind).cost[1])break;
+    const auto& alignment=survey.wing[flank];
+    const size_t limit=expand?alignment.size():survey.core[flank];
+    const int length=directed?5:growth?4:3;
+    for(int n=0;n<length&&wing.size()<limit;++n){
+      const auto piece=survey.place(town,alignment[wing.size()]);
+      if(available<spec(piece.kind).cost[1])break;
       int id=wallSection(player,piece,0);
       if(!id)break;
+      if(!flank&&wing.size()==survey.core[flank])
+        w.notify(player,"Builders are enclosing the growing ward beyond the west gate.",piece.site);
       wing.push_back(id);
       available-=spec(piece.kind).cost[1];
       if(!first)first=id;

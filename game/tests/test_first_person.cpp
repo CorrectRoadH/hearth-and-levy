@@ -63,8 +63,9 @@ struct Rig {
     Motion m;
     person.fit(m);
     m.strike = cut;
-    m.emptyLeft = kit.gear.shield == Shield::None && kit.gear.weapon != Weapon::Bow;
-    m.emptyRight = kit.gear.weapon == Weapon::None;
+    m.emptyLeft = kit.gear.shield == Shield::None && kit.gear.weapon != Weapon::Bow &&
+                  current != Grip::LongSpear && current != Grip::Fists;
+    m.emptyRight = kit.gear.weapon == Weapon::None && current != Grip::Fists;
     m.burden = kit.burden();
     Basis body = shift({-29.5f, 1.2f, -31.3f}) * yaw(.89f);
     ViewArms v;
@@ -197,6 +198,14 @@ struct Rig {
         const V span = palms.hand[1].p - palms.hand[0].p;
         check(length(span.cross(palms.hand[1].y.unit())) < .00003f, "support hand left shaft");
         check(length(span) > .125f * m.scale() && length(span) < .145f * m.scale(), "two-hand spacing");
+      }
+      if (current == Grip::LongSpear) {
+        const auto shaft = first("spear");
+        const V span = palms.hand[0].p - palms.hand[1].p;
+        check(hands == 2 && length(span.cross(shaft.y.unit())) < .00003f &&
+                  near(shaft.at({0, -.34f, 0}), palms.hand[1].p), "fingers left the spear");
+        check(length(span) > .22f * m.scale() && length(span) < .41f * m.scale(),
+              "crushed or overextended guide hand");
       }
       check(count("draw-fingers") == drawing, "wrong drawing hand");
       check(count("grasp") == 0, "rigid bare hand");
@@ -509,6 +518,13 @@ int main(int argc, char **argv) {
   kit.clothes = Clothing::harness(27);
   kit.clothes.gloves = Gloves::Gauntlets;
   kit.action = Action::Fight;
+  for (auto glove : {Gloves::None, Gloves::Gauntlets}) {
+    kit.clothes.gloves = glove;
+    kit.gear = {Weapon::Spear};
+    r.cycle({}, kit, Strike::thrust);
+    kit.gear = {};
+    r.cycle({}, kit, Strike::right);
+  }
   for (auto weapon : {Weapon::Bow, Weapon::Spear, Weapon::Sword, Weapon::Axe}) {
     kit.gear = {weapon, weapon == Weapon::Bow ? Shield::None : Shield::Heater};
     if (weapon == Weapon::Bow || weapon == Weapon::Spear)

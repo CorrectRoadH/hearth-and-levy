@@ -1,5 +1,6 @@
 #include "weapons.hpp"
 #include "combat_pose.hpp"
+#include "improvised.hpp"
 
 namespace battle::people {
 Equipment Equipment::infantry(int id){
@@ -10,8 +11,10 @@ Grip Equipment::grip(Action action)const{
   if(weapon==Weapon::Sickle)return action==Action::Reap?Grip::Reap:Grip::Tool;
   if(action==Action::Sow&&weapon==Weapon::None)return Grip::Sow;
   if(weapon==Weapon::Shears)return action==Action::Shear?Grip::Shear:Grip::Tool;
+  if(weapon==Weapon::Stick)return Grip::Stick;
+  if(weapon==Weapon::Stone)return Grip::Throw;
   if(weapon==Weapon::Bow)return Grip::Bow;
-  if(weapon==Weapon::Spear)return Grip::Spear;
+  if(weapon==Weapon::Spear)return shield==Shield::None&&action==Action::Fight?Grip::LongSpear:Grip::Spear;
   if(weapon==Weapon::Sword)return Grip::Sword;
   if(action==Action::Fell && weapon==Weapon::Axe&&shield==Shield::None)return Grip::Chop;
   if(action==Action::Mine && weapon==Weapon::Pick)return Grip::Mine;
@@ -20,6 +23,7 @@ Grip Equipment::grip(Action action)const{
   if(weapon==Weapon::Pick)return Grip::Pick;
   if(weapon==Weapon::Hammer)return Grip::Mallet;
   if(weapon!=Weapon::None)return Grip::Tool;
+  if(action==Action::Fight&&shield==Shield::None)return Grip::Fists;
   if(action==Action::Push)return Grip::Cart;
   if(action==Action::Harvest)return Grip::Pluck;
   if(action==Action::Haul){
@@ -36,6 +40,8 @@ Armoury::Armoury(const Assets& a):spear(a.id("spear")),hammer(a.id("hammer")),pi
   scutum(a.id("scutum")),aspis(a.id("aspis")),
   loads{a.id("fruit-basket"),a.id("logs"),a.id("stone-basket"),a.id("gold-basket")},
   cart(a.id("handcart")),wheel(a.id("wheel")),strongbox(a.id("strongbox")){
+  if(a.has("rough-stick"))stick=a.id("rough-stick");
+  if(a.has("thrown-stone"))pebble=a.id("thrown-stone");
   if(a.has("wool-basket")){
     loads[4]=a.id("wool-basket");
     shears[0]=a.id("shear-l");shears[1]=a.id("shear-r");
@@ -90,6 +96,12 @@ void Armoury::equip(const Attachments& a,Equipment gear,Basis root,const Motion&
   if(gear.weapon==Weapon::Axe){a.route(MainHand,Axe);return;}
   a.hide(MainHand);
   switch(gear.weapon){
+    case Weapon::Stick:if(stick)a.mount(stick,MainHand);break;
+    case Weapon::Stone:
+      // Seat the long side against the index finger and thumb, with the
+      // exposed crown above the knuckles instead of buried in the palm.
+      if(pebble&&stoneInHand(motion))a.mount(pebble,a.at(MainHand)*shift({0,.022f,0}));
+      break;
     case Weapon::Sickle:if(sickle)a.mount(sickle,MainHand);break;
     case Weapon::Shears:{
       const float open=alive?.5f+.5f*std::cos(phase*4*pi):0.f;

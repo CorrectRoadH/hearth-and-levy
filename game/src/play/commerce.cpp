@@ -11,16 +11,18 @@ constexpr Project townPlans[]{
   {Kind::Manor,"Six beds and room for 108 goods."},
   {Kind::Farm,"Plant wheat, barley or peas. Click the field to choose."},
   {Kind::Market,"Trade with households and other towns."},
-  {Kind::Pasture,"Raise sheep for wool and hides."}};
+  {Kind::Pasture,"Raise sheep for wool and hides."},
+  {Kind::Wharf,"Choose a surveyed riverbank or coast. A skiff takes 24 more timber."}};
 constexpr Project crafts[]{
   {Kind::Weaver,"Turn three wool into two cloth or make dye."},
   {Kind::Tannery,"Turn one hide and one wood into three leather."},
   {Kind::Tailor,"Sew garments in the cut requested by each resident."},
   {Kind::Depot,"Open a nearby seam for ore gathering."},
-  {Kind::Forge,"Turn four ore and two wood into armour."}};
+  {Kind::Forge,"Turn timber, ore, leather and cloth into equipment."},
+  {Kind::Armoury,"Issue individual loans and train militia."}};
 constexpr Project militaryPlans[]{
-  {Kind::Barracks,"Prepare a resident with armour for the town watch."},
-  {Kind::Range,"Train a resident as an archer with a kit and six wood."},
+  {Kind::Barracks,"Train soldiers with a sword or war spear."},
+  {Kind::Range,"Train with a bow. A bowyer can make one with six timber."},
   {Kind::Tower,"Guard nearby streets and increase sight."},
   {Kind::Wall,"Stone holds longer. Drag a line to extend a wall."},
   {Kind::Palisade,"Quick timber defence. Drag to build up to 16 sections."},
@@ -49,19 +51,23 @@ void Council::market(){
   for(int i=0;i<players;++i)
     if(i!=session.local&&m.listings[i].serial)sellers[offers++]=i;
   heading("Supply & trade",Mark::Coin,market||offers?701.f:586.f);
-  int category=good<=Resource::Kit?0:good<=Resource::Dye?1:2;
-  for(int i=0;i<3;++i)button({42+i*118.f,175,113,32},std::array{"Supplies","Textiles","Crops"}[i],
-    [this,i]{good=std::array{Resource::Wood,Resource::Wool,Resource::Wheat}[i];},category==i);
+  constexpr Resource basics[]{Resource::Food,Resource::Wood,Resource::Stone,Resource::Ore};
+  constexpr Resource clothing[]{Resource::Wool,Resource::Cloth,Resource::Hide,Resource::Leather,Resource::Dye};
+  constexpr Resource weaponsAndShield[]{Resource::Sword,Resource::WarSpear,Resource::Bow,Resource::Shield,Resource::Stick,Resource::Pebble};
+  const std::array<std::span<const Resource>,5> shelves{basics,clothing,ingredients,weaponsAndShield,protection};
+  const int category=protective(good)?4:armament(good)||improvised(good)?3:ingredient(good)?2:good>=Resource::Wool?1:0;
+  for(int i=0;i<5;++i)button({42+i*71.f,175,66,32},std::array{"Stores","Cloth","Kitchen","Arms","Armour"}[i],
+    [this,item=shelves[i].front()]{good=item;},category==i);
   g.label(42,226,"GOOD");
   for(int i=0;i<4;++i)
     g.label(178+i*61.f,226,std::array{"STOCK","NEED","OFFER","PRICE"}[i],brass,Aln::Middle);
-  for(int i=0;i<(category==2?3:5);i++){
-    Resource item=goods[category*5+i];float y=252+i*28.f;
-    Box row{37,y-13,358,27};
+  for(int i=0;i<int(shelves[category].size());i++){
+    Resource item=shelves[category][i];float y=249+i*(category==3?24.f:category==4?22.f:28.f);
+    Box row{37,y-(category==4?11.f:12.f),358,category==3?24.f:category==4?22.f:27.f};
     if(item==good||row.has(mouse))g.rect(row,item==good?light:blue,.72f);
     if(item==good)g.rect({37,y-13,3,27},gold);
     g.portrait(int(item),{58,y},29);
-    g.text(81,y,name(item),item==good?gold:cream,Font::Bold);
+    g.text(81,y,fit(std::string(name(item)),81),item==good?gold:cream,Font::Bold);
     int shortage=m.wanted[item]+m.household[item];
     int stock=t.balance(side(),item);
     g.text(178,y,std::to_string(stock),stock?cream:dim,Font::Bold,Aln::Middle);
@@ -71,13 +77,17 @@ void Council::market(){
     hit(row,[this,item]{good=item;},format("{} in town stores. Town needs {}, families need {}. Offers include private goods. Local price in coins.",
         stock,m.wanted[item],m.household[item]));
   }
-  if(category==2)button({42,331,349,36},"Manage fields",[this]{setPage(Page::Fields);});
+  if(category==2){
+    button({42,352,170,28},"Manage fields",[this]{setPage(Page::Fields);});
+    button({221,352,170,28},"Fishing",[this]{setPage(Page::Docks);});
+  }else if(category==4)button({42,352,349,28},"Loans & purchases",[this]{article=good;setPage(Page::Armoury);});
+  else if(!category)button({42,352,349,28},"Trade pacts & travel",[this]{setPage(Page::Relations);});
   divider(386);
   auto target=[this](Resource item,int delta){
-    int max=item==Resource::Kit?32:item==Resource::Gold?200:500;
+    int max=armament(item)?32:item==Resource::Gold?200:500;
     command({Verb::Reserve,int(item),std::clamp(town().market.goal[item]+delta,0,max)});
   };
-  int unit=good>=Resource::Kit?1:good==Resource::Ore?4:10;
+  int unit=good>=Resource::Sword?1:good==Resource::Ore?4:10;
   g.text(42,412,format("{} target",name(good)),cream);
   stepper({249,397,142,30},std::to_string(m.goal[good]),[=,this]{target(good,-unit);},[=,this]{target(good,unit);});
   g.text(42,450,"Coin reserve",cream);
@@ -236,7 +246,8 @@ void Council::projects(){
   auto show=[&](std::span<const Project> choices){
     for(int i=0;i<int(choices.size());i++){
     auto k=choices[i].kind;
-    float y=235+i*39.f;
+    if(k==Kind::Wharf&&world().config.map!=Map::Estuary)continue;
+    float y=233+i*(choices.size()>6&&world().config.map==Map::Estuary?33.f:39.f);
     Box b{38,y-16,357,32};
     if(plan==k||b.has(mouse))g.rect(b,plan==k?light:blue,.9f);
     g.text(44,y,objectName(k),plan==k?gold:cream,Font::Bold);
@@ -256,7 +267,7 @@ void Council::projects(){
     button({42,479,169,41},"Clothing",[this]{setPage(Page::Clothing);});
     button({222,479,169,41},"Materials",[this]{good=Resource::Cloth;setPage(Page::Market);});
   }else{
-    button({42,479,169,41},"Reserves",[this]{good=Resource::Kit;setPage(Page::Market);});
+    button({42,479,169,41},"Armoury",[this]{setPage(Page::Armoury);});
     button({222,479,169,41},"Town watch",[this]{roster=false;setPage(Page::Watch);},true,"Manage guards, archers and patrols   G");
   }
   divider(542);

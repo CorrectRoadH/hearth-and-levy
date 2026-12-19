@@ -33,7 +33,10 @@ if (!$FromScenes) {
     $roundTrip = Join-Path $target 'check'
 }
 $inputs = foreach ($name in $names) { Join-Path $scenes "$name.blend" }
-& $cli (Join-Path $tools 'repack.py') $roundTrip @inputs
+# Validate generated scenes against the matching ordered mesh contract.
+# A fresh bake may add a mesh before the checked-in manifest is updated.
+$manifests = Join-Path (Split-Path -Parent $scenes) 'manifests'
+& $cli (Join-Path $tools 'repack.py') $roundTrip @inputs --manifests $manifests
 if ($LASTEXITCODE) { throw 'Cannot re-export all five scenes.' }
 foreach ($name in $names) {
     $pack = Join-Path $target "runtime\$name.pack"

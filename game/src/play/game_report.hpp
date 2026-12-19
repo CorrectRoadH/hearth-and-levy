@@ -3,6 +3,7 @@
 #include "counter.hpp"
 #include "hand_prompt.hpp"
 #include "rts/session.hpp"
+#include "rts/hydrology.hpp"
 
 namespace battle::rts::report {
 using std::format;
@@ -37,8 +38,33 @@ inline std::string council(const World& w,const TownView& t,int player){
                   int(l.penalty),l.progress,l.target);
   out+=format(R"(,"errand":{{"kind":{},"stage":{},"resident":{},"good":{},"serial":{},"goal":{},"progress":{},"reward":{},"until":{}}})",
               int(e.kind),int(e.stage),e.resident,int(e.good),e.serial,e.goal,e.progress,e.reward,e.until);
-  out+=format(R"(,"war":{{"policy":{},"stage":{},"serial":{},"rival":{},"reason":{},"approved":{}}})",
-              int(war.policy),int(war.stage),war.serial,war.rival,int(war.reason),war.approved);
+  const auto& food=war.demand[warIndex(Resource::Food)];
+  int owed=0;
+  for(const auto& r:t.adults)owed+=r.marchOwed;
+  out+=format(R"(,"war":{{"policy":{},"stage":{},"serial":{},"rival":{},"reason":{},"approved":{},"block":{},"outcome":{},"ready":{},"reserve":{},"required":{},"away":{},"declared":{},"carried":{},"delivered":{},"march_owed":{},"incoming":[)",
+              int(war.policy),int(war.stage),war.serial,war.rival,int(war.reason),war.approved,
+              int(war.block),int(war.outcome),war.ready,war.reserve,war.minimum,war.away,war.declared(),
+              war.carried,war.delivered,owed);
+  for(int i=0;i<players;++i){
+    const auto& notice=war.incoming[i];
+    if(!notice.tick)continue;
+    if(out.back()!='[')out+=',';
+    out+=format(R"({{"slot":{},"serial":{},"good":{},"quantity":{},"seconds_left":{}}})",
+                i,notice.tick,int(notice.good),notice.quantity,notice.secondsLeft(w.tick));
+  }
+  out+=R"(]})";
+  out+=format(R"(,"food":{{"required":{},"available":{},"arriving":{},"shortage":{},"pressure":{},"votes":{},"families":{},"hungry_homes":{},"famine":{}}})",
+              food.required,food.available,food.arriving,food.shortage(),food.pressure,food.support,t.families.size(),
+              t.hungryHomes(),t.famine());
+  out+=R"(,"borders":[)";
+  for(int i=0;i<players;++i){
+    if(i==player||!w.config.slots[i].active())continue;
+    const auto& b=t.borders[i];
+    if(out.back()!='[')out+=',';
+    out+=format(R"({{"slot":{},"proposed":{},"invited":{},"free_trade":{},"travel":{},"visits":{},"meetings":{},"purchases":{},"departures":{},"arrivals":{}}})",
+                i,b.proposed,b.invited,b.signedPact(),int(b.policy),b.visits,b.meetings,b.purchases,b.moved,b.arrivals);
+  }
+  out+=']';
   auto watch=t.watchReport(w,player);
   out+=format(R"(,"watch":{{"guards":{},"archers":{},"guard_target":{},"archer_target":{},"post":{},"alert":{},"emergency_drill":{}}})",
               watch.guards.serving,watch.archers.serving,watch.guards.target,watch.archers.target,
@@ -49,6 +75,24 @@ inline std::string council(const World& w,const TownView& t,int player){
     if(out.back()!='[')out+=',';
     out+=format(R"({{"kind":{},"site":[{:.3f},{:.3f}],"sections":{}}})",
                 int(plan.kind),plan.site.x,plan.site.z,plan.sections);
+  }
+  return out+"]}";
+}
+inline std::string harbour(const World& w,int player){
+  if(w.config.map!=Map::Estuary)return R"({"navigable":false,"landing":null,"wharves":[]})";
+  auto landing=wharfSite(w,player,w.sides[player].capital,55.f);
+  auto out=format(R"({{"navigable":true,"landing":{},"timber":{},"limit":{},"wharves":[)",
+                  landing?format("[{:.3f},{:.3f}]",landing->x,landing->z):"null",Skiff::timber,Skiff::perTown);
+  for(int id:w.structures){
+    auto& dock=w.objects[id];
+    if(dock.owner!=player||dock.kind!=Kind::Wharf||!dock.alive())continue;
+    if(out.back()!='[')out+=',';
+    out+=format(R"({{"id":{},"position":[{:.3f},{:.3f}],"complete":{},"boat":)",id,dock.p.x,dock.p.z,dock.complete());
+    if(const auto* b=w.skiff(id)){
+      out+=format(R"({{"stage":{},"crew":{},"position":[{:.3f},{:.3f}],"ground":[{:.3f},{:.3f}],"cargo":{},"capacity":{},"landed":{},"trips":{},"hold":{}}})",
+                  int(b->stage),b->crew,b->p.x,b->p.z,b->ground.x,b->ground.z,b->cargo,Skiff::capacity,b->landed,b->trips,b->hold);
+    }else out+="null";
+    out+='}';
   }
   return out+"]}";
 }
@@ -71,7 +115,7 @@ inline std::string market(const Realm& realm,const TownView& t){
   }
   return out+"]}";
 }
-inline std::string family(const TownView& t,const Resident& actor){
+inline std::string family(const TownView& t,const Resident& actor,const Object& unit){
   auto& f=t.families.at(actor.family);
   auto* chest=t.chest(f.house);
   auto out=format(R"({{"family":{},"home":{},"purse":{},"pantry":{},"firewood":{},"hunger":{},"children":{},"meals":{},"fuel":{},"savings":{},"trade":{},"items":[)",
@@ -80,9 +124,11 @@ inline std::string family(const TownView& t,const Resident& actor){
   for(int n=0;n<int(Resource::Count);++n){
     Resource g=Resource(n);
     int personal=actor.possessions[g],stored=chest?chest->stock[g]:0;
-    if(!personal&&!stored)continue;
+    bool worn=actor.equipped.pieces.has(g);
+    if(!personal&&!stored&&!worn)continue;
     if(out.back()!='[')out+=',';
-    out+=format(R"({{"id":{},"name":{},"bag":{},"chest":{}}})",n,quote(name(g)),personal,stored);
+    out+=format(R"({{"id":{},"name":{},"bag":{},"chest":{},"equipped":{},"in_hand":{},"on_loan":{}}})",n,quote(name(g)),personal,stored,worn,
+                !worn?0:g==Resource::Pebble?int(unit.stones):1,worn&&actor.equipped.loan(g));
   }
   return out+"]}";
 }

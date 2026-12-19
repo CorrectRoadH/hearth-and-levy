@@ -73,7 +73,7 @@ void World::complete(Object& b){
   side.capacity+=beds(b.kind);++side.raised;
   if(b.kind==Town&&!valid(side.base)){side.base=b.id;side.capital=b.p;}
   effect(Effect::Construction,b);
-  if(!barrier(b.kind))notify(b.owner,std::format("{} completed.",name(b.kind,config.slots[b.owner].faction)),b.p);
+  if(!bandit(b.owner)&&!barrier(b.kind))notify(b.owner,std::format("{} completed.",name(b.kind,faction(b.owner))),b.p);
 }
 void World::construct(Object& u,int bonus){
   if(!valid(u.order.target)){next(u);return;}
@@ -82,7 +82,7 @@ void World::construct(Object& u,int bonus){
   auto& side=sides[u.owner];
   if(!b.complete()){
     float before=b.progress();
-    b.built+=(config.slots[u.owner].faction==Faction::Rome?120:100)+bonus;
+    b.built+=(faction(u.owner)==Faction::Rome?120:100)+bonus;
     if(managed&&fortification(b.kind)&&before<=.41f&&b.progress()>.41f)changed=true;
     int total=spec(b.kind).hp-spec(b.kind).hp/9;
     b.hp=std::min(b.maxHp,b.hp+int(total*b.progress())-int(total*before));
@@ -111,6 +111,12 @@ int World::deposit(int player,Kind k,Point p)const{
     if(d<score){score=d;best=id;}
   }
   return best;
+}
+void World::consumeUnit(Object& node){
+  if(!--node.amount && node.kind!=Farm){
+    node.hp=0;node.killed=tick;changed=true;
+    if(node.kind==Tree)effect(Effect::Dust,node);
+  }
 }
 void World::gather(Object& u){
   Realm& side=sides[u.owner];
@@ -159,10 +165,7 @@ void World::gather(Object& u){
   if(u.work>=900 && node.amount>0){
     u.work-=900;
     u.cargo=r;++u.load;
-    if(!--node.amount && node.kind!=Farm){
-      node.hp=0;node.killed=tick;changed=true;
-      if(node.kind==Tree)effect(Effect::Dust,node);
-    }
+    consumeUnit(node);
     if(!node.alive() || u.load>=capacity)returnGoods();
   }
 }

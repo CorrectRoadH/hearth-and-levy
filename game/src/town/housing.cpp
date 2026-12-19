@@ -83,6 +83,7 @@ std::string Community::allocate(int player,const Command& c){
   if(f.house&&(!box||box->family!=f.id||!w.valid(f.house)||w.objects[f.house].owner!=player))
     return "This home is no longer available.";
 
+  if(r.trip.active()||(!direct&&r.directed))return "Stand down or recall this resident first.";
   if(r.post.duty==Duty::Expedition)return "Wait until this resident returns from the expedition.";
   if(r.visit.active()||r.fitting)return "This resident is already waiting for an item.";
   auto& actor=w.objects[r.id];
@@ -119,7 +120,7 @@ std::string Community::allocate(int player,const Command& c){
     transfer(change);
     return {};
   }
-  if(c.value>int(Peas)||!merchandise(Resource(c.value))||c.target>=int(Allocation::Change)||
+  if(c.value>=int(Hat)||!merchandise(Resource(c.value))||c.target>=int(Allocation::Change)||
      c.rate<1||c.rate>108)return "Choose up to 108 goods.";
   const Resource g=Resource(c.value);
   int n=c.rate;

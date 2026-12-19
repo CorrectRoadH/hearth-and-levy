@@ -45,6 +45,14 @@ To play a live test at four times normal speed or run the full two-process check
 
 The second command starts separate native processes for town goods, civic orders, melee, archery, shielding, death, two raid scenarios, a war and a settlement. Each test binds a host to an available loopback port. The script writes logs to a fresh folder in the build tree. A physical LAN test still needs two computers.
 
+The Alpha also includes CTest scenarios for civilian weapons, household food petitions, siege equipment and the river economy. Run them from the repository root.
+
+```powershell
+ctest --test-dir build -C Release --output-on-failure -R '^(hand_arms|food_war|hunger_network|levy_raid|siege|estuary_network)$'
+```
+
+The hunger scenario uses player commands over loopback to withdraw producers and suspend imports. It checks a majority vote, an enforced veto, fresh consent, scouting, an actual demand and collection. The Estuary test starts one host and three guests, follows a crew and checks payment and physical delivery to a neighbouring town.
+
 For long settlement tests, see the [layout and population checks](streets.md) and the [Frontier scenarios](frontier.md). The [game control server](mcp.md) can inspect the match through the same seat as the player. Use the [motion viewer](#motion-review) for gait and timing checks at their original rate.
 
 ## Sandbox

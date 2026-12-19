@@ -149,6 +149,26 @@
       1.0
     ]
   },
+  "rough-stick": {
+    "vertices": 3358,
+    "triangles": 5290,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.104,
+      0.1081,
+      0.8035
+    ]
+  },
+  "thrown-stone": {
+    "vertices": 685,
+    "triangles": 1264,
+    "degenerate_filtered": 42,
+    "dimensions": [
+      0.0511,
+      0.044,
+      0.0708
+    ]
+  },
   "handcart": {
     "vertices": 5484,
     "triangles": 8104,

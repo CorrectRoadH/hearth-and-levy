@@ -4,7 +4,7 @@
 <h1 align="center">Hearth &amp; Levy</h1>
 <p align="center">A medieval real-time strategy game where every soldier has a home.</p>
 <p align="center">
-  <a href="https://github.com/SamG-Coder/hearth-and-levy/releases/download/v0.1.0-preview.1/hearth-and-levy-win64.zip"><strong>Download the Windows preview</strong></a>
+  <a href="https://github.com/SamG-Coder/hearth-and-levy/releases/download/v0.1.0-alpha/hearth-and-levy-win64.zip"><strong>Download 0.1 Alpha for Windows</strong></a>
   &nbsp; · &nbsp; <a href="docs/play.md">Player guide</a>
   &nbsp; · &nbsp; <a href="#build-and-run">Build from source</a>
   &nbsp; · &nbsp; <a href="docs/development.md">Developer guide</a>
@@ -18,15 +18,16 @@ In **Hearth & Levy** you decide which work the town will pay for, who leads it a
 
 ## Play
 
-**Windows x64 preview** · Single player and direct LAN multiplayer for up to four towns · Silent
+**0.1 Alpha for Windows x64** · Single player and direct LAN multiplayer for up to four towns · Silent
 
-[Download the ZIP](https://github.com/SamG-Coder/hearth-and-levy/releases/download/v0.1.0-preview.1/hearth-and-levy-win64.zip), extract the whole folder and open **HearthAndLevy.exe**. The [release page](https://github.com/SamG-Coder/hearth-and-levy/releases/tag/v0.1.0-preview.1) includes the checksum and build notes. You need an AVX2 processor and a compatible Vulkan 1.4 driver. First person also needs hardware ray tracing with ray queries, acceleration structures and opacity micromaps.
+[Download the ZIP](https://github.com/SamG-Coder/hearth-and-levy/releases/download/v0.1.0-alpha/hearth-and-levy-win64.zip), extract the whole folder and open **HearthAndLevy.exe**. The [release page](https://github.com/SamG-Coder/hearth-and-levy/releases/tag/v0.1.0-alpha) includes the checksum and build notes. You need an AVX2 processor and a compatible Vulkan 1.4 driver. First person also needs hardware ray tracing with ray queries, acceleration structures and opacity micromaps.
 
 * **Quick game** starts on Plains with eight adults in four households. Follow the founding objective, find a site for a farm and check the household pantries before spending the last of your timber.
 * **Frontier** puts you in charge of 64 adults. Appoint a leader, set a wage tax and choose which districts to grow. The portable build includes `Frontier.cmd` with a leader already appointed.
+* **Estuary** joins four towns by river and road. Run `Estuary.cmd` to scout a riverbank, build a fishing wharf and choose which bridge to defend.
 * **Muster** opens on day 13 with armies in the field. Launch `Muster.cmd`, press **Space** to resume, **Alt+1** to select your army and **Home** to return to town.
 
-For multiplayer, choose **Host on LAN** and share the displayed IPv4 address and port. Guests use **Join town** with the same build. The host runs the clock, economy, movement and combat. [LAN setup, controls and saves →](docs/play.md#playing-together)
+Use this release on every computer and start a fresh town. The Alpha changes the network and save formats used by Preview 1. For multiplayer, choose **Host on LAN** and share the displayed IPv4 address and port. Guests use **Join town** with the same build. The host runs the clock, economy, movement and combat. [LAN setup, controls and saves →](docs/play.md#playing-together)
 
 ## From the first house to the town watch
 
@@ -40,9 +41,20 @@ For multiplayer, choose **Host on LAN** and share the displayed IPv4 address and
 
 ![Warm lamps in the housing district as workers head home at dusk](docs/screens/dusk.webp)
 
-A shortage can bring households to the war council. You can trade for supplies, answer a demand, approve an expedition or leave the decision to the council. A timber gate can keep a trade route open in peacetime and close when a raid arrives.
+## When the pantry runs dry
 
-[Districts and roads](docs/streets.md) · [Frontier and the war council](docs/frontier.md) · [Work, trade and first person](docs/play.md#first-person)
+Repeated missed meals can bring a town to a vote. Buy food, protect a fishing crew or negotiate terms with a neighbour. Authorise a raid and your volunteers must carry the food back through hostile territory. Families remember who went hungry and who was pressed into service.
+
+Select an adult or press **Ctrl+A** to select the town. Open **Field orders** with **B**. Anyone can fight with fists, shape a wooden club or carry six throwing stones. Households can buy better weapons and the armoury can lend them out. Choose **Attack** and click a visible enemy. Press **R** to stand the group down.
+
+| A river crossing on Estuary | A gate under siege |
+| --- | --- |
+| [![First-person view along an Estuary bridge with stone piers](docs/screens/estuary.webp)](docs/screens/estuary.webp) | [![A three-person battering ram strikes a timber gate](docs/screens/siege.webp)](docs/screens/siege.webp) |
+| Scout a bank, commission a skiff and bring fish to market. | Choose three trained soldiers and build a ram at the armoury. This test town was given extra timber for the siege. |
+
+A free trade agreement opens the road for visitors and settlers. Sending a debtor into exile can leave a bandit camp along that same road. Watch the approaches and decide whether to keep a reserve at the gate.
+
+[Playing on Estuary](docs/estuary.md) · [Districts and roads](docs/streets.md) · [Frontier and the war council](docs/frontier.md) · [Work, trade and first person](docs/play.md#first-person)
 
 ## Build and run
 

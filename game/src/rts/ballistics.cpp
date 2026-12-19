@@ -74,8 +74,8 @@ bool Object::blocksReach(Point from, Point to) const {
 }
 
 void Missile::aimAtGroundPoint() {
-  startHeight = heightAt(a.x, a.z) + (tower ? towerHeight : 1.58f);
-  endHeight = heightAt(b.x, b.z) + (low ? .12f : tower ? 1.f : 1.52f);
+  startHeight = heightAt(a.x, a.z) + (tower ? towerHeight : stone ? 1.68f : 1.58f);
+  endHeight = heightAt(b.x, b.z) + (low ? .12f : tower ? 1.f : stone ? 1.12f : 1.52f);
 }
 
 int World::wallCover(Point a, Point b, const Missile *arrow, float begin, float end, float *firstHit) const {
@@ -157,6 +157,8 @@ bool World::arrowImpact(Missile &shot, float begin, float end, Community *host) 
   // Preserve the final tangent, never the victim or the shooter's identity.
   // Only stable surfaces can retain the arrow after the missile expires.
   auto embed = [&](int surface) {
+    if (shot.stone)
+      return;
     Point p = shot.a + delta * first;
     const float vertical = shot.endHeight - shot.startHeight + shot.bowArc() * (1 - 2 * first);
     shafts.push_back({tick, surface, p, shot.bowHeight(first), std::atan2(delta.x, delta.z),
@@ -183,14 +185,20 @@ bool World::arrowImpact(Missile &shot, float begin, float end, Community *host) 
   const auto &victim = objects[hit];
   if (victim.hasCover() || board != practice::Contact::Miss)
     embed(hit);
-  if (host && shot.draw > 0 && (board == practice::Contact::Straw || board == practice::Contact::Bull))
+  if (host && !shot.stone && shot.draw > 0 && (board == practice::Contact::Straw || board == practice::Contact::Bull))
     host->feedback(objects[shot.from],
                    board == practice::Contact::Bull ? Result::Bullseye : Result::Target);
   const bool deliberate = shot.draw > 0 || (shot.focused && shot.target == hit);
   if (enemy(shot.owner, victim.owner) && (deliberate || !safeConduct(shot.owner, victim))) {
-    int force = hit == shot.target ? shot.damage : damage(objects[shot.from], victim);
-    if (shot.draw > 0)
-      force = std::max(1, int(std::lround(force * (.38f + .94f * shot.draw))));
+    // Carry launch energy in flight. Resolve armour, facing and accidental
+    // interceptions against the physical victim at impact, even if the
+    // shooter has since put the bow away.
+    int force = shot.damage;
+    if (shot.draw > 0) {
+      const float scale = shot.stone ? .72f + .28f * shot.draw : .38f + .94f * shot.draw;
+      force = std::max(1, int(std::lround(force * scale)));
+    }
+    force = projectileDamage(force, shot.tower, shot.a, victim, shot.stone);
     hits.push_back({shot.from, hit, force, false, true, shot.a});
   }
   return true;
@@ -201,7 +209,7 @@ void World::impacts(Community *host) {
     if (shot.start >= tick)
       continue;
     float dt = 1.f / (shot.arrive - shot.start);
-    if (managed || shot.draw > 0) {
+    if (managed || shot.draw > 0 || shot.stone) {
       if (!shot.draw && tick == shot.start + 1)
         shot.aimAtGroundPoint();
       if (arrowImpact(shot, (tick - shot.start - 1) * dt, (tick - shot.start) * dt, host))

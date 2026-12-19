@@ -688,5 +688,95 @@
       0.1872,
       0.3702
     ]
+  },
+  "m-hide": {
+    "vertices": 10200,
+    "triangles": 19644,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.5244,
+      0.3961,
+      0.6595
+    ]
+  },
+  "m-hide-arm": {
+    "vertices": 6157,
+    "triangles": 11704,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2431,
+      0.2515,
+      0.448
+    ]
+  },
+  "m-hide-cuff": {
+    "vertices": 4224,
+    "triangles": 7516,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1818,
+      0.1985,
+      0.3159
+    ]
+  },
+  "m-gambeson": {
+    "vertices": 14074,
+    "triangles": 26956,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.526,
+      0.4418,
+      0.653
+    ]
+  },
+  "m-gambeson-arm": {
+    "vertices": 4690,
+    "triangles": 9068,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.2201,
+      0.227,
+      0.448
+    ]
+  },
+  "m-gambeson-cuff": {
+    "vertices": 3073,
+    "triangles": 5984,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1658,
+      0.1719,
+      0.3161
+    ]
+  },
+  "m-mail": {
+    "vertices": 13149,
+    "triangles": 25240,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.511,
+      0.4439,
+      0.7227
+    ]
+  },
+  "m-mail-arm": {
+    "vertices": 5389,
+    "triangles": 10484,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.231,
+      0.2385,
+      0.448
+    ]
+  },
+  "m-mail-cuff": {
+    "vertices": 3972,
+    "triangles": 7712,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.1723,
+      0.1788,
+      0.3178
+    ]
   }
 }

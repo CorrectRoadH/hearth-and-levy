@@ -1,5 +1,7 @@
 #pragma once
 #include "town/view.hpp"
+#include "town/armoury.hpp"
+#include "town/personal.hpp"
 #include <charconv>
 #include <stdexcept>
 
@@ -32,40 +34,78 @@ inline void issue(Community &host, int player, const Command &order) {
 struct Training {
   Kind role = Worker;
   int wage = 0, earned = 0, expected = 0, firstPay = 0;
+  EquipmentIssue draw;
 };
+
+// Before battle, every article issued, waiting at a shop, or packed for an
+// export is still owned somewhere. An import enters stock on delivery.
+inline Inventory articles(const World &w, const TownView &t) {
+  auto result = t.armoury;
+  for (auto g : militaryGoods) {
+    for (const auto &r : t.adults) {
+      const auto &a = r.agreement;
+      result[g] += r.possessions[g] + (r.equipped.pieces.has(g) || a.issue.pieces.has(g));
+      if (r.job == Job::Trade && a.good == g &&
+          (a.stage == Delivery::Export || (a.stage == Delivery::Returning && w.objects[r.id].cargo == Resource::Gold)))
+        result[g] += a.quota;
+      if (r.visit.active() && r.visit.good == g && r.visit.action != Allocation::Repay)
+        result[g] += r.visit.quantity;
+    }
+    for (const auto &chest : t.homes)
+      result[g] += chest.stock[g];
+    for (const auto &family : t.families)
+      result[g] += family.inheritance[g];
+  }
+  return result;
+}
 
 struct Service {
   std::vector<Training> people;
+  Inventory made, netImports;
   int forged = 0, ore = 0, timber = 0, trained = 0, serving = 0, engaged = 0;
   bool paid = false;
   void inspect(const World &w, const TownView &t) {
     people.resize(w.objects.size());
     serving = engaged = 0;
+    for (const auto &line : t.history) {
+      if (line.tick != w.tick || !armament(line.good))
+        continue;
+      if (line.reason == Entry::Imported)
+        netImports[line.good] += line.quantity;
+      if (line.reason == Entry::Exported)
+        netImports[line.good] -= line.quantity;
+    }
     for (auto &r : t.adults) {
       const auto &u = w.objects[r.id];
+      check(r.pocket >= 0 && r.debt >= 0, "negative individual savings or debt");
       auto &record = people[r.id];
       const auto &a = r.agreement;
       // The last tick of the staffed shift precedes the role change. No
       // dependence on the size of the rolling household history.
       if (u.inside && u.inside == r.workplace && a.active() && a.progress + 1 == a.quota) {
         auto site = w.objects[r.workplace].kind;
-        if (r.job == Job::Smith) {
-          check(site == Forge && a.ore == 4 && a.wood == 2, "unfunded smith");
+        if (r.job == Job::Smith && !isLesson(r)) {
+          const auto *recipe = armRecipe(a.good);
+          check((site == Forge || (site == Range && a.good == Resource::Bow)) && recipe && a.ore == recipe->ore && a.wood == recipe->wood,
+                "unfunded smith");
           ++forged;
+          ++made[a.good];
           ore += a.ore;
           timber += a.wood;
         }
-        if (a.kit) {
+        if (a.training()) {
           const bool bow = r.job == Job::Archer;
-          check(u.kind == Worker && site == (bow ? Range : Barracks) && a.publicWork() &&
-                    a.wood == (bow ? 6 : 0) && (a.coins > 0 || a.meals > 0),
+          const auto role = bow ? Bowman : a.good == Resource::WarSpear ? Spear : Guard;
+          const bool kit = a.issue.valid() && a.issue.pieces.weapon == a.good && weapon(a.good) &&
+                           bow == (a.good == Resource::Bow);
+          check(u.kind == Worker && site == (bow ? Range : Barracks) && a.publicWork() && kit &&
+                    !a.wood && !a.ore && (a.coins > 0 || a.meals > 0),
                 "unfunded training");
-          timber += a.wood;
-          record = {bow ? Bowman : Guard, a.coins, r.earned, w.tick + 1};
+          record = {role, a.coins, r.earned, w.tick + 1, 0, a.issue};
         }
       }
       if (!military(u.kind)) {
-        if (!a.kit)
+        if (!a.training())
           record = {};
         continue;
       }
@@ -77,7 +117,8 @@ struct Service {
       check(record.role == u.kind && r.nextPay && r.earned >= record.earned + record.wage,
             "soldier bypassed training or initial pay");
       if (!record.firstPay) {
-        check(record.expected == w.tick && jobAllowed(r.job, u.appearance), "improper promotion");
+        check(record.expected == w.tick && jobAllowed(r.job, u.appearance) && r.equipped == record.draw &&
+                  u.arms == record.draw.pieces, "improper promotion or changed equipment");
         record.firstPay = r.nextPay;
         ++trained;
       }
@@ -112,10 +153,11 @@ struct Guest {
               ledger.homes == t.homes,
           "Frontier ledger changed in transit");
     check(w.sides[player].stock == source.sides[player].stock &&
-              w.sides[player].ore == source.sides[player].ore && ledger.armour == t.armour,
+              w.sides[player].ore == source.sides[player].ore && ledger.armoury == t.armoury,
           "Frontier stock changed in transit");
     for (int id : w.actors) {
       const auto &u = w.objects[id];
+      check(u.arms == source.objects[id].arms, "visible equipment changed in transit");
       if (u.owner != player)
         check(!ledger.find(id) && !u.inside && !u.load && source.sight[player].at(u.p) == 2,
               "foreign data leaked");
@@ -128,7 +170,7 @@ inline void enlist(Community &host, int player) {
   issue(host, player, {Verb::WatchPlan, int(WatchRule::Archers), 7});
   for (auto role : {Job::Watch, Job::Archer, Job::Smith})
     issue(host, player, {Verb::Pledge, int(role), 1});
-  issue(host, player, {Verb::Reserve, int(Resource::Kit), 6});
+  issue(host, player, {Verb::Reserve, int(Resource::Sword), 6});
 }
 
 inline uint32_t number(std::string_view arg) {

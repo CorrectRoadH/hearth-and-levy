@@ -69,6 +69,7 @@ struct Motion {
   float swingRoom=3.f; // usable forward space in the local combat pose
   float burden=0; // effective load for foot placement, normalised to a heavy basket
   bool sampledPhase=false; // Strategy playback already interpolates the server tick.
+  bool loosedStone=false; // The host has handed the rock to projectile simulation.
   bool emptyLeft=false,emptyRight=false,planted=false;
   float hemClearance=0;
   bool selected = false, checked = false;

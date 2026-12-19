@@ -18,18 +18,28 @@ uint64_t World::digest() const{
     if(!u.alive())continue;
     put(u.id);put(u.owner);put(u.kind);put(u.hp);put(u.built);put(u.amount);put(u.inside);
     if(u.kind==Kind::Gate)put(u.gate);
+    if(!u.arms.empty()){put(u.arms.weapon);put(u.arms.coat);put(u.arms.shield);}
+    if(u.levy||u.recon){put(u.levy);put(u.recon);}
     if(!u.street.empty()){
       put(u.street.size());put(u.traffic);
       for(Point p:u.street)point(p);
     }
     point(u.p);point(u.velocity);put(std::bit_cast<uint32_t>(u.angle));
     put(u.source);put(u.order.task);put(u.order.target);point(u.order.p);
-    put(u.enemy);put(u.delay);put(u.swing);put(u.load);put(u.work);
+    put(u.enemy);put(u.delay);put(u.swing);put(u.stones);put(u.loosedStone);put(u.arms.weapon);put(u.arms.coat);put(u.arms.shield);put(u.levy);put(u.load);put(u.work);
     put(u.hasRally);point(u.rally);put(u.rallyId);
     for(auto& c:u.pending){put(c.target);put(c.task);point(c.p);}
     for(auto& q:u.queue){put(q.unit);put(q.upgrade);put(q.remaining);}
   }
-  for(auto& a:missiles){put(a.from);put(a.target);put(a.damage);put(a.arrive);point(a.b);}
+  for(auto& boat:boats){
+    put(boat.port);put(boat.owner);put(boat.stage);put(boat.crew);put(boat.cargo);
+    put(boat.rest);put(boat.next);put(boat.hold);put(boat.remaining);
+    point(boat.p);point(boat.ground);put(std::bit_cast<uint32_t>(boat.heading));
+    put(boat.pending);put(boat.target);point(boat.destination);
+    for(auto p:boat.course)point(p);
+  }
+  for(auto& stock:shoals){put(stock.sector);put(stock.caught);put(stock.since);}
+  for(auto& a:missiles){put(a.from);put(a.target);put(a.damage);put(a.arrive);put(a.stone);point(a.b);}
   return value;
 }
 } // namespace battle::rts

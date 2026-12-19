@@ -197,7 +197,14 @@ void writeLedger(Writer& s,const TownView& t){
     }
   };
   auto bag=[&](const Inventory& inventory){
-    for(int n:inventory.amounts)s.integer(n);
+    static_assert(int(Resource::Count)<32);
+    uint32_t flags=0;
+    for(size_t i=0;i<inventory.amounts.size();++i)if(inventory.amounts[i])flags|=1u<<i;
+    s.integer(flags);
+    for(int n:inventory.amounts)if(n)s.integer(n);
+  };
+  auto issue=[&](const EquipmentIssue& q){
+    s.byte(armBits(q.pieces));if(!q.pieces.empty())s.byte(q.borrowed);
   };
   auto item=[&](const Item& piece){
     s.integer(piece.serial);
@@ -208,7 +215,7 @@ void writeLedger(Writer& s,const TownView& t){
   };
   auto& shop=t.textiles;
   bag(shop.stock);bag(shop.materials);
-  bag(t.granary);
+  bag(t.granary);bag(t.armoury);
   for(int n:{t.sowings,t.harvests,t.mealsCooked})s.integer(n);
   for(int n:shop.demand)s.small(n);
   for(int n:shop.customers)s.small(n);
@@ -219,6 +226,16 @@ void writeLedger(Writer& s,const TownView& t){
   auto& watch=t.watch;
   s.byte(watch.guards);s.byte(watch.archers);s.small(watch.focus);
   s.integer(watch.contact+1);s.small(watch.hostiles);s.point(watch.lastSeen);
+  auto& scout=t.survey;
+  s.integer(scout.returned);
+  if(scout.returned){
+    s.integer(scout.observed);s.small(scout.resident);s.point(scout.point);
+    s.small(scout.hostiles);s.byte(int(scout.site));s.byte(scout.owner+1);s.byte(scout.turnedBack);
+  }
+  for(const auto& link:t.borders){
+    s.byte(int(link.proposed)|(int(link.invited)<<1)|(int(link.policy)<<2));
+    for(int n:{link.until,link.visits,link.meetings,link.purchases,link.moved,link.arrivals})s.integer(n);
+  }
   writeCouncil(s,t.war);
   writeErrand(s,t.errand);
   writeLeader(s,t.leader);
@@ -263,7 +280,12 @@ void writeLedger(Writer& s,const TownView& t){
   for(auto& r:t.adults){
     s.small(r.id);s.small(r.family);
     s.byte(int(r.post.duty));if(r.post.duty==Duty::Expedition)s.byte(r.post.spoils);s.small(r.post.site);s.integer(r.post.until);s.integer(r.nextPay);s.integer(r.unpaidSince);
-    s.byte(int(r.job));s.byte(int(r.choice));s.byte(int(r.preference));s.byte(r.personalKit);
+    s.byte(int(r.job));s.byte(int(r.choice));s.byte(int(r.preference));issue(r.equipped);
+    s.byte(r.marchOwed);
+    s.integer(r.wayfarerUntil);s.byte(int(r.trip.stage));
+    if(r.trip.active()){s.byte(r.trip.partner);s.small(r.trip.site);s.integer(r.trip.until);}
+    s.integer(r.pocket);s.small(r.offences);s.integer(r.debt);s.integer(r.deadline);
+    s.byte(int(r.fieldRole)|(r.equipping?16:0)|(r.directed?32:0));
     s.small(r.workplace);
     for(int n:{r.since,r.manualUntil,r.freeUntil,r.services,r.outings,r.lastOuting+1,r.earned,r.credit})s.integer(n);
     life(r);
@@ -272,7 +294,7 @@ void writeLedger(Writer& s,const TownView& t){
     s.byte(int(v.action));
     if(v.active()){
       s.small(v.house);s.small(v.destination);s.integer(v.due);s.integer(v.insideSince+1);
-      s.integer(v.buyer);s.byte(v.automatic);s.byte(v.returning);
+      s.integer(v.buyer);s.byte(v.automatic);s.byte(v.returning);s.byte(v.individual);
       if(v.changing()){s.byte(int(v.slot));item(v.garment);}
       else{s.byte(int(v.good));s.byte(v.quantity);s.small(v.payment);s.small(v.levy);}
     }
@@ -286,7 +308,7 @@ void writeLedger(Writer& s,const TownView& t){
       for(int n:{a.ticket,a.begin,a.due})s.integer(n);
       s.small(a.quota);s.small(a.progress);s.byte(a.coins);s.byte(a.meals);s.byte(a.share);s.byte(a.price);
       s.byte(a.premium);s.byte(a.conscripted);
-      s.byte(a.wood);s.byte(a.ore);s.byte(a.kit);s.byte(a.ownKit);s.integer(a.client);s.byte(a.partner+1);
+      s.byte(a.wood);s.byte(a.ore);issue(a.issue);s.integer(a.client);s.byte(a.partner+1);
       if(production(r.job)){
         auto& c=a.craft;
         bag(c.inputs);s.integer(c.animal);s.small(c.wearer);s.integer(c.customer);s.small(c.price);
@@ -325,7 +347,7 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     if(q.site){
       q.crop=Resource(r.byte());q.timber=flag();
       q.freight=Resource(r.byte());q.quantity=r.byte();q.buy=flag();
-      if((q.crop!=Resource::Count&&!crop(q.crop))||q.quantity>18||
+      if((q.crop!=Resource::Count&&!mealRecipe(q.crop,q.timber).meals)||q.quantity>18||
          (q.quantity?!merchandise(q.freight):q.freight!=Resource::Count))throw Error{};
       if(flag())for(auto g:goods){
         auto& line=q.lines[int(g)];
@@ -337,13 +359,20 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   }
   auto count=[&](){return bounded(r,1000000000);};
   auto bag=[&](Inventory& inventory){
-    for(int& n:inventory.amounts)n=count();
+    uint32_t flags=r.integer();
+    if(flags>>int(Resource::Count))throw Error{};
+    for(size_t i=0;i<inventory.amounts.size();++i)
+      inventory.amounts[i]=flags&(1u<<i)?count():0;
+  };
+  auto issue=[&](EquipmentIssue& q){
+    q.pieces=readArms(r.byte());q.borrowed=q.pieces.empty()?0:r.byte();
+    if(!q.valid())throw Error{};
   };
   auto& shop=t.textiles;
   bag(shop.stock);bag(shop.materials);
-  bag(t.granary);
+  bag(t.granary);bag(t.armoury);
   t.sowings=count();t.harvests=count();t.mealsCooked=count();
-  for(int g=0;g<int(Resource::Count);g++)if(t.granary[Resource(g)]&&!crop(Resource(g)))throw Error{};
+  for(int g=0;g<int(Resource::Count);g++)if(t.granary[Resource(g)]&&!ingredient(Resource(g)))throw Error{};
   for(int& n:shop.demand){n=r.small();if(n>limit)throw Error{};}
   for(int& n:shop.customers){n=r.small();if(n>limit)throw Error{};}
   for(int& n:shop.tiers){n=r.small();if(n>limit)throw Error{};}
@@ -368,6 +397,23 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   watch.guards=r.byte();watch.archers=r.byte();watch.focus=id(r);
   watch.contact=bounded(r,tick+1)-1;watch.hostiles=r.small();watch.lastSeen=r.point();
   if(watch.guards+watch.archers>limit||watch.hostiles>players*limit)throw Error{};
+  t.survey={};
+  auto& scout=t.survey;
+  scout.returned=bounded(r,tick);
+  if(scout.returned){
+    scout.observed=bounded(r,scout.returned);scout.resident=id(r);scout.point=r.point();
+    scout.hostiles=r.small();scout.site=Kind(r.byte());scout.owner=r.byte()-1;scout.turnedBack=flag();
+    if(!scout.observed||!scout.resident||scout.hostiles>players*limit||scout.site>Kind::Count||
+       scout.owner>=owners||std::abs(scout.point.x)>edge||std::abs(scout.point.z)>edge||
+       (scout.site!=Kind::Count&&!resource(scout.site)&&!building(scout.site)&&scout.site!=Kind::Post))throw Error{};
+  }
+  for(auto& link:t.borders){
+    int bits=r.byte();
+    link.proposed=(bits&1)!=0;link.invited=(bits&2)!=0;link.policy=Travel(bits>>2);
+    if(link.policy>=Travel::Count||(!link.signedPact()&&link.policy!=Travel::Stay))throw Error{};
+    link.until=bounded(r,tick+Community::day);
+    link.visits=count();link.meetings=count();link.purchases=count();link.moved=count();link.arrivals=count();
+  }
   t.war=readCouncil(r,tick,limit);
   t.errand=readErrand(r,tick);
   t.leader=readLeader(r,tick,limit);
@@ -396,7 +442,7 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   t.plans.resize(plans);
   for(auto& plan:t.plans){
     plan={};plan.kind=Kind(r.byte());
-    if(!building(plan.kind))throw Error{};
+    if(!civicBuilding(plan.kind))throw Error{};
     plan.site=r.point();
     if(fortification(plan.kind)){
       plan.sections=r.byte();plan.along=r.point();
@@ -465,7 +511,22 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     person.post.site=id(r);
     person.post.until=bounded(r,tick+Community::day);person.nextPay=bounded(r,tick+Community::day);person.unpaidSince=bounded(r,tick);
     if(person.post.duty>=Duty::Count)throw Error{};
-    person.job=Job(r.byte());person.choice=Job(r.byte());person.preference=Job(r.byte());person.personalKit=flag();
+    person.job=Job(r.byte());person.choice=Job(r.byte());person.preference=Job(r.byte());issue(person.equipped);
+    person.marchOwed=r.byte();
+    if(person.marchOwed>WarCouncil::marchPay)throw Error{};
+    person.wayfarerUntil=bounded(r,tick+Community::day);
+    person.trip={};person.trip.stage=Journey(r.byte());
+    if(person.trip.active()){
+      person.trip.partner=r.byte();person.trip.site=id(r);person.trip.until=bounded(r,tick+3*Community::day);
+      if(person.trip.stage>=Journey::Count||person.trip.partner>=players||!person.trip.site||!person.trip.until)throw Error{};
+    }
+    person.pocket=count();person.offences=r.small();person.debt=count();person.deadline=bounded(r,tick+3*Community::day);
+    auto field=r.byte();
+    person.fieldRole=FieldRole(field&15);person.equipping=(field&16)!=0;person.directed=(field&32)!=0;
+    if(field>=64||person.fieldRole>=FieldRole::Count||
+       (person.equipping&&(!person.directed||
+        ((person.fieldRole<FieldRole::Sword||person.fieldRole>FieldRole::Archer)&&
+         person.fieldRole!=FieldRole::Club&&person.fieldRole!=FieldRole::Thrower))))throw Error{};
     person.workplace=id(r);
     if(person.id<=previous||person.family>=families||person.job>=Job::Count||
        person.choice>=Job::Explore||person.preference>=Job::Count)throw Error{};
@@ -482,22 +543,25 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     if(v.action>Allocation::Count)throw Error{};
     if(v.active()){
       v.house=id(r);v.destination=id(r);v.due=bounded(r,tick+Community::day);v.insideSince=bounded(r,tick+1)-1;
-      v.buyer=bounded(r,t.nextFamily-1);v.automatic=flag();v.returning=flag();
+      v.buyer=bounded(r,t.nextFamily-1);v.automatic=flag();v.returning=flag();v.individual=flag();
+      if(v.individual&&v.action!=Allocation::Buy)throw Error{};
       if(!v.destination||!v.due||(v.reservesRoom()&&!v.house))throw Error{};
       using enum Allocation;
       if((v.action==Neighbour&&!v.buyer)||(v.buyer&&v.action!=Neighbour&&v.action!=Restock)||
         (v.buyer&&(!t.household(v.buyer)||t.families[person.family].id==v.buyer))||
-        (v.returning&&v.action!=ProvisionHome&&v.action!=Restock&&v.action!=Neighbour)||
+        (v.returning&&v.action!=BuyHome&&v.action!=ProvisionHome&&v.action!=Restock&&v.action!=Neighbour)||
         ((v.action==Restock||v.action==Neighbour)&&!v.automatic)||
-        (v.automatic&&v.action!=Restock&&v.action!=Neighbour&&v.action!=Buy&&v.action!=Sell&&v.action!=Deposit))throw Error{};
+        (v.automatic&&v.action!=Restock&&v.action!=Neighbour&&v.action!=Buy&&v.action!=BuyHome&&v.action!=Sell&&v.action!=Deposit))throw Error{};
       if(v.changing()){
         v.slot=people::Slot(r.byte());item(v.garment);
         if(!v.garment.serial||v.slot>=people::Slot::Count)throw Error{};
       }else{
         v.good=Resource(r.byte());v.quantity=r.byte();v.payment=r.small();v.levy=r.small();
-        if(v.levy&&(v.levy>v.payment||v.good==Resource::Food||crop(v.good)||
+        if(v.levy&&(v.levy>v.payment||v.good==Resource::Food||ingredient(v.good)||
            (v.action!=Sell&&v.action!=Neighbour)))throw Error{};
-        bool sale=v.action==Buy||v.action==Sell||v.action==Neighbour;
+        bool sale=v.action==Buy||v.action==BuyHome||v.action==Sell||v.action==Neighbour;
+        if((v.individual||v.action==Borrow||v.action==Repay||v.action==BuyHome||v.action==Discharge)&&
+           (!armament(v.good)||v.quantity!=1))throw Error{};
         if(v.action==Restock&&v.buyer&&(v.good!=Resource::Food||v.payment<=v.quantity))throw Error{};
         if((v.action==Restock||v.action==Neighbour)&&v.good!=Resource::Food&&v.good!=Resource::Wood)throw Error{};
         if(!merchandise(v.good)||v.quantity<1||v.quantity>108||v.payment>25*v.quantity||
@@ -518,15 +582,29 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
       a.ticket=bounded(r,t.nextTicket-1);a.begin=bounded(r,tick);a.due=bounded(r,tick+3*Community::day);
       a.quota=r.small();a.progress=r.small();a.coins=r.byte();a.meals=r.byte();a.share=flag();a.price=r.byte();
       if(a.share&&(a.pact!=Pact::Service||a.coins||a.meals||
-         (person.job!=Job::Food&&person.job!=Job::Cook&&person.job!=Job::Sow)))throw Error{};
+         (person.job!=Job::Food&&person.job!=Job::Cook&&person.job!=Job::Sow&&person.job!=Job::Fish)))throw Error{};
       a.premium=r.byte();a.conscripted=flag();
       if((a.conscripted&&!t.families[person.family].civic.duty)||a.premium>5||(a.premium&&a.conscripted)||((a.premium||a.conscripted)&&!a.publicWork()))throw Error{};
-      a.wood=r.byte();a.ore=r.byte();a.kit=flag();a.ownKit=flag();
+      a.wood=r.byte();a.ore=r.byte();issue(a.issue);
+      if(!a.issue.pieces.empty()&&(!a.training()||a.good!=a.issue.pieces.weapon||
+         (person.job!=Job::Watch&&person.job!=Job::Archer)||
+         (person.job==Job::Archer)!=(a.good==Resource::Bow)))throw Error{};
+      if(person.job==Job::Smith&&a.publicWork()){
+        auto recipe=armRecipe(a.good);
+        if(!recipe||a.wood!=recipe->wood||a.ore!=recipe->ore)throw Error{};
+      }
       a.client=bounded(r,t.nextFamily-1);a.partner=int(r.byte())-1;
       if(production(person.job)){
         auto& c=a.craft;
         bag(c.inputs);c.animal=count();c.wearer=id(r);c.customer=bounded(r,t.nextFamily-1);c.price=r.small();
         order(c.item);
+        if(a.publicWork()&&person.job==Job::Cook&&(a.good!=Resource::Food||!mealYield(c.inputs)))throw Error{};
+        if(a.publicWork()&&person.job==Job::Sow){
+          if(!crop(a.good))throw Error{};
+          Inventory seed;
+          seed[a.good]=1;
+          if(c.inputs!=seed)throw Error{};
+        }
         if(c.wearer){
           auto* f=t.household(c.customer);
           if(!f||person.job!=Job::Tailor||!c.item.active()||c.price>512||c.inputs!=recipe(c.item))throw Error{};
@@ -534,7 +612,7 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
         }
       }
       if(a.stage>=Delivery::Count||a.good>=Resource::Count||!a.ticket||a.due<a.begin||
-         a.partner>=players||a.meals>1||(a.ownKit&&!a.kit)||a.wood>6||a.ore>4)throw Error{};
+         a.partner>=players||a.meals>1||a.wood>6||a.ore>9)throw Error{};
       if(a.pact==Pact::Household){
         auto* f=t.household(a.client);
         if(!f||a.meals||a.coins>16||!a.coins||a.coins!=a.price*a.quota||
@@ -543,7 +621,7 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
         continue;
       }
       if(a.client||a.coins>8||(a.coins>0)!=(a.pact==Pact::Wage)||(a.share||a.meals>0)!=(a.pact==Pact::Service)||
-         a.wood>6||a.ore>4||(a.ownKit&&!a.kit))throw Error{};
+         a.wood>6||a.ore>9)throw Error{};
       heldCoins+=a.coins+a.premium;heldMeals+=a.meals;
     }
   }

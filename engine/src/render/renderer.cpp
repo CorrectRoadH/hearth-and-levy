@@ -388,14 +388,29 @@ void Renderer::perspective(Commands& commands, const Scene& scene, View view) {
   view.pixelsPerMetre = .5f * t.picture.desc.height / std::tan(.5f * lens.vertical_fov);
   view.shift = {};
   view.jitter = {};
+  // The perspective pass uses the same moving spectrum as the overhead
+  // pass. A camera beside a channel can see water across several chunks.
+  water_in_view_ = false;
+  for (const auto& chunk : land_.chunks()) {
+    if (chunk && chunk->wet) {
+      water_in_view_ = true;
+      break;
+    }
+  }
+  view.water = water_in_view_ ? WATER_NEW : WATER_NONE;
   view_[frames_.turn()].map<View>()[0] = view;
   previous_.reset();
   time_.reset();
-  water_in_view_ = false;
   land_.changes.clear();
   frames_.mark("uploads");
+  if (water_in_view_) {
+    waves_.update(commands, scene.time);
+    frames_.mark("waves");
+  }
+  auto perspective_rays = rays();
+  perspective_rays.emplace_back(waves_.texture);
   if (!crowd_) crowd_ = std::make_unique<Crowd>(device_, frames_, shown_format, byte_format);
-  crowd_->prepare(rays(), this->view(), t.depth, t.carried[0], scene.crowd, scene.overlay,
+  crowd_->prepare(perspective_rays, this->view(), t.depth, t.carried[0], scene.crowd, scene.overlay,
                   t.shown.desc.width, t.shown.desc.height, scene.perspective, &land_.ground_normal);
   frames_.mark("perspective rays");
   commands.beginDrawing({{t.shown.view}}, nullptr, t.shown.desc.width, t.shown.desc.height);

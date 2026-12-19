@@ -14,14 +14,14 @@ struct Route {
   void clear(){corners.clear();revision=-1;}
 };
 
-// Carts share roads with pedestrians but cannot use all their alleys.
-enum class Passage : uint8_t { Foot, Cart };
+// A handcart can use lanes too narrow for an assault carriage.
+enum class Passage : uint8_t { Foot, Cart, Siege };
 
 class Navigation {
  public:
   Navigation();
   void obstacle(Point p,float r);
-  void rebuild();
+  void rebuild(Map map=Map::Plains);
   int revision() const{return version;}
   bool clear(Point p,Passage via=Passage::Foot)const;
   static bool coversLanding(Point obstacle,float radius,Point landing){
@@ -33,8 +33,8 @@ class Navigation {
   void pave(Point from,Point to,float radius,int owner=-1);
   bool follows(Point p,int owner)const;
   bool shortcut(Point start,Point corner,Point end,uint8_t lanes,Passage via=Passage::Foot)const;
-  bool separated(Point from,Point goal)const;
-  Point stagingPoint(Point from,Point goal)const;
+  bool separated(Point from,Point goal,Passage via=Passage::Foot)const;
+  Point stagingPoint(Point from,Point goal,Passage via=Passage::Foot)const;
   bool find(Point start,Point goal,Route& result,int resident=-1,Passage via=Passage::Foot);
   uint64_t searches=0, visits=0;
  private:
@@ -49,18 +49,23 @@ class Navigation {
     // offset so region IDs can cover the full map in the same 16 bytes.
     int16_t back=0;
     uint8_t lanes=0;
-    bool blocked:1=false,narrow:1=false;
-    bool blocks(Passage via)const{return blocked||(via==Passage::Cart&&narrow);}
+    bool blocked:1=false,narrow:1=false,tight:1=false;
+    bool blocks(Passage via)const{
+      return blocked||(via!=Passage::Foot&&narrow)||(via==Passage::Siege&&tight);
+    }
   };
   static_assert(sizeof(Cell)==16);
   static_assert(players<=4);
   uint8_t streets=0;
+  bool partitioned=false;
   struct Visit {int key,score,cost; bool operator<(const Visit& b) const{
     return score!=b.score?score>b.score:cost<b.cost;
   }};
   int version=0,stamp=0;
   std::vector<Cell> grid;
-  std::vector<uint32_t> cartRegions; // allocated only if a cart finds no route
+  // Allocate each only on failure. A failed siege route is no evidence
+  // that the same lane is closed to carts or to pedestrians.
+  std::vector<uint32_t> cartRegions,siegeRegions;
   std::vector<Visit> heap;
   static int cell(Point p);
   static Point centre(int key);

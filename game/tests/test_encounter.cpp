@@ -25,7 +25,7 @@ void check(bool ok, const char *why) {
 struct Patrol {
   int resident = 0;
   bool ordered = false;
-  void update(Session &s, Kind role) {
+  void update(Session &s, Kind role, bool shield = false) {
     const auto *town = s.ledger();
     if (resident || !town || town->adults.empty())
       return;
@@ -33,7 +33,9 @@ struct Patrol {
       const bool ranged = role == Kind::Bowman;
       s.command({Verb::WatchPlan, int(ranged ? WatchRule::Archers : WatchRule::Guards), 1});
       s.command({Verb::Pledge, int(ranged ? Job::Archer : Job::Watch), 2});
-      s.command({Verb::Reserve, int(Resource::Kit), 3});
+      if (shield)
+        s.command({Verb::Reserve, int(Resource::Shield), 5});
+      s.command({Verb::Reserve, int(ranged ? Resource::Bow : Resource::Sword), 3});
       s.command({Verb::Reserve, int(Resource::Wood), 155});
       ordered = true;
     }
@@ -42,8 +44,9 @@ struct Patrol {
       return;
     for (const auto &r : town->adults) {
       const auto &u = w.objects[r.id];
-      if (u.kind != role || !u.active())
+      if (u.kind != role || !u.active() || (shield && !u.shield()))
         continue;
+      check(u.bow() == (role == Kind::Bowman) && r.equipped.pieces == u.arms, "wrong weapon on duty");
       resident = u.id;
       s.command({Verb::AttackMove, 0, 0, {s.local ? -14.f : 14.f, -16.f}, {resident}});
       return;
@@ -375,7 +378,8 @@ int main(int argc, char **argv) {
         host.update(0.);
         guest.update(0.);
       }
-      army.update(guest, scenario == Scenario::Bow ? Kind::Bowman : Kind::Guard);
+      army.update(guest, scenario == Scenario::Bow ? Kind::Bowman : Kind::Guard,
+                  scenario == Scenario::Shield || scenario == Scenario::Melee);
       pilot.update(guest, army.resident);
     }
     if ((!server || report.returned >= 5) &&

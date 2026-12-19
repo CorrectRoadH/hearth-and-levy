@@ -88,7 +88,7 @@ void Community::stepMuster(MusterOpening &opening) {
         request(i, {Verb::War, int(WarOrder::Consult)});
       request(i, {Verb::WatchPlan, int(WatchRule::Guards), 42});
       request(i, {Verb::WatchPlan, int(WatchRule::Archers), 18});
-      request(i, {Verb::Reserve, int(Resource::Kit), 8});
+      request(i, {Verb::Reserve, int(Resource::Sword), 8});
     }
   }
   // Keep the real clock. Births, contracts, wear, payroll and crop maturity

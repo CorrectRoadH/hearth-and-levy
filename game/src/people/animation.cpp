@@ -3,6 +3,7 @@
 #include "work.hpp"
 #include "fall.hpp"
 #include "combat_pose.hpp"
+#include "improvised.hpp"
 #include "body.hpp"
 #include "field.hpp"
 #include "kinematics.hpp"
@@ -63,7 +64,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
                    -.19f*(ease((glance-9.f)/.72f)-ease((glance-10.f)/.71f)));
   const bool stab=u.strike==Strike::thrust,high=u.strike==Strike::overhead;
   const float side=u.strike==Strike::left ? 1.f-2.f*u.highGuard : -1.f;
-  const bool archery=grip==Grip::Bow, polearm=grip==Grip::Spear;
+  const bool archery=grip==Grip::Bow,paired=grip==Grip::LongSpear,polearm=grip==Grip::Spear||paired;
   const bool tool=grip==Grip::Tool||grip==Grip::Pick||grip==Grip::Mallet;
   const bool axe=grip==Grip::BattleAxe;
   const auto draw=archery?people::drawPose(phase,0,0,u.drawLimit):people::DrawPose{};
@@ -128,6 +129,14 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
           .131f*drive-.045f*load-.061f*rebound-.073f*recoil-.052f*brace};
   if(archery)hips.z=-.018f*draw.open;
   if(polearm)hips.z+=.055f*drive;
+  const bool civilian=people::improvised(grip);
+  people::ImprovisedPose fight{};
+  if(civilian){
+    fight=people::improvisedPose(u,grip,phase,guard,0,bounce,stride,false);
+    hips=fight.hips+V{.024f*settle-.036f*stride,.919f+bounce,-.073f*recoil-.052f*brace};
+    hipTwist=fight.pelvis-.158f*stride;
+    twist=fight.twist+.198f*stride+.011f*breath-.21f*brace;
+  }
   people::WorkPose work;
   if(labour){
     work=people::workPose(grip,phase,bounce,stride,run,u.targetDistance);
@@ -158,8 +167,10 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   if(axe)lean+=.095f*drive;
   if(grip==Grip::Cart)lean=.17f+.06f*run;
   if(labour)lean=work.lean;
+  if(civilian)lean=fight.lean+.141f*run-.193f*recoil;
   lean-=.012f*breath;
   float bank=(labour?work.bank:side*.104f*load-.086f*drive-.091f*recoil-.045f*stride)+.022f*settle;
+  if(civilian)bank=fight.bank+.022f*settle-.084f*recoil-.045f*stride;
   if(grip==Grip::Relaxed||tool||(!labour&&grip!=Grip::Cart))
     lean=std::lerp(lean,cycle.lean,free);
   bank=std::lerp(bank,cycle.bank,shoulders);
@@ -185,7 +196,12 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
   }
   // Project both palms together onto the two reachable spheres so
   // independent arm clamps cannot pull the guide hand off the shaft.
-  if(grip==Grip::Chop||grip==Grip::Mine){
+  if(paired){
+    const auto spear=people::thrustPose(phase,bounce,stride,guard,false);
+    work.hands[0]=spear.front;work.hands[1]=spear.rear;
+    work.tilt=spear.tilt;work.sweep=spear.sweep;
+  }
+  if(grip==Grip::Chop||grip==Grip::Mine||paired){
     for(int pass=0;pass<3;pass++)for(int k:{1,0}){
       V start=chest.at({(k?-.204f:.204f)*width,.443f,0});
       V reach=work.hands[k]-start;
@@ -213,8 +229,11 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     V shoulder=chest.at({s*.204f*width,.443f,0});
     V hand;
     float sweep=0,tilt=0,edgeAngle=0;
-    if(labour){
+    if(labour||paired){
       hand=work.hands[k];tilt=work.tilt;sweep=work.sweep;edgeAngle=work.edge;
+    }else if(civilian){
+      hand=fight.palm[k]+V{0,-.042f*recoil,-.066f*recoil};
+      tilt=fight.tilt;sweep=fight.sweep;
     }else if(!k){
       hand={.278f+.072f*style+.121f*drive-.18f*guard-.061f*brace,
           1.164f+.151f*guard+.038f*stride+.058f*recoil+bounce+.085f*build,
@@ -244,7 +263,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
         tilt=angle+(grip==Grip::Pick?.084f:grip==Grip::Mallet?.203f:.148f)*stride;
         sweep=-.081f-.13f*u.burden;edgeAngle=-pi*.5f;
       }
-    }else if(polearm&&k){
+    }else if(polearm&&!paired&&k){
       float level=ease(phase/.304f)-ease((phase-.744f)/.256f);
       float jab=ease((phase-.318f)/.262f)-ease((phase-.614f)/.288f);
       hand={-.317f+.159f*jab,1.15f+.066f*level+.09f*jab+bounce,.196f-.13f*level+.712f*jab};
@@ -267,9 +286,9 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
       target.x+=s*u.hemClearance*(1-.55f*u.travel.run);
       hand=hand+(target-hand)*free;
     }
-    if(grip!=Grip::Cart)hand=hand+V{.019f*settle,(s*.006f*settle+.003f*breath)*restWeight,
+    if(grip!=Grip::Cart&&!paired)hand=hand+V{.019f*settle,(s*.006f*settle+.003f*breath)*restWeight,
                 s*.013f*settle+.005f*std::sin(clock-.65f)*restWeight};
-    tilt+=.013f*settle;
+    if(!paired)tilt+=.013f*settle;
     if(k&&!u.emptyRight&&t<=0&&(grip==Grip::Sword||axe)&&u.swingRoom<2.f){
       auto swing=people::closeCut({hand,tilt,sweep,edgeAngle},u.strike,axe,phase,u.swingRoom,u.checked);
       hand=swing.hand;tilt=swing.tilt;sweep=swing.sweep;
@@ -277,7 +296,7 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     if(t>0)hand=fall.palm(k,hand,shoulder);
     V reach=hand-shoulder;
     if(reach.dot(reach)>.668f*.668f)hand=shoulder+reach.unit()*.668f;
-    V pole={s*.61f,-1,-.58f};
+    V pole=civilian?fight.pole[k]:V{s*.61f,-1,-.58f};
     if(swingFree&&free>0){
       V intended=cycle.elbow[k]-shoulder;
       intended.x+=s*(.016f+u.hemClearance*.65f);
@@ -297,16 +316,20 @@ void animate(const Motion& u, iso_crowd_instance& out, float alpha, float time, 
     // Roll the wrist towards the handle. Limit pronation near full
     // extension, where projection onto the wrist plane is ill-conditioned.
     if((k&&!u.emptyRight)||(!k&&!u.emptyLeft)){
-      V shaft=k?(yaw(sweep)*pitch(tilt)).y:V{0,1,0};
+      V shaft=k||paired?(yaw(sweep)*pitch(tilt)).y:V{0,1,0};
       float x=shaft.dot(forearm.x),z=shaft.dot(forearm.z);
       float safe=.306f+.071f*ease((.18f-z)/.27f);
       float rollAngle=std::atan2(x,std::max(safe,z));
       forearm=forearm*yaw(rollAngle*(.89f-.48f*open));
     }
+    if(grip==Grip::Fists||(grip==Grip::Throw&&k))
+      forearm=forearm*yaw(-fight.roll[k]);
     set(10+k*2,forearm);
-    Basis item=k?shift(hand)*yaw(sweep)*pitch(tilt)*yaw(edgeAngle):
+    Basis item=k||paired?shift(hand)*yaw(sweep)*pitch(tilt)*yaw(edgeAngle):
       shift(hand)*yaw(.434f+.207f*style-.439f*guard+.444f*drive+.185f*stride)*
           pitch(.025f-.201f*guard+.112f*brace-.071f*stride)*roll(.015f*breath);
+    if(grip==Grip::Fists||(grip==Grip::Throw&&k))
+      item={forearm.x,forearm.z,forearm.y*-1.f,hand};
     set(k?blade:board,t>0?fall.gear(k,item,hand):item);
   }
   set(15, shift(chest.at({.12f, .25f, -.235f})) * roll(.015f * breath) * pitch(-.14f + .07f * stride) *

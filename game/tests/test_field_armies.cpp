@@ -53,6 +53,7 @@ struct Match {
                   "foreign store leaked");
         for (int id : s.world->actors) {
           auto &u = s.world->objects[id];
+          check(u.arms == host.world->objects[id].arms, "visible equipment mismatch");
           if (u.owner != i)
             check(!s.ledger()->find(id) && !u.inside && !u.load && host.world->sight[i].at(u.p) == 2,
                   "foreign household or hidden actor leaked");
@@ -87,7 +88,7 @@ struct Match {
             "invalid founding population");
       s.command({Verb::WatchPlan, int(WatchRule::Guards), full ? 42 : 14});
       s.command({Verb::WatchPlan, int(WatchRule::Archers), full ? 18 : 7});
-      s.command({Verb::Reserve, int(Resource::Kit), full ? 8 : 6});
+      s.command({Verb::Reserve, int(Resource::Sword), full ? 8 : 6});
     }
   }
 
@@ -125,7 +126,7 @@ struct Match {
             r.agreement.active() || u.load || r.post.duty == Duty::Expedition)
           continue;
         // The first two guards and one archer keep their original posts.
-        bool home = u.kind == Guard ? ++guards <= 2 : ++bows <= 1;
+        bool home = u.bow() ? ++bows <= 1 : ++guards <= 2;
         if (home)
           continue;
         cmd.ids.push_back(r.id);
@@ -176,7 +177,7 @@ struct Match {
             continue;
           check(w.enemy(u.owner, w.objects[u.enemy].owner), "allied combat");
           ++engaged;
-          if (u.kind == Guard && u.swing == w.tick)
+          if ((u.kind == Guard || u.kind == Spear) && u.swing == w.tick)
             ++strikes;
         }
       peak = std::max(peak, engaged);

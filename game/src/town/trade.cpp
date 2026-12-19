@@ -16,6 +16,10 @@ int afterHire(const TownView &t, const Realm &side, const Resident &r) {
 // A listing is indivisible and the seller is paid only on the cart's arrival.
 TradeRequest Community::purchase(int player, const TownView &t, Resource good, int need, int purse,
                                  int minimum) const {
+  // Leave undersized lots on the stall unless this is a deliberate
+  // reserve order or the kitchen can complete a batch with its own stock.
+  if (good == Fish && !t.market.goal[Fish])
+    minimum = std::max(minimum, mealRecipe(Fish, true).measures - t.granary[Fish]);
   if (need < minimum || purse <= 0)
     return {};
   const int quote = post.quote(good, true);
@@ -127,7 +131,7 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
   }
   if(!m.automatic)return {};
   if(auto urgent=relief(player,t,cash);urgent.quantity)return urgent;
-  if(auto grain=grainRelief(player,t,cash-m.goal[Gold]);grain.quantity)return grain;
+  if(auto batch=grainRelief(player,t,cash-m.goal[Gold]);batch.quantity)return batch;
   // A stalled project can draw on the trading post, subject to the
   // town's own reserve and the post's real inventory. Do not buy and
   // resell the same shipment or send two carts for one shortfall.
@@ -146,47 +150,73 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
       if(order.partner>=0)return order;
     }
   }
-  // A posted complement is a real order for equipment. Let a town
-  // without a smithy import its first kits while carpenters raise the
-  // training yard. A trader, wages, reserves and delivery still apply.
-  if((t.watch.guards||t.watch.archers||t.leader.defenceOrder())&&
-     !w.count(player,Kind::Forge)&&m.wanted[Kit]&&
-     side.stock[0]>=int(t.adults.size())&&w.count(player,Kind::Farm,false)){
-    const auto watch=t.watchReport(w,player);
-    const int need=std::min({3,watch.eligible,watch.vacancies()-t.armour,m.wanted[Kit]});
-    if(auto kits=purchase(player,t,Kit,need,purse);kits.quantity)return kits;
+  // A player may commission a catch reserve even without a wharf.
+  // Ordinary kitchen demand can source an advertised surplus from a
+  // neighbour. Spend at the common post only for explicit reserves.
+  if(m.wanted[Fish]&&purse>0){
+    int reserve=std::max(0,m.goal[Fish]-t.granary[Fish]);
+    if(reserve||std::ranges::any_of(m.listings,[](auto& lot){return lot.serial&&lot.good==Fish;})){
+      auto order=purchase(player,t,Fish,m.wanted[Fish],purse);
+      if(order.partner>=0)return order;
+      if(reserve&&order.quantity){
+        order.quantity=std::min(order.quantity,reserve);
+        return order;
+      }
+    }
   }
-  // A settled town may carry one reserve kit before it can afford a
+  // Orders compete for the same finite cart and coin reserve. Price a
+  // replacement on the open market if no local workshop can supply it.
+  if(purse&&side.stock[0]>=int(t.adults.size())&&w.count(player,Kind::Farm,false)){
+    const bool forge=w.count(player,Kind::Forge)>0;
+    const auto watch=t.watchReport(w,player);
+    const bool crisis=t.raidTick>=0||t.war.mobilising()||t.leader.defenceOrder();
+    const bool levy=std::ranges::any_of(t.adults,[](auto& r){return r.equipping&&!irregular(r.fieldRole)&&!r.agreement.active();});
+    int best=0;
+    TradeRequest pick;
+    for(const auto& recipe:forgeList){
+      auto item=recipe.good;
+      if(!m.wanted[item]||(forge&&recipe.possible(side,t,side.stock[1])))continue;
+      int demand=std::min(3,m.wanted[item]);
+      int score=0;
+      if(item==Bow&&watch.archers.vacancies()&&(t.watch.archers||crisis))
+        score=90,demand=std::min(demand,watch.archers.vacancies());
+      if(item==Sword&&watch.guards.vacancies()&&(t.watch.guards||crisis))
+        score=85,demand=std::min(demand,watch.guards.vacancies());
+      if(item==Shield&&m.goal[Shield]&&t.watch.guards&&watch.guards.vacancies()&&!t.armoury[Shield])
+        score=95,demand=std::min(demand,watch.guards.vacancies());
+      if(levy&&weapon(item))for(auto& r:t.adults)
+        if(r.equipping&&!irregular(r.fieldRole)&&serviceWeapon(r,r.fieldRole==FieldRole::Archer?Job::Archer:Job::Watch)==item)
+          score=110;
+      if(!score&&m.goal[item]>(item==Sword?2:0))score=50;
+      if(score>best){
+        auto order=purchase(player,t,item,demand,purse);
+        if(order.quantity)best=score,pick=order;
+      }
+    }
+    if(best)return pick;
+  }
+  // A settled town may carry one reserve sword before it can afford a
   // barracks. Honour the player's stock goal and the trader's purse.
   // A real cart must bring it home before anyone can use it.
-  if(w.householdVictory&&m.goal[Kit]&&m.wanted[Kit]&&!t.armour&&!t.watch.guards&&!t.watch.archers&&
+  if(w.householdVictory&&m.goal[Sword]&&m.wanted[Sword]&&!t.armoury[Resource::Sword]&&!t.watch.guards&&!t.watch.archers&&
      int(t.adults.size())>=8&&side.stock[0]>=2*int(t.adults.size())&&w.count(player,Kind::Farm)&&
      !w.count(player,Kind::Forge,false)&&!w.count(player,Kind::Barracks,false)&&
      std::ranges::none_of(t.adults,[&](const Resident& worker){
-       return military(w.objects[worker.id].kind)||worker.agreement.kit||
-              (worker.agreement.active()&&worker.job==Job::Trade&&worker.agreement.good==Kit);
+       return military(w.objects[worker.id].kind)||worker.agreement.training()||
+              (worker.agreement.active()&&worker.job==Job::Trade&&worker.agreement.good==Sword);
      })){
-    if(auto kit=purchase(player,t,Kit,1,purse);kit.quantity)return kit;
-  }
-  // A town with a forge can still lose its supply of fuel or ore. Fill
-  // actual watch vacancies from finite, paid equipment before asking the
-  // same smith to work with empty hands.
-  if((side.stock[1]<2 || side.ore<4) && m.wanted[Kit] && w.count(player,Kind::Forge) &&
-      (t.war.mobilising() || t.war.declarations || t.raidTick>=0 || t.leader.defenceOrder())){
-    auto watch=t.watchReport(w,player);
-    int need=std::min({3,watch.eligible,watch.vacancies()-t.armour,m.wanted[Kit]});
-    if(auto kits=purchase(player,t,Kit,need,purse);kits.quantity)return kits;
+    if(auto order=purchase(player,t,Sword,1,purse);order.quantity)return order;
   }
   // A trader can bring emergency equipment before the ore chain is
   // operational. The same post stock, cart journey and treasury apply.
-  if(t.raidTick>=0&&w.tick-t.raidTick<2*day&&m.wanted[Kit]){
-    int ready=t.armour+w.count(player,Kind::Guard)+w.count(player,Kind::Bowman);
+  if(t.raidTick>=0&&w.tick-t.raidTick<2*day&&m.wanted[Sword]){
+    int ready=t.armoury[Resource::Sword]+w.count(player,Kind::Guard)+w.count(player,Kind::Bowman);
     for(auto& r:t.adults){
-      if(r.agreement.kit)++ready;
-      if(r.job==Job::Trade&&r.agreement.good==Kit)ready+=r.agreement.quota;
+      if(r.agreement.training())++ready;
+      if(r.job==Job::Trade&&r.agreement.good==Sword)ready+=r.agreement.quota;
     }
-    int amount=std::min({3-ready,post.stock[Kit],purse/post.quote(Kit,true)});
-    if(amount>0)return {Kit,amount,true};
+    int amount=std::min({3-ready,post.stock[Sword],purse/post.quote(Sword,true)});
+    if(amount>0)return {Sword,amount,true};
   }
   for(auto g:{Food,Wood,Stone}){
     int stock=t.balance(side,g);
@@ -201,11 +231,11 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
     if(load>=8)return {g,load,true};
   }
   // Stock the council's requested reserve before a road is cut. Buy only
-  // surplus-funded kits when there is no smithy, with meals and timber covered.
-  if(m.wanted[Kit]&&m.goal[Kit]>t.armour&&!w.count(player,Kind::Forge,false)&&
+  // surplus-funded swords when there is no smithy, with meals and timber covered.
+  if(m.wanted[Sword]&&m.goal[Sword]>t.armoury[Resource::Sword]&&!w.count(player,Kind::Forge,false)&&
       side.stock[0]>=2*int(t.adults.size())&&side.stock[1]>=m.goal[Wood]){
-    int amount=std::min({m.wanted[Kit],m.goal[Kit]-t.armour,3,post.stock[Kit],purse/post.quote(Kit,true)});
-    if(amount>0)return {Kit,amount,true};
+    int amount=std::min({m.wanted[Sword],m.goal[Sword]-t.armoury[Resource::Sword],3,post.stock[Sword],purse/post.quote(Sword,true)});
+    if(amount>0)return {Sword,amount,true};
   }
   TradeRequest best;
   int score=0;
@@ -216,7 +246,8 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
     if(g==Food)extra=std::min(extra,side.stock[0]-int(t.adults.size())*4);
     if(g==Wood)extra=std::min(extra,side.stock[1]-155);
     if(crop(g))extra=std::min(extra,t.granary[g]-8);
-    if(g==Kit)continue;
+    if(g==Fish)extra=std::min(extra,t.granary[g]-fishForMeals(m.wanted[Food],side.stock[1]));
+    if(armament(g))continue;
     if(m.office.abroad(TradePolicy::Defence)&&(g==Stone||g==Wood||g==Ore))continue;
     int quote=post.quote(g,false);
     int count=std::min({extra,18,post.stock[Gold]/quote});

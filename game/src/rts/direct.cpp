@@ -10,12 +10,12 @@ float eyeHeight(const Object &u) {
 }
 
 float exertion(const Object &u, float tick) {
-  return std::clamp((tick - u.stanceSince) / (u.kind == Bowman ? drive::drawTicks : drive::heavyTicks), 0.f,
+  return std::clamp((tick - u.stanceSince) / (u.bow() ? drive::drawTicks : drive::heavyTicks), 0.f,
                     1.f);
 }
 
 int actionTicks(const Object &u) {
-  const int period = spec(u.kind).cooldown;
+  const int period = u.cooldown();
   switch (u.stance) {
   case Stance::Quick:
     return std::max(11, period * 3 / 4);
@@ -39,9 +39,12 @@ int contactTick(const Object &u) {
 float actionPhase(const Object &u, float tick) {
   if (u.stance == Stance::WindUp) {
     const float raised = exertion(u, tick);
-    return u.kind == Bowman ? (contact - .028f) * raised : .32f * ease(raised);
+    return u.bow() ? (contact - .028f) * raised : .32f * ease(raised);
   }
   if (u.stance == Stance::LetDown) {
+    if (u.stone())
+      return .32f * ease(float(u.preparation) / drive::heavyTicks) *
+             (1 - ease((tick - u.stanceSince) / drive::lowerTicks));
     const float raised = float(u.preparation) / drive::drawTicks;
     return (contact - .028f) * raised * (1 - ease((tick - u.stanceSince) / drive::lowerTicks));
   }

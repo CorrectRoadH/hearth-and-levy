@@ -1,14 +1,20 @@
 #include "council.hpp"
+#include "map_surface.hpp"
 
 namespace battle::rts {
 // Bindings are local selection shortcuts. They contain only resident IDs,
 // never snapshot pointers, and issue no orders to the host on their own.
 bool Council::ownSoldier(int id)const{
   const auto& w=world();
-  return w.valid(id)&&w.objects[id].owner==session.local&&military(w.objects[id].kind);
+  return w.valid(id)&&w.objects[id].owner==session.local&&(military(w.objects[id].kind)||w.objects[id].levy);
 }
 bool Council::onDelivery(const Resident& r)const{
   return r.post.spoils||(r.post.duty==Duty::Expedition&&envoysOut());
+}
+bool Council::canDirect(int id)const{
+  const auto& w=world();
+  return w.valid(id)&&w.objects[id].owner==session.local&&mobile(w.objects[id].kind)&&
+         !w.objects[id].controlled()&&town().control.resident!=id&&town().find(id);
 }
 bool Council::canCommand(int id)const{
   if(!ownSoldier(id))return false;
@@ -21,10 +27,10 @@ bool Council::canCommand(int id)const{
 }
 void Council::refreshGroups(){
   for(auto& group:controlGroups)
-    std::erase_if(group,[this](int id){return !ownSoldier(id);});
-  // Temporary duties keep the binding but cannot block the entire squad's order.
+    std::erase_if(group,[this](int id){return !canDirect(id);});
+  // Work can change between orders. Groups follow the person through a shift.
   if(activeGroup>=0){
-    std::erase_if(selected,[this](int id){return !canCommand(id);});
+    std::erase_if(selected,[this](int id){return !canDirect(id);});
     if(selected.empty())activeGroup=-1;
   }
 }
@@ -32,9 +38,9 @@ void Council::saveGroup(int slot){
   if(world().finished()||side().defeated>=0)return;
   std::vector<int> members;
   for(int id:selected)
-    if(canCommand(id)&&members.size()<maxSelection)members.push_back(id);
+    if(canDirect(id)&&members.size()<maxSelection)members.push_back(id);
   if(members.empty()){
-    session.message("Select available soldiers to save a group.");
+    session.message("Select residents to save a group.");
     return;
   }
   controlGroups[slot]=std::move(members);
@@ -44,17 +50,17 @@ void Council::recallGroup(int slot){
   if(world().finished()||side().defeated>=0)return;
   const auto& group=controlGroups[slot];
   if(group.empty()){
-    session.message(std::format("Select soldiers and press Ctrl + {} to save this group.",slot+1));
+    session.message(std::format("Select residents and press Ctrl + {} to save this group.",slot+1));
     return;
   }
   std::vector<int> available;
   Point sum{};
-  for(int id:group)if(canCommand(id)){
+  for(int id:group)if(canDirect(id)){
     available.push_back(id);
     sum=sum+world().objects[id].p;
   }
   if(available.empty()){
-    session.message("No soldiers in this group are available for orders.");
+    session.message("No residents in this group are available for orders.");
     return;
   }
   if(activeGroup==slot&&selected==available)centre(sum*(1.f/float(available.size())));
@@ -70,6 +76,7 @@ void Council::setPage(Page next){
   drawer=-1;quick=false;
   if(next!=Page::Residents)workOrders=false;
   if(next!=Page::War)offer={};
+  if(next!=Page::Justice)confirmExile=0;
   if(page!=next){showTip=false;confirmSave=false;}
   manoeuvre=Verb::Go;
   if(next!=Page::Inventory){bag.menu={};bag.building=0;}
@@ -101,8 +108,9 @@ Point Council::ground(Point mousePoint)const{
   float x=(mousePoint.x-.5f*g.width)*factor;
   Point point{float(cam.target[0]),float(cam.target[2])};
   for(int i=0;i<4;i++){
+    const float floor=playing()?mapSurface(world().config,point):heightAt(point.x,point.z);
     float z=(mousePoint.z-.5f*g.height)*factor*1.7320508f+
-              (heightAt(point.x,point.z)-float(cam.target[1]))*1.41421356f;
+              (floor-float(cam.target[1]))*1.41421356f;
     point={float(cam.target[0])+x*c+z*s,float(cam.target[2])-x*s+z*c};
   }
   return point;
@@ -118,13 +126,25 @@ void Council::mapMove(Point p){
   follow=false;
 }
 void Council::direct(Point p){
-  if(!selected.empty())command({manoeuvre,0,0,clampToMap(p),selected});
+  if(manoeuvre==Verb::Fishery)command({Verb::Fishery,int(Fishery::Fish),portId,clampToMap(p)});
+  else if(!selected.empty()){
+    const auto order=manoeuvre==Verb::Patrol?FieldOrder::Patrol:
+        manoeuvre==Verb::AttackMove||manoeuvre==Verb::Target?FieldOrder::Advance:FieldOrder::Move;
+    field(order,clampToMap(p));
+  }
   manoeuvre=Verb::Go;
 }
 void Council::select(Point p,bool extend){
+  if(manoeuvre==Verb::Target){
+    const int id=under(p);
+    if(world().valid(id)&&world().enemy(session.local,world().objects[id].owner)){
+      field(FieldOrder::Attack,{},id);manoeuvre=Verb::Go;return;
+    }
+  }
   if(manoeuvre!=Verb::Go){direct(ground(p));return;}
   if(plan!=Kind::Count){
     auto where=ground(p);
+    if(plan==Kind::Wharf)where=wharfSite(world(),session.local,where).value_or(where);
     if(barrier(plan)){
       Command order{Verb::WallLine,int(queue),int(plan),planStart};
       order.end=where;
@@ -147,11 +167,13 @@ void Council::select(Point p,bool extend){
   Box b{std::min(p.x,down.x),std::min(p.z,down.z),std::abs(p.x-down.x),std::abs(p.z-down.z)};
   for(auto& r:town().adults){
     const auto& o=world().objects[r.id];
-    if(onDelivery(r))continue;
-    if(o.active()&&b.has(project(o.p,.8f))&&std::ranges::find(selected,r.id)==selected.end()&&selected.size()<maxSelection)
+    if(!canDirect(r.id))continue;
+    auto at=o.afloat?g.ui(screen.project(o.p,waterLevel+.82f)):project(o.p,.8f);
+    const bool aboard=world().valid(o.inside)&&world().objects[o.inside].kind==Kind::Ram;
+    if((o.active()||o.afloat||aboard)&&b.has(at)&&std::ranges::find(selected,r.id)==selected.end()&&selected.size()<maxSelection)
       selected.push_back(r.id);
   }
-  if(!selected.empty())setPage(Page::Residents);
+  if(!selected.empty())setPage(selected.size()>1?Page::Orders:Page::Residents);
 }
 void Council::rightClick(Point p){
   if(hud){
@@ -171,17 +193,34 @@ void Council::rightClick(Point p){
       return;
     }
   }
-  if(selected.empty())return;
+  if(selected.empty()&&manoeuvre!=Verb::Fishery)return;
   if(map.has(p)){
     if(keys[VK_CONTROL])manoeuvre=Verb::AttackMove;
     direct(chart.locate(map,p));
     return;
   }
   if(covered(p))return;
+  if(manoeuvre==Verb::Target){
+    const int id=under(p);
+    if(world().valid(id)&&world().enemy(session.local,world().objects[id].owner)){
+      field(FieldOrder::Attack,{},id);manoeuvre=Verb::Go;return;
+    }
+  }
   if(manoeuvre!=Verb::Go){direct(ground(p));return;}
   int id=under(p);
-  command({id?Verb::Target:keys[VK_CONTROL]?Verb::AttackMove:Verb::Go,0,id,
-      id?world().objects[id].p:clampToMap(ground(p)),selected});
+  if(world().valid(id)){
+    const auto& target=world().objects[id];
+    if(world().enemy(session.local,target.owner)){field(FieldOrder::Attack,{},id);return;}
+    // Resource and construction clicks still create paid shifts. Ctrl
+    // always orders an advance even if the destination is a work site.
+    if(!keys[VK_CONTROL]&&
+       (resource(target.kind)||(building(target.kind)&&target.owner==session.local))&&
+       std::ranges::none_of(selected,[this](int unit){return ownSoldier(unit);})){
+      command({Verb::Target,0,id,target.p,selected});
+      return;
+    }
+  }
+  field(keys[VK_CONTROL]?FieldOrder::Advance:FieldOrder::Move,clampToMap(ground(p)));
 }
 void Council::key(int v){
   if(session.restoring()){
@@ -228,14 +267,17 @@ void Council::key(int v){
     if(onDelivery(*person()))session.message("Wait for this soldier to finish the delivery.");
     else viewControl.request(person()->id);
   }
+  if(v=='A'&&keys[VK_CONTROL]){chooseGroup(0);keys['A']=false;return;}
+  if(v=='B')setPage(page==Page::Orders?Page::None:Page::Orders);
+  if(v=='M'&&!selected.empty()){field(FieldOrder::Muster);setPage(Page::Orders);}
   if(v=='G'){roster=false;setPage(keys[VK_SHIFT]?Page::War:Page::Watch);}
   if(v=='P'&&!selected.empty()){setPage(Page::None);manoeuvre=Verb::Patrol;follow=false;}
   if(v==VK_HOME){follow=false;centre(side().capital);}
   if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
   if(v=='F'&&person()){setPage(Page::Residents);follow=!follow;}
-  if(v=='H'&&!selected.empty())command({Verb::Hold,0,0,{},selected});
-  if(v=='X'&&!selected.empty())command({Verb::Stop,0,0,{},selected});
-  if(v=='R'&&!selected.empty())command({Verb::Release,0,0,{},selected});
+  if(v=='H'&&!selected.empty())field(FieldOrder::Hold);
+  if(v=='X'&&!selected.empty())field(FieldOrder::Halt);
+  if(v=='R'&&!selected.empty())field(keys[VK_CONTROL]?FieldOrder::Recall:FieldOrder::Release);
 }
 void Council::input(const Input& e){
   if(e.event==WM_KEYDOWN&&e.key=='J'&&hud&&viewControl.active()&&playing()){
@@ -341,13 +383,9 @@ void Council::move(float dt){
   hoverTime+=dt;
   if(!playing())return;
   refreshGroups();
-  // A selected party can agree to terms or collect supplies between
-  // frames. A single courier remains inspectable while on the road.
-  const bool multi=selected.size()>1;
-  std::erase_if(selected,[this,multi](int id){
-    const auto* r=town().find(id);
-    return !world().valid(id)||!r||(multi&&onDelivery(*r));
-  });
+  // Select every adult, including couriers and people inside a building.
+  // The host settles their interrupted obligations when an order is issued.
+  std::erase_if(selected,[this](int id){return !world().valid(id)||!town().find(id);});
   int before=screen.subject;
   if(viewControl.update(dt)){
     if(!before){
@@ -370,6 +408,14 @@ void Council::move(float dt){
     follow=false;
     Point v{dx*std::cos(a)+dz*std::sin(a),dz*std::cos(a)-dx*std::sin(a)};
     centre(Point{float(c.target[0]),float(c.target[2])}+v.unit()*(dt*std::max(6.f,c.view_height*1.15f)));
+  }
+  if(follow&&page==Page::Docks){
+    const auto* boat=world().skiff(portId);
+    if(boat&&boat->afloat()&&selected.size()==1&&selected[0]==boat->crew){
+      centre(boat->prev+(boat->p-boat->prev)*session.alpha);
+      return;
+    }
+    follow=false;
   }
   if(follow&&person()){
     auto& o=world().objects[person()->id];

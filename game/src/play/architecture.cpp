@@ -1,5 +1,8 @@
 #include "architecture.hpp"
 #include "sheep.hpp"
+#include "skiffs.hpp"
+#include "ram.hpp"
+#include "bridges.hpp"
 #include "town/community.hpp"
 #include <stdexcept>
 
@@ -30,6 +33,9 @@ constexpr Sections models[]{
   {Depot,"mine","","headframe","mine-winches",1.02f,1.09f,.98f},
   {Forge,"forge","forge-base","forge-work","forge-roof",1.29f,1.16f,1.f},
   {Barracks,"barracks","barracks-base","barracks-hall","barracks-roof",1.4f,1.26f,1.15f},
+  {Armoury,"armoury","armoury-base","armoury-walls","armoury-roof",1.18f,1.2f,1.12f},
+  {Camp,"camp","camp-base","camp-tents","camp-loot",1.46f,1.32f,.76f},
+  {Wharf,"wharf","wharf-base","wharf-walls","wharf-roof",1.16f,1.04f,.98f},
   {Range,"range","","bow-yard","bow-shed",1.32f,1.41f,.92f},
   {Tower,"tower","tower-sill","tower-shaft","tower-watch",.69f,.9f,1.71f},
   {Wall,"wall","wall-sill","wall-face","wall-battlement",.61f,.41f,.78f},
@@ -38,24 +44,60 @@ constexpr Sections models[]{
   {Rock,"stone","stone-bank","",""},
   {Ore,"ore","iron-lode","",""}
 };
+
+// The timber apron stands 20 cm above the shore. The floating deck
+// stays 38 cm above water. Fit six separate board sections between
+// them, over the crest of this particular bank, with no buried planks.
+template<class Draw>
+void landing(const Settings& map,const Basis& shed,const Berth& dock,Draw part){
+  const auto quay=shift({dock.quay.x,waterLevel,dock.quay.z})*yaw(dock.heading);
+  part("wharf-quay",quay);
+  const float start=1.58f,finish=(quay.p-shed.p).dot(shed.z)-1.04f;
+  if(finish<=start)return;
+  constexpr int segments=6;
+  const float length=(finish-start)/segments;
+  std::array<float,segments+1> deck{};
+  deck[0]=shed.p.y+.2f;
+  deck[segments]=waterLevel+.38f;
+  for(int i=1;i<segments;++i){
+    float& h=deck[i];
+    // Carry a straight span above the slope after the last support.
+    h=deck[i-1]+(deck[segments]-deck[i-1])/(segments+1-i);
+    for(float x:{-.78f,0.f,.78f}){
+      const auto p=shed.at({x,0,start+length*i});
+      h=std::max(h,waterLevel-waterDepth(map,{p.x,p.z})+.16f);
+    }
+  }
+  for(int i=0;i<segments;++i){
+    const float fall=deck[i]-deck[i+1];
+    const V centre=shed.at({0,(deck[i]+deck[i+1])*.5f-shed.p.y,start+length*(i+.5f)});
+    const auto planks=shift(centre)*yaw(dock.heading)*pitch(std::atan2(fall,length));
+    part("wharf-ramp",scaled(planks,1,1,std::sqrt(length*length+fall*fall)+.005f));
+  }
+}
 }
 Kind Architecture::model(std::string_view label){
   for(const auto& m:models)if(m.label==label)return m.kind;
   throw std::runtime_error("Unknown building");
 }
 void Architecture::draw(Actors& scene,const World& w,int local,const Screen& screen,float alpha){
+  drawBridges(scene,w,local,screen);
+  drawSkiffs(scene,w,local,screen,alpha);
+  drawRams(scene,w,local,screen,alpha);
   auto draw=[&](int id){
     const auto& o=w.objects[id];
     if(!o.active()||!w.visible(local,o)||(w.config.fog&&o.owner!=local&&w.sight[local].at(o.p)!=2))return;
     auto q=screen.project(o.p);
-    float margin=(o.radius()+2.f)*screen.h/screen.cam.view_height;
-    if(screen.subject?!screen.inSight(o.p,o.radius()+3.f):(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+3*margin))return;
-    int faction=o.owner<0?0:architectureStyle(w.config.slots[o.owner].faction);
+    const float extent=o.kind==Wharf?12.f:o.radius()+2.f;
+    float margin=extent*screen.h/screen.cam.view_height;
+    if(screen.subject?!screen.inSight(o.p,extent+1.f):(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+3*margin))return;
+    int faction=o.owner<0?0:architectureStyle(w.faction(o.owner));
     auto it=std::ranges::find(models,o.kind,&Sections::kind);
     if(it==std::end(models))return;
     if(o.kind==Town||o.kind==House)it+=faction;
     auto& m=*it;
-    auto at=shift({o.p.x,heightAt(o.p.x,o.p.z),o.p.z})*yaw(o.angle);
+    const auto dock=o.kind==Wharf?berth(w.config,o.p):std::nullopt;
+    auto at=shift({o.p.x,heightAt(o.p.x,o.p.z),o.p.z})*yaw(dock?dock->heading:o.angle);
     float progress=o.progress();
     V dye=o.owner<0?V{.42f,.117f,.028f}:colours[o.owner];
     auto part=[&](std::string_view key,Basis root){if(!key.empty())scene.add(scene.art.id(key),root,dye);};
@@ -85,6 +127,7 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
       return;
     }
     part(m.sill,at);
+    if(dock&&progress>.41f)landing(w.config,at,*dock,part);
     // Domestic buildings have local material palettes and no heraldic dye.
     // Share the class sill, then use the correct wall and roof pairing.
     if(residence(o.kind)&&o.housePlan){

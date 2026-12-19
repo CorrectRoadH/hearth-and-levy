@@ -11,7 +11,7 @@
 namespace battle::rts {
 void configureLocalRivals(Settings&,int rivals);
 
-enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households, Trader, War, Leader };
+enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households, Trader, War, Leader, Orders, Armoury, Relations, Justice, Docks };
 
 class Council {
   friend class GameLink;
@@ -62,6 +62,17 @@ class Council {
   int rosterPage=0,familyPage=0,familyId=0;
   bool showCivic=false;
   Verb manoeuvre=Verb::Go;
+  Resource article=Resource::Sword;
+  int borderSeat=-1,caseId=0,confirmExile=0,portId=0;
+  bool canDirect(int)const;
+  void chooseGroup(int type);
+  void field(FieldOrder order,Point p={},int target=0);
+  void fieldCursor(Verb action);
+  void orders();
+  void armoury();
+  void relations();
+  void justice();
+  void docks();
   Point planStart{};
   Request draft;
   enum class Field { None, Address, Name };

@@ -12,7 +12,8 @@ void Community::found(World &w) {
 Community::Community(World &world) : w(world) {
   for(auto &t:towns)t.adults.reserve(w.config.limit);
   // Form households without changing the ID order used in snapshots.
-  for(int id:w.actors)towns[w.objects[id].owner].adults.push_back({id,-1});
+  for(int id:w.actors)if(w.objects[id].kind!=Ram&&!bandit(w.objects[id].owner))
+    towns[w.objects[id].owner].adults.push_back({id,-1});
   for(auto& t:towns)for(auto& adult:t.adults){
     if(adult.family>=0)continue;
     adult.family=int(t.families.size());
@@ -27,7 +28,10 @@ Community::Community(World &world) : w(world) {
     }
     if(mate)mate->family=adult.family;
   }
-  for(auto& t:towns)for(auto& r:t.adults)equip(t,r,w.objects[r.id]);
+  for(auto& t:towns)for(auto& r:t.adults){
+    equip(t,r,w.objects[r.id]);
+    r.equipped.pieces=w.objects[r.id].arms;
+  }
   if(w.config.map==Map::Frontier){
     post.stock[Resource::Wood]=36;
     post.stock[Resource::Ore]=16;
@@ -39,8 +43,17 @@ Community::Community(World &world) : w(world) {
     for(auto g:crops)t.granary[g]=established?18:4;
     if(established){
       housing(i,t);
-      t.armour=18;
+      t.armoury[Resource::Sword]=12;
+      t.armoury[Resource::WarSpear]=2;
+      t.armoury[Resource::Bow]=6;
+      t.armoury[Resource::Shield]=8;
+      t.armoury[Resource::HideCoat]=6;
+      t.armoury[Resource::Gambeson]=5;
+      t.armoury[Resource::Mail]=3;
+      t.armoury[Resource::Plate]=1;
       for(auto& family:t.families)family.firewood=1;
+    }else if(w.householdVictory&&t.adults.size()>=4){
+      foundingArms(w,t);
     }
     t.textiles.stock[Resource::Hide]=2;
     for(int n=0;n<4;n++)breed(i,w.sides[i].capital,2*day+n*day/7);
@@ -51,6 +64,7 @@ Community::Community(World &world) : w(world) {
 void Community::disconnect(int player){
   if(player<0||player>=players)return;
   relinquish(player);
+  while(!machines[player].empty())releaseCrew(player,machines[player].back());
   finishErrand(player,false);
   // Keep the seat's identity and alliances. Use the managed bot's planning,
   // trade and treaty rules without activating the skirmish AI.
@@ -59,6 +73,9 @@ void Community::disconnect(int player){
   towns[player].war.policy=WarPolicy::Delegate;
   for(auto& r:towns[player].adults){
     r.manualUntil=0;
+    if(r.post.duty==Duty::Expedition)continue;
+    r.directed=r.equipping=false;r.fieldRole=FieldRole::None;
+    if(w.valid(r.id))w.objects[r.id].levy=false;
     r.choice=r.preference=Job::Auto;
     r.freeUntil=0;
     // A field order belongs to the departing player. The watch must be
@@ -82,6 +99,8 @@ void Community::clearPost(TownView& t,Resident& r){
   if(r.post.duty==Duty::Expedition){
     --t.war.away;
     t.war.carried-=r.post.spoils;
+    finishExpedition(t,r,w.objects[r.id]);
+    return;
   }
   r.post={};
 }
@@ -91,6 +110,7 @@ void Community::clearPost(TownView& t,Resident& r){
 // before publishing that last private view.
 void Community::settleLosses(int player){
   auto& t=towns[player];
+  if(!w.boats.empty())settleFleet(player);
   const bool defeated=w.sides[player].defeated>=0;
   if(t.control.resident&&(!w.valid(t.control.resident)||w.finished()||defeated))
     relinquish(player);
@@ -148,11 +168,17 @@ void Community::removeDead(int,TownView& t){
     for(auto g:goods)estate[g]+=r.possessions[g];
     if(r.post.spoils)t.log(w.tick,r,Entry::Lost,t.war.reason,r.post.spoils);
     clearPost(t,r);
-    if(military(u.kind))t.log(w.tick,r,Entry::Lost,Resource::Kit,1);
+    for(auto g:militaryGoods)if(r.equipped.pieces.has(g))t.log(w.tick,r,Entry::Lost,g,1);
+    if(auto g=r.equipped.pieces.weapon;improvised(g))
+      t.log(w.tick,r,Entry::Lost,g,g==Resource::Stick?1:u.stones);
+    t.families[r.family].coins+=r.pocket;
     changed=true;
   }
   if(!changed)return;
   std::erase_if(t.adults,[&](const auto& r){return !w.valid(r.id);});
+  compactHouseholds(t);
+}
+void Community::compactHouseholds(TownView& t){
   // An orphan's share stays with the household until a child comes of age.
   std::vector<int> index(t.families.size(),-1);
   for(auto& r:t.adults)index[r.family]=0;
@@ -226,7 +252,7 @@ void Community::growFamilies(TownView &t) {
     ++count[a.family];
   Resident *first = nullptr;
   for (auto &a : std::views::reverse(t.adults)) {
-    if (a.fitting || a.visit.active() || a.agreement.conscripted || count[a.family] <= 2 || !t.families[a.family].house)
+    if (a.trip.active() || a.directed || a.fitting || a.visit.active() || a.agreement.conscripted || count[a.family] <= 2 || !t.families[a.family].house)
       continue;
     if (!first) {
       first = &a;
@@ -328,14 +354,19 @@ void Community::step() {
   secureGates();
   w.advance(this);
   flock();
+  sail();
   growCrops();
+  borders();
   if(!coppice.empty()&&w.tick%tickRate==0)growTimber();
   listings();
   for(int player=0;player<players;player++){
     auto& t=towns[player];
     settleLosses(player);
+    if(!machines[player].empty())siegeWork(player);
     if(w.sides[player].defeated>=0||w.finished())continue;
     watch(player,t);
+    scoutTown(player,t);
+    fieldService(player,t);
     maintainErrand(player);
     for(auto& r:t.adults){
       auto& u=w.objects[r.id];
@@ -362,6 +393,13 @@ void Community::step() {
     }
     if(!(w.tick%day))for(auto& r:t.adults)r.services=0;
     for(auto& r:t.adults){
+      auto& cash=w.sides[player].stock[3];
+      if(r.marchOwed&&cash>=r.marchOwed){
+        cash-=r.marchOwed;
+        t.pay(r,r.marchOwed);
+        t.log(w.tick,r,Entry::Wages,Resource::Gold,0,r.marchOwed);
+        r.marchOwed=0;
+      }
       auto& estate=t.families[r.family].inheritance;
       for(auto g:goods)if(estate[g]){
         r.possessions[g]+=estate[g];r.tradeAfter=w.tick+day/4;
@@ -373,6 +411,7 @@ void Community::step() {
     if(w.tick%(day/4)==0)feed(player,t);
     needs(player,t);
     govern(player);
+    casework(player,t);
     marketDay(player,t);
     clothingNeeds(player,t);
     const Kind project=nextProject(player,t);
@@ -384,6 +423,7 @@ void Community::step() {
     schedule(player,t);
     prices(player,t,nextProject(player,t));
   }
+  banditTurn();
   for(int player=0;player<players;++player)
     if(towns[player].control.resident)refreshCounter(player);
 }

@@ -9,7 +9,7 @@ namespace battle::people {
 enum class Headwear : uint8_t { None, Straw, Cap, Helm, Sallet, Visor };
 enum class Shirt : uint8_t { Linen, Russet };
 enum class Gloves : uint8_t { None, Leather, Gauntlets };
-enum class Coat : uint8_t { None, Apron, Plate };
+enum class Coat : uint8_t { None, Apron, Plate, Hide, Gambeson, Mail };
 enum class Cloak : uint8_t { None, Cape, Mantle };
 struct Clothing {
   Headwear head=Headwear::None;
@@ -38,6 +38,8 @@ class Wardrobe {
     uint32_t shirt[4],yoke[3];
   };
   struct Garments {
+    struct Defence {uint32_t torso=0,arm=0,cuff=0;};
+    Defence hide,gambeson,mail;
     Patterns women;
     uint32_t workBraces,workSkirt,workSleeve;
     uint32_t coat[3][4],arm[3],cuff[2],waist,bycocket;

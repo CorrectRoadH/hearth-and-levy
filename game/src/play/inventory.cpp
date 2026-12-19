@@ -122,8 +122,8 @@ void Council::inventory() {
     button({290,301,101,27},"Household",[this,id=family.id]{openFamily(id);},false,"Manage food, fuel and spending");
   } else {
     g.portrait(int(Resource::Gold), {59, 286}, 35);
-    int money = own ? family.coins : side().stock[3];
-    g.text(86, 277, own ? "Family purse" : "Town treasury", muted, Font::Tiny);
+    int money = own ? r->pocket : side().stock[3];
+    g.text(86, 277, own ? "Personal purse" : "Town treasury", muted, Font::Tiny);
     g.text(86, 298, format("{} coins", money), gold, Font::Bold);
     button({237, 269, 154, 36}, own ? "Life Skills" : "Supply & trade",
            [this, own] { setPage(own ? Page::Skills : Page::Market); });
@@ -133,6 +133,7 @@ void Council::inventory() {
     Resource good;
     int n;
     const Item *item;
+    bool equipped=false;
   };
   std::vector<Row> rows;
   auto addGoods = [&]() {
@@ -154,6 +155,12 @@ void Council::inventory() {
       for (int i = 0; i < people::garmentCount; ++i)
         addGarment(i, r->clothes[i]);
   }
+  if(own){
+    for(auto key:goods)if(r->equipped.pieces.has(key)){
+      const int count=key==Resource::Pebble?w.objects[r->id].stones:1;
+      rows.push_back({key,count,nullptr,true});
+    }
+  }
   addGoods();
   bag.rows = int(rows.size());
   bag.offset = std::clamp(bag.offset, 0, std::max(0, bag.rows - 5));
@@ -173,9 +180,9 @@ void Council::inventory() {
       button({69, 555, 295, 38}, "Send goods from town", [this] { stores(Store::Town); }, true);
   }
   for (int j = 0; j < 5 && bag.offset + j < bag.rows; ++j) {
-    const auto [item, count, piece] = rows[bag.offset + j];
+    const auto [item, count, piece, equipped] = rows[bag.offset + j];
     int serial = piece ? piece->serial : 0;
-    bool active = bag.menu.good == item && bag.menu.serial == serial;
+    bool active = !equipped && bag.menu.good == item && bag.menu.serial == serial;
     Box row{40, 376.f + 57 * j, 352, 53};
     bool over = row.has(mouse);
     g.rect(row, active ? light : over ? blue : 0x203238, active || over ? .96f : .64f);
@@ -192,7 +199,7 @@ void Council::inventory() {
       sub = format("{}  /  {}  /  {}", home ? people::name(style.fit) : "Worn", people::name(style.tier),
                    people::name(style.dye));
     } else
-      sub = portraits::purpose(item);
+      sub = equipped?(r->equipped.loan(item)?"Equipped   /   Town loan":"Equipped   /   Personal"):portraits::purpose(item);
     auto y = row.centre().z;
     g.portrait(icon, {70, y}, 49, count ? 1.f : .45f);
     g.text(102, y - 10, title, count ? cream : muted, Font::Bold);
@@ -202,6 +209,16 @@ void Council::inventory() {
            : count                        ? gold
                                           : dim,
            Font::Button, Aln::Right);
+    if(equipped){
+      if(improvised(item)){
+        auto gear=[this,id=r->id]{selected={id};setPage(Page::Orders);};
+        hit(row,gear,"Field orders and stand down",gear);
+        continue;
+      }
+      hit(row,[this,item]{article=item;setPage(Page::Armoury);},"Inspect or return at the armoury",
+          [this,item]{article=item;setPage(Page::Armoury);});
+      continue;
+    }
     auto openMenu = [this, item, serial, id = r->id, house = family.house, y] {
       bag.menu = {item, id, house, 1, serial, y};
     };
@@ -346,7 +363,7 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
     action(0, Grant, format("Allocate to {}", who), base, "Collect a free grant at the town centre");
     action(1, ProvisionHome, format("Send to household {}", f.id), base && box && space >= n,
            "Collect at the town centre and deliver to the family chest");
-    action(2, Buy, format("Buy for {} coin{}", coins, coins == 1 ? "" : "s"), buy,
+    if(!armament(item))action(2, Buy, format("Buy for {} coin{}", coins, coins == 1 ? "" : "s"), buy,
            "Buy at the market using the family purse");
   } else if (inChest) {
     action(0, Withdraw, format("Collect for {}", who), true, "Enter the house and collect the goods");
@@ -360,7 +377,15 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
     action(1, Sell, levy?format("Sell for {} after {} tax",coins-levy,levy):format("Sell for {} coin{}", coins, coins == 1 ? "" : "s"), sell,
            "The town buys up to the current shortage");
   }
-  if (!townStock)
+  if(improvised(item)&&!townStock&&!inChest){
+    button({445,y+242,299,40},item==Resource::Stick?"Take up club":"Fill stone pouch",[this,id=r.id,item]{
+      selected={id};setPage(Page::Orders);
+      field(FieldOrder::Arm,{},int(item==Resource::Stick?FieldRole::Club:FieldRole::Thrower));
+    },false,"Leave work and use this item. Standing down returns it to the bag.",canDirect(r.id)&&count>0);
+  }else if(armament(item)){
+    button({445,y+242,299,40},"Equipment & loans",[this,item]{article=item;setPage(Page::Armoury);},false,
+           "Wear, put away, borrow or return an individual item.");
+  }else if (!townStock)
     button({445, y + 242, 299, 40}, "View town stock", [this] { stores(Store::Town); });
   if (!available) {
     note(308, r.fitting ? "A fitting is in progress." : "Finish the current errand first.", gold);

@@ -48,7 +48,11 @@ void fatalShot(World &w, int player, int target) {
   // Exercise the host's casualty path at contact. A volley across the
   // entire map may hit intervening buildings before reaching this actor.
   float height = battle::heightAt(u.p.x, u.p.z) + 1.f;
-  Missile shot{player, w.sides[player].base, target, w.tick, w.tick + 1, u.hp,
+  // Supply enough launch power to cover structural reduction and armour.
+  int force = u.hp + w.armour(u) + (u.shield() ? 4 : 0);
+  if (building(u.kind) || u.kind == Kind::Ram)
+    force *= 3;
+  Missile shot{player, w.sides[player].base, target, w.tick, w.tick + 1, force,
                u.p + battle::Point{.1f, 0}, u.p, false};
   shot.draw = 1.f;
   shot.startHeight = shot.endHeight = height;

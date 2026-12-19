@@ -37,7 +37,9 @@ struct Pilot : Game {
     wire::Reader read(bytes.data);
     receiveView(read, copy, ledger, 0);
     auto &remote = copy.objects[id];
-    check(ledger.control == t.control && u.stance == remote.stance && u.swing == remote.swing &&
+    check(ledger.control == t.control && remote.arms == u.arms && remote.stones == u.stones &&
+              remote.loosedStone == (u.swing >= 0 && u.loosedStone) &&
+              u.stance == remote.stance && u.swing == remote.swing &&
               u.stanceSince == remote.stanceSince && u.preparation == remote.preparation &&
               std::abs(u.lookPitch - remote.lookPitch) < .001f,
           "owner snapshot");
@@ -52,19 +54,27 @@ struct Pilot : Game {
             "impact drift");
     }
     if (!w.missiles.empty())
-      check(w.missiles[0].draw == copy.missiles[0].draw &&
+      check(w.missiles[0].draw == copy.missiles[0].draw && w.missiles[0].stone == copy.missiles[0].stone &&
                 w.missiles[0].endHeight == copy.missiles[0].endHeight,
             "free arrow replication");
   }
-  void equip(Job job) {
+  void equip(Job job, Resource watchWeapon = Resource::Sword) {
+    const auto weapon = job == Job::Archer ? Resource::Bow : watchWeapon;
+    const auto role = job == Job::Archer ? Bowman : weapon == Resource::WarSpear ? Spear : Guard;
     spawn(Forge, {0, -9});
     spawn(job == Job::Archer ? Range : Barracks, {-9, -6});
     side.ore = 4;
+    if (role == Guard)
+      ++const_cast<Resident &>(r()).possessions[Resource::Shield];
+    send({Verb::Reserve, int(weapon), 8});
     set(Job::Smith);
-    until([&] { return t.armour == 1; });
+    until([&] { return t.armoury[weapon] == 1; });
     set(job);
-    until([&] { return u.kind == (job == Job::Archer ? Bowman : Guard); });
-    check(!t.armour && side.population == 4, "training must use a real resident and kit");
+    until([&] { return u.kind == role; });
+    check(!t.armoury[weapon] && u.arms.weapon == weapon && r().equipped.loan(weapon) &&
+              u.shield() == (role == Guard) && !r().possessions[Resource::Shield] &&
+              !r().equipped.loan(Resource::Shield) && side.population == 4,
+          "training must draw the forged weapon and retain ownership of a personal shield");
     begin();
     pose({-11, -18});
     rival.p = rival.prev = rival.anchor = {-11, -16.73f};
@@ -262,6 +272,264 @@ void parry() {
   q.mirror();
 }
 
+void equipment() {
+  Pilot g;
+  Object attacker = g.u, target = g.rival;
+  attacker.kind = target.kind = Guard;
+  attacker.p = {0, 1};
+  target.p = {};
+  target.angle = 0;
+  attacker.arms = target.arms = {};
+  check(g.w.armour(target) == 0 && g.w.power(attacker) == spec(Worker).attack,
+        "a job title supplied arms or armour");
+  attacker.arms.weapon = Resource::Sword;
+  target.arms.weapon = Resource::Sword;
+  const int sword = g.w.power(attacker);
+  const float reach = g.w.range(attacker);
+  check(sword > spec(Worker).attack, "sword made no difference");
+  int previous = g.w.damage(attacker, target);
+  for (auto coat : {Resource::HideCoat, Resource::Gambeson, Resource::Mail, Resource::Plate}) {
+    target.arms.coat = coat;
+    int hit = g.w.damage(attacker, target);
+    check(hit < previous && hit > 0, "protective tier failed to reduce a strike");
+    previous = hit;
+  }
+  target.arms.coat = Resource::Count;
+  target.arms.shield = true;
+  check(g.w.damage(attacker, target) < sword, "frontal shield failed");
+  target.angle = pi;
+  check(g.w.damage(attacker, target) == sword, "rear shield blocked a strike");
+  attacker.arms.weapon = Resource::WarSpear;
+  check(attacker.spear() && g.w.range(attacker) > reach && attacker.cooldown() == spec(Spear).cooldown,
+        "spear reach or timing came from job title");
+  attacker.arms.weapon = Resource::Bow;
+  const int arrows = g.w.damage(attacker, target);
+  target.angle = 0;
+  check(attacker.bow() && g.w.range(attacker) > spec(Spear).reach &&
+            g.w.damage(attacker, target) < arrows,
+        "bow or directional shield response");
+  attacker.kind = Worker;
+  attacker.levy = true;
+  attacker.arms.weapon = Resource::Sword;
+  check(g.w.power(attacker) > spec(Worker).attack && g.w.power(attacker) < sword &&
+            attacker.cooldown() > spec(Guard).cooldown,
+        "civilian levy lost its sword or gained unpaid training");
+}
+
+void own(Pilot &g, Object &person, Resource item) {
+  auto &t = const_cast<TownView &>(g.host.view(person.owner));
+  auto &r = *t.find(person.id);
+  ++r.possessions[item];
+  check(g.host.request(person.owner, {Verb::Ordnance, int(Ordnance::Equip), int(item), {}, {person.id}}).empty() &&
+            !r.possessions[item] && person.arms.has(item) && !r.equipped.loan(item),
+        "personal equipment did not leave the correct pack");
+}
+
+Object &opponent(Pilot &g, float reach) {
+  auto &people = g.host.view(1).adults;
+  auto it = std::ranges::find_if(people, [&](const Resident &r) {
+    return jobAllowed(Job::Watch, g.w.personSeed(r.id));
+  });
+  check(it != people.end(), "missing sparring partner");
+  auto &other = g.w.objects[it->id];
+  other.p = other.prev = other.anchor = {12, 12};
+  other.angle = other.lastAngle = pi;
+  g.pose(other.p - Point{0, reach});
+  g.step(5);
+  return other;
+}
+
+// Both participants are civilians using privately held goods. Compare
+// the actual HP loss at contact with the public weapon and coat values.
+void privateStrike(Resource item, Resource coat, int mitigation, bool guard = false, bool rear = false) {
+  Pilot g;
+  const bool bow = item == Resource::Bow;
+  auto &v = opponent(g, bow ? 8.f : 1.28f);
+  own(g, g.u, item);
+  if (coat != Resource::Count)
+    own(g, v, coat);
+  if (guard) {
+    own(g, v, Resource::Sword);
+    own(g, v, Resource::Shield);
+  }
+  check(g.host.request(1, {Verb::Possess, 0, v.id}).empty(), "defender takeover");
+  g.begin();
+  const auto tick = [&](int attack) {
+    check(g.host.request(1, {Verb::Direct, guard ? drive::Guard : 0, v.id, {rear ? 0.f : pi, 0}}).empty(),
+          "defender stance");
+    g.input(attack, 0, bow ? -.034f : 0.f);
+  };
+  auto technique = bow ? Bowman : item == Resource::Sword ? Guard : Spear;
+  const int power = spec(technique).attack * 3 / 4;
+  const int hp = v.hp;
+  check(!g.u.levy && !g.u.armedThreat() && g.u.kind == Worker && g.u.attackKind() == technique &&
+            g.w.power(g.u) == power && g.w.armour(v) == mitigation, "private combat technique");
+  for (int i = 0; i < (bow ? drive::drawTicks : 1); ++i)
+    tick(drive::Attack);
+  check(g.u.armedThreat() && v.hp == hp, "silent wind-up or premature hit");
+  tick(0);
+  if (bow) {
+    check(g.u.stance == Stance::Loose && g.w.missiles.size() == 1 && g.w.missiles[0].damage == power &&
+              g.w.missiles[0].draw == 1 && g.host.view(1).watch.hostiles == 1, "private bow release");
+    g.mirror();
+    // The arrow must retain its launch force after its owner puts away
+    // the bow, and check the actual victim's guard when it arrives.
+    g.end();
+    g.send({Verb::Ordnance, int(Ordnance::Stow), int(item), {}, {g.id}});
+    check(g.r().possessions[item] == 1 && g.u.arms.empty(), "private bow not stowed");
+    g.begin();
+  } else
+    check(g.u.stance == Stance::Quick && g.w.missiles.empty(), "melee attack launched an arrow");
+  for (int i = 0; i < 12; ++i)
+    tick(0);
+  int expected = std::max(1, (bow ? int(std::lround(1.32f * power)) : power) - mitigation);
+  if (guard && !rear)
+    expected = int(std::lround(expected * (bow ? .02f : .22f)));
+  check(hp - v.hp == expected, "wrong mitigation or shield facing at contact");
+  g.mirror();
+}
+
+void visibleDraw() {
+  Pilot g;
+  int tower = g.w.spawn(Tower, 1, {17, 4});
+  g.pose({12, 4});
+  own(g, g.u, Resource::Bow);
+  g.begin();
+  auto &watch = g.host.view(1).watch;
+  auto &sentry = g.w.objects[tower];
+  g.input(0, 0, 0, 6);
+  check(g.w.visible(1, g.u) && !watch.hostiles && !sentry.enemy, "a carried bow provoked the watch");
+  g.input(drive::Attack, 0, 0, 6);
+  check(watch.hostiles == 1 && sentry.enemy == g.id && g.w.missiles.empty(),
+        "watch ignored a visible drawn bow");
+  g.input(drive::Guard);
+  g.input(0, 0, 0, drive::lowerTicks);
+  check(!watch.hostiles && !sentry.enemy && g.w.missiles.empty(), "cancelled draw kept a hostile target");
+  g.end();
+  g.send({Verb::Ordnance, int(Ordnance::Stow), int(Resource::Bow), {}, {g.id}});
+  g.send({Verb::AttackMove, 0, 0, {23, 4}, {g.id}});
+  check(g.u.armedThreat() && !g.u.levy && g.u.arms.empty(), "unarmed assault bypassed watch");
+}
+
+void scheduledParry(bool direct, bool turn, bool stow) {
+  Pilot g;
+  auto &v = opponent(g, 1.28f);
+  own(g, g.u, Resource::Sword);
+  own(g, v, Resource::Sword);
+  own(g, v, Resource::Shield);
+  if (direct) {
+    g.begin();
+    g.input(drive::Attack);
+    g.input(0);
+  } else {
+    g.send({Verb::Target, 0, v.id, {}, {g.id}});
+    g.until([&] { return g.u.swing >= 0; }, 2);
+  }
+  // Another attack has already prompted a parry. It may only protect
+  // the shield's actual arc, and only while the shield remains equipped.
+  const int hp = v.hp;
+  v.parrying = g.u.swing + contactTick(g.u);
+  if (turn)
+    v.angle = v.lastAngle = 0;
+  if (stow)
+    check(g.host.request(1, {Verb::Ordnance, int(Ordnance::Stow), int(Resource::Shield), {}, {v.id}}).empty(),
+          "could not lower shield");
+  const int expected = turn || stow ? g.w.power(g.u) : 0;
+  g.step(v.parrying - g.w.tick);
+  check(hp - v.hp == expected, "scheduled parry stopped a rear strike or survived without a shield");
+}
+
+void throwByHand(bool obstruction) {
+  Pilot g;
+  auto &r = const_cast<Resident &>(g.r());
+  r.possessions[Resource::Pebble] = 2;
+  g.send({Verb::FieldOrder, int(FieldOrder::Arm), int(FieldRole::Thrower), {}, {g.id}});
+  g.until([&] { return g.u.stones == 2; }, 2);
+  auto &v = opponent(g, 5.9f);
+  const int wall = obstruction ? g.w.spawn(Wall, 1, g.u.p + Point{0, 3}) : 0;
+  g.w.rebuild();
+  check(g.host.request(1, {Verb::Possess, 0, v.id}).empty(), "target takeover");
+  g.begin();
+  g.input(drive::Attack, 0, 0, 4);
+  g.input(drive::Guard);
+  g.input(0, 0, 0, drive::lowerTicks);
+  check(g.u.stance == Stance::Ready && g.u.stones == 2 && g.w.missiles.empty(), "feint spent a stone");
+  for (int left : {1, 0}) {
+    const int hp = v.hp;
+    const float pitch = left ? .12f : 0.f;
+    check(g.host.request(1, {Verb::Direct, 0, v.id, {pi, 0}}).empty(), "steady target");
+    g.input(drive::Attack, 0, pitch, left ? 1 : drive::heavyTicks);
+    g.input(0, 0, pitch);
+    const int release = contactTick(g.u), duration = actionTicks(g.u);
+    check(g.u.stance == Stance::Quick && g.u.strike == battle::Strike::overhead && release > 1,
+          "stone skipped wind-through");
+    g.input(0, 0, pitch, release - 1);
+    check(!g.u.loosedStone && g.u.stones == left + 1 && g.w.missiles.empty(), "early stone release");
+    g.input(0, 0, pitch);
+    check(g.u.loosedStone && g.u.throwing() && g.u.stones == left && g.u.stone() == bool(left) &&
+              g.w.missiles.size() == 1 && g.w.missiles[0].stone && g.w.missiles[0].damage == 6 &&
+              g.w.missiles[0].target == 0 && v.hp == hp && actionTicks(g.u) == duration &&
+              std::abs(actionPhase(g.u, float(g.w.tick)) - battle::contact) < .001f,
+          "private shot, inventory and release frame diverged");
+    g.mirror();
+    g.input(0, 0, pitch, duration - release - 1);
+    check(g.u.throwing() && g.u.loosedStone && g.u.swing >= 0, "last stone cut the follow-through short");
+    g.input(0, 0, pitch, 7);
+    check(g.u.stance == Stance::Ready && !g.u.loosedStone && g.w.missiles.empty() && g.w.shafts.empty(),
+          "stone left an arrow or failed to recover");
+    check(hp - v.hp == (wall ? 0 : left ? 5 : 6) && (!wall || g.w.objects[wall].hp == g.w.objects[wall].maxHp),
+          "stone power, aim or cover");
+    g.mirror();
+  }
+  check(g.u.bare() && !g.u.throwing() && !r.possessions[Resource::Pebble] && r.equipped.pieces.empty(),
+        "empty pouch failed to return to bare hands");
+  v.p = v.prev = v.anchor = g.u.p + Point{0, 1.08f};
+  g.w.rebuild();
+  const int hp = v.hp;
+  g.input(drive::Attack);
+  g.input(0);
+  g.input(0, 0, 0, contactTick(g.u));
+  check(hp - v.hp == spec(Worker).attack && g.w.missiles.empty(), "first punch after the last throw");
+}
+
+void truce() {
+  for (auto post : {Job::Archer, Job::Watch}) {
+    Pilot g;
+    g.equip(post);
+    const int hp = g.rival.hp;
+    if (post == Job::Archer)
+      g.rival.p = g.rival.prev = g.rival.anchor = g.u.p + Point{0, 8};
+    g.input(drive::Attack, 0, -.034f, post == Job::Archer ? drive::drawTicks : 1);
+    g.input(0, 0, -.034f);
+    check(post == Job::Archer ? !g.w.missiles.empty() : striking(g.u.stance),
+          "no attack in progress");
+    Command proposal{Verb::Relations, int(Relations::FreeTrade), 1};
+    proposal.rate = 1;
+    g.send(proposal);
+    check(g.w.enemy(0, 1), "one-sided proposal stopped a fight");
+    proposal.target = 0;
+    check(g.host.request(1, proposal).empty() && g.w.truce(0, 1) && !g.w.allied(0, 1),
+          "accepted pact changed team or failed to suspend combat");
+    g.input(0, 0, -.034f, 20);
+    check(g.rival.hp == hp, "pending attack ignored a truce");
+  }
+}
+
+void thrust() {
+  Pilot g;
+  g.equip(Job::Watch, Resource::WarSpear);
+  const int hp = g.rival.hp;
+  const auto reach = spec(Guard).reach + g.rival.radius() + .32f;
+  g.rival.p = g.rival.prev = g.rival.anchor = g.u.p + Point{0, reach};
+  g.input(drive::Attack);
+  g.input(0);
+  check(g.u.stance == Stance::Quick && g.u.strike == battle::Strike::thrust && !g.u.shield(),
+        "spear must thrust with both hands");
+  g.input(0, 0, 0, contactTick(g.u));
+  check(g.rival.hp == hp - g.w.damage(g.u, g.rival), "spear could not reach past a sword");
+  g.mirror();
+}
+
 void releaseWithLoad() {
   for (bool personal : {false, true}) {
     Pilot g;
@@ -397,6 +665,26 @@ int main() {
   releaseWithLoad();
   duel();
   parry();
+  equipment();
+  visibleDraw();
+  throwByHand(false);
+  throwByHand(true);
+  for (auto item : {Resource::Sword, Resource::WarSpear, Resource::Bow}) {
+    privateStrike(item, Resource::Count, 0);
+    privateStrike(item, Resource::HideCoat, 1);
+    privateStrike(item, Resource::Gambeson, 2);
+    privateStrike(item, Resource::Mail, 4);
+    privateStrike(item, Resource::Plate, 6);
+    privateStrike(item, Resource::Mail, 4, true);
+    privateStrike(item, Resource::Mail, 4, true, true);
+  }
+  for (bool direct : {false, true}) {
+    scheduledParry(direct, false, false);
+    scheduledParry(direct, true, false);
+    scheduledParry(direct, false, true);
+  }
+  thrust();
+  truce();
   quickRelease();
   partialDraw();
   rangePractice();

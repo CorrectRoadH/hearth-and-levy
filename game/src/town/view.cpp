@@ -1,6 +1,7 @@
 #include "view.hpp"
 #include "visibility_wire.hpp"
 #include "layout.hpp"
+#include "rts/hydrology.hpp"
 #include "rts/combat_visibility.hpp"
 #include <bitset>
 #include <cmath>
@@ -8,7 +9,7 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=21;
+constexpr int ledgerVersion=24;
 // Use the same 1/128 m grid as street generation. Relative offsets leave
 // room for both ends of a 512 m map, including the exact positive edge.
 int gridPoint(float value){return int(std::lround(value*128.f));}
@@ -42,7 +43,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   s.point(side.capital);
   for (int value : side.stock)
     s.integer(value);
-  for (int value : {side.ore, side.population, side.trips, t.armour, t.foodPrice, t.births, t.adultsGrown,
+  for (int value : {side.ore, side.population, side.trips, t.foodPrice, t.births, t.adultsGrown,
                     t.raidTick + 1})
     s.integer(value);
   for(int n:{side.earned,side.raised,side.trained,side.capacity,side.defeated+1})s.integer(n);
@@ -88,6 +89,11 @@ Writer snapshot(const World &w, const TownView &t, int player) {
       s.point(o.impact);
     }
     s.integer(o.appearance);
+    s.byte(armBits(o.arms)|(o.levy?128:0));
+    const bool throwing=o.swing>=0&&o.loosedStone&&
+        (o.arms.weapon==Resource::Pebble||o.arms.weapon==Resource::Count);
+    const int count=own?o.stones:int(o.arms.weapon==Resource::Pebble);
+    s.byte(count|(o.afloat?64:0)|(throwing?128:0));
     s.small(int(o.stride.phase*65535+.5f));
     s.byte(int(o.stride.amount*255+.5f));s.byte(int(o.stride.run*255+.5f));
     s.byte(int((o.stride.reach-.65f)*500+.5f));
@@ -137,6 +143,21 @@ Writer snapshot(const World &w, const TownView &t, int player) {
     s.small(own?animal.pen:0);s.small(own?animal.shearer:0);
   }
   s.integer(0);
+  for(const auto& boat:w.boats){
+    const bool own=boat.owner==player;
+    if(!own&&(boat.stage==Sailing::Fitting||sight.at(boat.p)!=2))continue;
+    s.byte(1+boat.owner);s.byte(int(boat.stage));s.point(boat.p);s.small(angle(boat.heading));
+    s.small((own||boat.afloat())&&w.valid(boat.crew)?boat.crew:0);
+    if(own){
+      s.small(boat.port);
+      s.point(boat.ground);
+      s.byte(boat.cargo);
+      s.integer(boat.trips);s.integer(boat.landed);
+      s.small(boat.stage==Sailing::Fitting?boat.remaining:0);
+      s.byte(boat.hold);
+    }else s.byte(boat.cargo>0);
+  }
+  s.byte(0);
   // A client needs the flight path and release time, never the planned damage.
   const CombatVisibility combat{w, player};
   for (auto &m : w.missiles) {
@@ -144,7 +165,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
       continue;
     s.small(m.from);
     s.byte(m.owner);
-    s.byte(m.low ? 2 : int(m.tower));
+    s.byte((m.low?2:int(m.tower))|(m.stone?4:0));
     s.integer(m.start);
     s.integer(m.arrive);
     s.point(m.a);
@@ -191,7 +212,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   side.capital = r.point();
   for (auto &value : side.stock)
     value = bounded(r, 1000000000);
-  for (int *value : {&side.ore, &side.population, &side.trips, &t.armour, &t.foodPrice, &t.births,
+  for (int *value : {&side.ore, &side.population, &side.trips, &t.foodPrice, &t.births,
                      &t.adultsGrown, &t.raidTick})
     *value = bounded(r, 1000000001);
   --t.raidTick;
@@ -202,10 +223,16 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   side.formation=Formation(r.byte());
   if(side.formation>Formation::Loose)throw Error{};
   readLedger(r,t,tick,w.config.limit,w.config.skills);
+  w.tradePacts.fill(0);
+  for(int seat=0;seat<players;++seat){
+    auto& link=t.borders[seat];
+    if((link.invited||link.proposed)&&(seat==player||!w.config.slots[seat].active()))throw Error{};
+    if(link.signedPact()){w.tradePacts[seat]|=1u<<player;w.tradePacts[player]|=1u<<seat;}
+  }
   readVisibility(r,w.sight[player]);
   // A campaign can use a remembered store, but cannot reveal an undiscovered
   // one or name a friendly seat. No foreign ledger is needed for these checks.
-  auto opponent=[&](int seat){return w.config.slots[seat].active()&&w.enemy(player,seat);};
+  auto opponent=[&](int seat){return w.config.slots[seat].active()&&!w.allied(player,seat);};
   if(t.war.rival>=0&&(!opponent(t.war.rival)||
       (w.config.fog&&!w.sight[player].at(t.war.objective))))throw Error{};
   for(int seat=0;seat<players;++seat)
@@ -231,7 +258,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     o.id = key;
     o.kind = Kind(r.byte());
     o.owner = int(r.byte()) - 1;
-    if (o.kind >= Kind::Count || o.owner >= players || (mobile(o.kind) && o.owner < 0))
+    if (o.kind >= Kind::Count || o.owner >= owners || (bandit(o.owner) && o.kind!=Kind::Worker && o.kind!=Kind::Camp) || (mobile(o.kind) && o.owner < 0))
       throw Error{};
     Point pos = r.point();
     float facing = (r.small() - 32768) * pi / 32767.f;
@@ -291,6 +318,18 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
           throw Error{};
       }
       o.appearance=r.integer();
+      const int bits=r.byte();
+      o.levy=(bits&128)!=0;
+      o.arms=readArms(bits&127);
+      const int ammo=r.byte();
+      o.stones=uint8_t(ammo&63);
+      o.afloat=(ammo&64)!=0;
+      o.loosedStone=(ammo&128)!=0;
+      if(o.stones>stonePouch||(o.arms.weapon==Resource::Pebble)!=bool(o.stones)||
+         (o.owner!=player&&o.stones>1))throw Error{};
+      if(o.levy&&o.kind!=Kind::Worker)throw Error{};
+      for(auto g:militaryGoods)
+        if(o.arms.has(g)&&!canEquip(people::bodyFor(w.personSeed(key)),g))throw Error{};
       o.lastStride=o.stride;
       o.stride={r.small()/65535.f,r.byte()/255.f,r.byte()/255.f,.65f+r.byte()/500.f};
       if(!tracked)o.lastStride=o.stride;
@@ -303,6 +342,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       for(auto& style:o.outfit.worn)style=readStyle(r);
       if(o.kind!=Kind::Ram&&!o.outfit.fits(people::bodyFor(w.personSeed(key))))throw Error{};
       o.swing = bounded(r, tick + 1) - 1;
+      if(o.loosedStone&&(o.swing<0||(o.arms.weapon!=Resource::Pebble&&o.arms.weapon!=Resource::Count)))throw Error{};
       o.strike = Strike(r.byte());
       o.checked = r.byte() != 0;
       o.stagger = bounded(r, tick + 100) - 100;
@@ -315,7 +355,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       if(o.controlled()){
         o.stanceSince=bounded(r,tick);
         o.preparation=r.byte();
-        if(o.preparation>(o.kind==Kind::Bowman?drive::drawTicks:drive::heavyTicks))throw Error{};
+        if(o.preparation>(o.bow()?drive::drawTicks:drive::heavyTicks))throw Error{};
         o.lookPitch=(int(r.small())-32768)*pi/32767.f;
         if(std::abs(o.lookPitch)>drive::pitchLimit+.001f)throw Error{};
         if(o.owner==player&&(o.order.task==Task::Trade||o.order.task==Task::Deposit))o.order.p=r.point();
@@ -348,7 +388,10 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       throw Error{};
     if(person.post.duty==Duty::Expedition){
       const auto& unit=w.objects[person.id];
-      if(!military(unit.kind)||unit.controlled())throw Error{};
+      const bool volunteer=t.war.reason==Resource::Food&&unit.kind==Kind::Worker&&unit.levy&&
+          person.fieldRole==FieldRole::Levy&&!person.directed&&!person.equipping&&!person.equipped.borrowed&&
+          person.equipped.ownsWeapon()&&!person.agreement.active()&&!person.visit.active()&&!person.trip.active();
+      if((!military(unit.kind)&&!volunteer)||unit.controlled())throw Error{};
       ++party;
       carried+=person.post.spoils;
     }
@@ -356,8 +399,11 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   if(t.war.away!=party||t.war.carried!=carried)throw Error{};
   for(auto& person:t.adults){
     auto fit=people::bodyFor(w.personSeed(person.id));
+    if(person.trip.active()&&(person.trip.partner==player||person.directed||person.visit.active()||
+       person.agreement.active()||!w.config.slots[person.trip.partner].active()))throw Error{};
     if(!jobAllowed(person.job,w.personSeed(person.id))||!jobAllowed(person.choice,w.personSeed(person.id))||
-       (!people::canWearArmour(fit)&&(person.personalKit||person.agreement.kit||military(w.objects[person.id].kind))))throw Error{};
+       person.equipped.pieces!=w.objects[person.id].arms||
+       (!people::canWearArmour(fit)&&(person.agreement.training()||military(w.objects[person.id].kind))))throw Error{};
     for(int i=0;i<people::garmentCount;i++){
       auto& piece=person.clothes[i];
       if(!piece.serial||!piece.style.fits(fit)||piece.style!=w.objects[person.id].outfit.worn[i])throw Error{};
@@ -397,14 +443,58 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     if(animal.owner>=players||animal.fleece>100)throw Error{};
   }
   w.sheep.swap(next);
+  std::vector<Skiff> boats;
+  std::bitset<maxObjects> rowers;
+  std::array<int,players> entries{};
+  for(int owner;(owner=int(r.byte())-1)>=0;){
+    if(owner>=players||++entries[owner]>Skiff::perTown||w.config.map!=Map::Estuary)throw Error{};
+    auto& craft=boats.emplace_back();
+    craft.stage=Sailing(r.byte());craft.owner=owner;craft.p=craft.prev=r.point();
+    craft.heading=craft.lastHeading=(r.small()-32768)*pi/32767.f;
+    craft.crew=id(r);
+    if(craft.stage>=Sailing::Count)throw Error{};
+    if(owner==player){
+      craft.port=id(r);
+      craft.ground=r.point();
+      craft.cargo=r.byte();
+      craft.trips=bounded(r,1000000000);craft.landed=bounded(r,1000000000);
+      craft.remaining=r.small();
+      auto held=r.byte();
+      if(!craft.port||held>1||craft.remaining>Skiff::fitting||craft.cargo>Skiff::capacity||
+         (!craft.afloat()&&craft.cargo)||
+         (!w.valid(craft.port)&&craft.stage!=Sailing::Inward)||
+         (w.valid(craft.port)&&(w.objects[craft.port].kind!=Kind::Wharf||
+          (w.objects[craft.port].owner!=player&&craft.stage!=Sailing::Inward))))throw Error{};
+      craft.hold=held!=0;
+      if(craft.crew&&!t.find(craft.crew))throw Error{};
+    }else{
+      craft.cargo=r.byte();
+      if(craft.cargo>1||craft.stage==Sailing::Fitting||w.sight[player].at(craft.p)!=2||
+         (!craft.afloat()&&craft.crew))throw Error{};
+    }
+    if(craft.afloat()){
+      if(!w.valid(craft.crew)||rowers[craft.crew])throw Error{};
+      const auto& rower=w.objects[craft.crew];
+      if(!rower.afloat||rower.kind!=Kind::Worker||rower.owner!=owner||rower.inside||distance(rower.p,craft.p)>.1f)throw Error{};
+      rowers.set(craft.crew);
+    }
+    for(auto& old:w.boats)if(old.owner==owner&&(craft.port?old.port==craft.port:old.crew==craft.crew)&&
+        distance(old.p,craft.p)<3.f){
+      craft.prev=old.p;craft.lastHeading=old.heading;
+      break;
+    }
+  }
+  for(int key:w.actors)if(w.objects[key].afloat!=rowers[key])throw Error{};
+  w.boats.swap(boats);
   w.missiles.clear();
   for (int from; (from = id(r)) != 0;) {
     Missile m{};
     m.from = from;
     m.owner = r.byte();
     const auto path = r.byte();
-    if (path > 2)
+    if (path > 2 && path != 4)
       throw Error{};
+    m.stone=path==4;
     m.tower = path == 1;
     m.low = path == 2;
     m.start = bounded(r, tick);
@@ -412,13 +502,13 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     m.a = r.point();
     m.b = r.point();
     m.draw=float(r.byte())/drive::drawTicks;
-    if(m.draw>1||(m.draw>0&&path!=0))throw Error{};
+    if(m.draw>1||(m.draw>0&&path!=0&&path!=4))throw Error{};
     if(m.draw>0){
       auto heights=r.point();
       m.startHeight=heights.x;
       m.endHeight=heights.z;
     }
-    if (m.owner >= players || m.arrive <= tick)
+    if (m.owner >= owners || m.arrive <= tick)
       throw Error{};
     w.missiles.push_back(m);
   }
@@ -449,7 +539,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     fx.player = r.byte();
     fx.value = r.byte();
     fx.seed = r.integer();
-    if (fx.player >= players)
+    if (fx.player >= owners)
       throw Error{};
     w.effects.push_back(fx);
   }

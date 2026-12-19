@@ -11,6 +11,7 @@ std::string payment(const Resident& r){
   if(a.share){
     if(r.job==Job::Sow)return "1 crop at harvest";
     if(r.job==Job::Cook)return "1 family meal when cooked";
+    if(r.job==Job::Fish)return "1 fish on landing";
     return format("1 {} on delivery",name(a.good));
   }
   if(a.pact==Pact::Service)return "1 meal for family";
@@ -35,8 +36,8 @@ constexpr TradeChoice land[]{
   {Shepherd,Kind::Pasture,"Shear the flock when its wool grows back."}
 };
 constexpr TradeChoice crafts[]{
-  {Cook,Kind::Town,"Cook grain and pulses for the town."},
-  {Smith,Kind::Forge,"Forge armour with ore and timber."},
+  {Cook,Kind::Town,"Cook grain, peas or fish for the town."},
+  {Smith,Kind::Forge,"Make weapons and protective clothing."},
   {Weave,Kind::Weaver,"Turn wool into cloth or prepare dyes."},
   {Tan,Kind::Tannery,"Cure hides with bark for leather."},
   {Tailor,Kind::Tailor,"Make clothing for a funded order."}
@@ -44,8 +45,9 @@ constexpr TradeChoice crafts[]{
 constexpr TradeChoice townJobs[]{
   {Build,Kind::Count,"Build foundations and repair damage."},
   {Trade,Kind::Market,"Take a cart on a funded trading route."},
-  {Watch,Kind::Barracks,"Draw armour and train for the watch."},
-  {Archer,Kind::Range,"Train with armour and six timber."}
+  {Watch,Kind::Barracks,"Train with a sword or war spear."},
+  {Archer,Kind::Range,"Draw a bow or make one with six timber."},
+  {Fish,Kind::Wharf,"Fit out a skiff and land fresh fish."}
 };
 constexpr std::span<const TradeChoice> roles[]{land,crafts,townJobs};
 constexpr const char* groups[]{"Land","Crafts","Town"};
@@ -130,7 +132,10 @@ void Council::residents(){
     r->freeUntil>w.tick&&r->preference==Job::Auto,"Thirty seconds of personal work for the selection",ready);
   button({281,627,110,36},"Explore",[this,group]{command({Verb::TimeOff,int(Job::Explore),0,{},group});},
     r->freeUntil>w.tick&&r->preference==Job::Explore,"Ask the selection to scout. Fear can keep people close.",ready);
-  button({42,678,349,39},"First person    V",[this,id=r->id]{viewControl.request(id);},true,
+  button({42,678,170,39},"Field orders   B",[this,group]{
+    selected=group;setPage(Page::Orders);
+  },false,"Fight bare-handed, improvise weapons or train for a role.");
+  button({221,678,170,39},"First person    V",[this,id=r->id]{viewControl.request(id);},true,
     onDelivery(*r)?"Wait for this soldier to finish the delivery.":
     viewControl.supported()?"Walk, work and fight as this resident. V returns to town.":"First person requires hardware ray tracing.",viewControl.supported()&&!onDelivery(*r));
 }
@@ -170,9 +175,8 @@ void Council::residentOrders(const Resident& r,const std::vector<int>& group){
   auto hint=committed?std::string("A supply mission must finish first."):
     !eligible?std::string("Choose residents who can use this equipment."):
     missing?format("Waiting for a {}",objectName(current->site)):
-    (job==Job::Archer||job==Job::Watch)&&!t.armour&&!r.possessions[Resource::Kit]?
-      std::string("Waiting for armour"):
-    job==Job::Archer&&side().stock[1]<bowTimber?std::string("Waiting for timber"):
+    job==Job::Watch&&!battle::rts::canTrain(t,r,job)?std::string("Waiting for a sword or spear"):
+    job==Job::Archer&&!battle::rts::canTrain(t,r,job)&&side().stock[1]<bowTimber?std::string("Waiting for a bow or 6 timber"):
     t.market.office.resident&&job!=Job::Trade&&std::ranges::find(group,t.market.office.resident)!=group.end()?
       std::string("This will end the trader appointment."):std::string("The town funds each shift as it opens.");
   g.text(42,582,fit(hint,349,Font::Body),committed||!eligible?red:missing?gold:muted);

@@ -179,7 +179,7 @@ void network() {
   TownView ledger;
   auto receive = [&] {
     auto packet = snapshot(g.w, g.t, 0);
-    check(packet.data[5] == 21, "unexpected town ledger version");
+    check(packet.data[5] == 24, "unexpected town ledger version");
     Reader reader(packet.data);
     receiveView(reader, guest, ledger, 0);
     check(guest.sight[0].tiles == g.w.sight[0].tiles, "host and guest fog differ");
@@ -194,7 +194,7 @@ void network() {
   };
   auto packet = receive();
   check(!guest.valid(rival), "undiscovered resident leaked through fog");
-  packet.data[5] = 20;
+  packet.data[5] = 23;
   rejects(
       [&] {
         Reader old(packet.data);

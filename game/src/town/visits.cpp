@@ -20,6 +20,12 @@ void Community::visit(Resident &r, Object &u) {
   if (!v.active())
     return;
   auto &f = towns[u.owner].families[r.family];
+  if(v.action==Allocation::Discharge&&u.alive()){
+    // Moving house does not cancel a loan. A razed yard redirects the
+    // same loan to a surviving store, without restarting the deadline.
+    v.house=f.house;
+    if(!w.valid(v.destination)){v.destination=dischargeSite(u);v.insideSince=-1;}
+  }
   if (!u.alive() || v.house != f.house || !w.valid(v.destination) ||
       w.objects[v.destination].owner != u.owner || v.due <= w.tick) {
     finishVisit(r, u, false);
@@ -51,7 +57,7 @@ void Community::visit(Resident &r, Object &u) {
   int duration = v.changing() ? 2 * tickRate : tickRate + std::min(tickRate, v.quantity * 2);
   if (w.tick - v.insideSince < duration)
     return;
-  bool roundTrip = v.action == Allocation::ProvisionHome || v.action == Allocation::Restock || buyer;
+  bool roundTrip = v.action == Allocation::BuyHome || v.action == Allocation::ProvisionHome || v.action == Allocation::Restock || buyer;
   int home = buyer ? buyer->house : v.house;
   if (roundTrip && home && !v.returning) {
     leave(u);
@@ -80,7 +86,27 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
     h = nullptr;
   if (v.reservesRoom() && !h)
     success = false;
-  if (v.changing()) {
+  if(v.action==Allocation::Borrow||v.action==Allocation::Repay){
+    settleLoan(t,r,u,v,success,w.tick);
+  }else if(v.action==Allocation::Discharge){
+    if(success){
+      demobilise(r,u);
+      if(r.fieldRole==FieldRole::None){
+        r.directed=r.equipping=false;r.manualUntil=0;
+        if(r.freeUntil)r.freeUntil=w.tick+day/4;
+      }else{
+        u.levy=true;
+        if(!r.equipping&&!irregular(r.fieldRole))wearOwn(t,r,u,w.personSeed(r.id),w.tick);
+      }
+    }else if(u.alive()){
+      // An interrupted hand-in leaves ownership and current arms intact.
+      r.equipping=false;
+      r.freeUntil=0;
+      r.choice=r.preference=Job::Auto;
+      r.fieldRole=u.levy?FieldRole::Levy:FieldRole::None;
+      r.directed=u.levy;
+    }
+  }else if (v.changing()) {
     if (success && v.garment.style.fits(people::bodyFor(w.personSeed(r.id)))) {
       auto &worn = r.clothes[int(v.slot)];
       f.store(v.slot, worn);
@@ -138,7 +164,16 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
         side.stock[3] += v.payment;
       } else {
         stock += n;
-        f.coins += v.payment;
+        (v.individual?r.pocket:f.coins) += v.payment;
+      }
+      break;
+    case BuyHome:
+      if(success){
+        h->stock[g]+=n;
+        side.stock[3]+=v.payment;
+      }else{
+        stock+=n;
+        f.coins+=v.payment;
       }
       break;
     case ProvisionHome:
@@ -185,7 +220,7 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
     Entry reason = v.action == Restock     ? (v.payment ? Entry::Sold : Entry::Rations)
                    : v.action == Neighbour ? Entry::Barter
                    : v.action == Sell      ? Entry::Purchased
-                   : v.action == Buy       ? Entry::Sold
+                   : (v.action == Buy || v.action==BuyHome) ? Entry::Sold
                    : v.action == Deposit   ? Entry::StoredAtHome
                    : v.action == Withdraw || v.action == StockPantry ? Entry::WithdrawnAtHome
                                                                      : Entry::Allocated;

@@ -1,11 +1,12 @@
 #include "community.hpp"
 #include "layout.hpp"
+#include "siege.hpp"
 
 namespace battle::rts {
 using enum Kind;
 namespace {
 bool allowed(Kind k) {
-  return residence(k) || k == Farm || k == Market || k == Forge || k == Depot || k == Barracks || k == Range ||
+  return residence(k) || k==Armoury || k==Wharf || k == Farm || k == Market || k == Forge || k == Depot || k == Barracks || k == Range ||
          k == Tower || fortification(k) || (k>=Pasture&&k<=Manor);
 }
 }
@@ -39,14 +40,35 @@ std::string Community::request(int player, const Command &c) {
     return "Outside the map.";
   auto& t=towns[player];
   auto& m=t.market;
+  if(!machines[player].empty()&&c.verb!=Verb::FieldOrder&&c.verb!=Verb::Train){
+    auto assigned=[&](int id){auto* r=t.find(id);return r&&siegePost(w,*r);};
+    if((c.verb==Verb::Possess&&assigned(c.target))||
+       ((c.verb==Verb::Assign||c.verb==Verb::Release||c.verb==Verb::Go||c.verb==Verb::Hold||
+         c.verb==Verb::Patrol||c.verb==Verb::Stop||c.verb==Verb::AttackMove||c.verb==Verb::Target||
+         c.verb==Verb::TimeOff||c.verb==Verb::Justice||c.verb==Verb::Ordnance)&&
+        std::ranges::any_of(c.ids,assigned)))
+      return "Use field orders to direct or release a siege crew.";
+  }
   if(c.verb==Verb::Counter)return counter(player,c);
   const bool counter=(c.verb==Verb::Allocate||c.verb==Verb::SwapGarment)&&c.ids.size()==3&&
       c.ids[0]==t.control.resident;
   if(t.control.resident&&!counter&&std::ranges::find(c.ids,t.control.resident)!=c.ids.end())
     return "Return to the town view before reassigning this resident.";
+  if(c.verb!=Verb::FieldOrder)for(int id:c.ids)
+    if(w.valid(id)&&w.objects[id].owner==player&&w.objects[id].afloat&&
+       (c.verb==Verb::Assign||c.verb==Verb::Release||c.verb==Verb::Go||c.verb==Verb::Hold||
+        c.verb==Verb::Patrol||c.verb==Verb::Stop||c.verb==Verb::AttackMove||c.verb==Verb::Target||
+        c.verb==Verb::TimeOff||c.verb==Verb::Justice||c.verb==Verb::Ordnance))
+      return "Recall the fishing crew through Field orders or the wharf first.";
   switch(c.verb){
+    case Verb::Train:return fitRam(player,c);
+    case Verb::Fishery:return fishery(player,c);
     case Verb::Possess:case Verb::Direct:case Verb::Relinquish:return control(player,c);
     case Verb::WallLine:return fortify(player,c);
+    case Verb::Relations:return relations(player,c);
+    case Verb::Justice:return justice(player,c);
+    case Verb::Ordnance:return ordnance(player,c);
+    case Verb::FieldOrder:return fieldOrder(player,c);
     case Verb::Project:
     case Verb::Plan:{
       if(!c.ids.empty()||c.value>=kinds)
@@ -77,8 +99,8 @@ std::string Community::request(int player, const Command &c) {
       t.bonus[c.value]=c.target;
       return {};
     case Verb::Reserve:
-      if(!c.ids.empty()||c.value>int(Resource::Peas)||
-         c.target>(c.value==int(Resource::Kit)?32:c.value==int(Resource::Gold)?200:500))
+      if(!c.ids.empty()||c.value>=int(Resource::Hat)||
+         c.target>(armament(Resource(c.value))?32:c.value==int(Resource::Gold)?200:500))
         return "Invalid reserve target.";
       m.goal[Resource(c.value)]=c.target;
       prices(player,t,nextProject(player,t));
@@ -150,6 +172,13 @@ std::string Community::request(int player, const Command &c) {
   std::ranges::sort(ids);
   if(std::ranges::adjacent_find(ids)!=ids.end())return "Duplicate resident.";
   Job directed=Job::Auto;
+  const Job choice=c.verb==Verb::Assign?Job(c.value):Job::Auto;
+  auto standingDown=[&](const Object& u){
+    return u.levy||((u.kind==Guard||u.kind==Spear)&&choice!=Job::Watch)||
+           (u.kind==Bowman&&choice!=Job::Archer);
+  };
+  std::vector<int> returns;
+  returns.reserve(ids.size());
   for(int id:ids){
     auto it=std::ranges::lower_bound(t.adults,id,{},&Resident::id);
     if(it==t.adults.end()||it->id!=id||!w.valid(id)||w.objects[id].owner!=player)
@@ -157,7 +186,17 @@ std::string Community::request(int player, const Command &c) {
     auto& u=w.objects[id];
     if(c.verb==Verb::Assign&&!jobAllowed(Job(c.value),w.personSeed(id)))
       return "Only men can serve on the armoured watch or train as archers.";
+    if(it->trip.active())return "Recall this traveller using Orders before assigning a job.";
     if(t.committed(*it))return "This soldier must complete the supply mission first.";
+    int site=0;
+    if(assign&&it->visit.action==Allocation::Discharge)
+      return "Wait for the equipment to reach the yard.";
+    if(assign&&standingDown(u)&&it->equipped.borrowed&&!(it->post.duty==Duty::Expedition&&u.levy)){
+      if(it->visit.active()||u.load)return "Finish the current delivery before returning borrowed equipment.";
+      site=dischargeSite(u);
+      if(!site)return "No standing armoury, training yard or town hall can accept the loan.";
+    }
+    returns.push_back(site);
     if(it->visit.active()&&!assign&&c.verb!=Verb::Stop)return "Stop the current errand first.";
     if(u.load&&!assign&&c.verb!=Verb::Stop)return "Recall or finish the delivery first.";
     if(target){
@@ -191,19 +230,25 @@ std::string Community::request(int player, const Command &c) {
       coins-=pay.coins;meals-=pay.meals;
     }
   }
-  for(auto* person:group){
-    auto& r=*person;
+  for(size_t i=0;i<group.size();++i){
+    auto& r=*group[i];
     auto& u=w.objects[r.id];
     if(t.errand.active()&&t.errand.resident==r.id)finishErrand(player,false);
-    if(!assign||military(u.kind))clearPost(t,r);
+    if(r.post.duty==Duty::Expedition)interruptDuty(t,r,u);
+    else if(!assign||military(u.kind))clearPost(t,r);
+    const bool standDown=assign&&standingDown(u);
     if(c.verb==Verb::Stop){
       r.freeUntil=0;r.preference=Job::Auto;
       if(r.visit.active())finishVisit(r,u,false);
     }
     if(assign){
+      if(u.levy){u.travelBonus=0;u.recon=false;}
+      r.directed=r.equipping=false;
+      if(!returns[i])u.levy=false;
+      r.fieldRole=FieldRole::None;
       if(m.office.resident==r.id&&(c.verb==Verb::Release||(c.verb==Verb::Assign&&Job(c.value)!=Job::Trade)))
         m.office.resident=0;
-      r.choice=c.verb==Verb::Assign?Job(c.value):Job::Auto;
+      r.choice=choice;
       r.preference=c.verb==Verb::TimeOff?Job(c.value):Job::Auto;
       r.freeUntil=c.verb==Verb::TimeOff?w.tick+day/4:0;
       r.manualUntil=0;
@@ -217,8 +262,8 @@ std::string Community::request(int player, const Command &c) {
     if(r.agreement.active())cancel(r,u);
     leave(u);
     if(assign){
-      if((u.kind==Guard&&r.choice!=Job::Watch)||(u.kind==Bowman&&r.choice!=Job::Archer)||u.kind==Trader)
-        demobilise(r,u);
+      if(returns[i]){beginDischarge(r,u,returns[i]);continue;}
+      if(standDown)demobilise(r,u);
       w.issue(u,{});
       continue;
     }

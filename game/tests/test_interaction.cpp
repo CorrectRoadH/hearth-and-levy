@@ -91,7 +91,7 @@ void forgeAndTrain() {
   check(!g.side.ore && g.side.stock[1] == wood - 2 && g.prompt().progress > 0, "real escrow and progress");
   g.mirror();
   g.input();
-  check(!g.r().agreement.active() && g.side.ore == 4 && g.side.stock[1] == wood && !g.t.armour,
+  check(!g.r().agreement.active() && g.side.ore == 4 && g.side.stock[1] == wood && !g.t.armoury[Resource::Sword],
         "interrupted shift refunded");
   g.input(drive::Use, 4);
   g.step(drive::stale + 1);
@@ -104,18 +104,28 @@ void forgeAndTrain() {
   g.yaw = 0;
   g.input();
   g.input(drive::Use, 6 * tickRate);
-  check(!g.side.ore && g.t.armour == 1 && g.logged(Entry::Forged) && g.u.stance == Stance::Ready,
-        "smithing produces armour");
+  check(!g.side.ore && g.t.armoury[Resource::Sword] == 1 && g.logged(Entry::Forged) && g.u.stance == Stance::Ready,
+        "smithing produces a sword");
   g.input(drive::Use, 4);
-  check(g.t.armour == 1 && g.t.control.result == Result::Completed, "held completion never repeats");
+  check(g.t.armoury[Resource::Sword] == 1 && g.t.control.result == Result::Completed, "held completion never repeats");
+  g.face(range);
+  g.input();
+  g.input(drive::Use,2);
+  check(!g.r().agreement.active()&&g.t.armoury[Resource::Sword]==1,"archer used the wrong weapon");
+  g.input();
+  g.face(forge);
+  g.send({Verb::Reserve,int(Resource::Bow),2});
+  g.input(drive::Use,6*tickRate);
+  check(g.t.armoury[Resource::Bow]==1&&g.side.stock[1]==wood-8,"bow arrived without timber");
+  g.input();
   g.face(range);
   g.input(drive::Use, 9);
-  check(g.r().agreement.kit && !g.t.armour, "training reserves a real kit");
+  check(g.r().agreement.training() && !g.t.armoury[Resource::Bow], "training reserves a real bow");
   g.input(drive::Forward);
-  check(g.t.armour == 1 && !g.r().agreement.active(), "leaving training restores kit");
+  check(g.t.armoury[Resource::Bow] == 1 && !g.r().agreement.active(), "leaving training restores bow");
   g.input();
   g.input(drive::Use, 6 * tickRate);
-  check(g.u.kind == Bowman && !g.t.armour && g.side.stock[1] == wood - 8 && g.u.controlled(),
+  check(g.u.kind == Bowman && !g.t.armoury[Resource::Bow] && g.t.armoury[Resource::Sword]==1 && g.u.arms.weapon==Resource::Bow && g.side.stock[1] == wood - 8 && g.u.controlled(),
         "resident trained in place");
   g.input();
   g.face(forge);
@@ -124,9 +134,9 @@ void forgeAndTrain() {
   g.face(range);
   auto standDown = g.action('Q');
   g.send(standDown);
-  check(g.u.kind == Worker && g.t.armour == 1 && g.logged(Entry::Returned) && g.u.controlled(),
-        "stand down and return issued kit");
-  check(!g.host.request(0, standDown).empty() && g.t.armour == 1, "duplicated returned kit");
+  check(g.u.kind == Worker && g.t.armoury[Resource::Bow] == 1 && g.logged(Entry::Returned) && g.u.controlled(),
+        "stand down and return issued bow");
+  check(!g.host.request(0, standDown).empty() && g.t.armoury[Resource::Bow] == 1, "duplicated returned bow");
 }
 
 void atCounters() {
@@ -379,7 +389,7 @@ void unavailable() {
   g.send({Verb::CropPlan, int(Resource::Peas), plot});
   g.face(g.side.base);
   while (g.t.granary[Resource::Peas]) {
-    g.send(g.action('E', int(std::size(goods)) - 1));
+    g.send(g.action('E', int(std::ranges::find(goods, Resource::Peas) - std::begin(goods))));
     g.input(0, 4);
   }
   atField();

@@ -170,12 +170,12 @@ void restrictions(){
   // and owning the same item have different rules.
   g.spawn(Forge,{0,-9});g.spawn(Depot,{4,10});
   g.set(Job::Ore);g.until([&]{return g.side.ore>=4;});
-  g.set(Job::Smith);g.until([&]{return g.t.armour>0;});
+  g.set(Job::Smith);g.until([&]{return g.t.armoury[Resource::Sword]>0;});
   auto& person=*g.t.find(female);
   int house=g.t.families[person.family].house;
-  g.send(transfer(female,house,Resource::Kit,1,Allocation::Grant));
+  g.send(transfer(female,house,Resource::Sword,1,Allocation::Grant));
   g.until([&]{return !person.visit.active();});
-  check(person.possessions[Resource::Kit]==1&&!person.personalKit,"cannot own an unequipped kit");
+  check(person.possessions[Resource::Sword]==1&&!person.privateWeapon(),"cannot own an unequipped kit");
   check(!g.host.request(0,{Verb::Assign,int(Job::Watch),0,{},{female}}).empty(),"private kit bypassed restriction");
   mirror(g);
 }

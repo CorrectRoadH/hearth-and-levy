@@ -4,26 +4,31 @@
 #include "conflict.hpp"
 #include "errand.hpp"
 #include "leadership.hpp"
+#include "scouts.hpp"
+#include "borders.hpp"
 #include <deque>
 
 namespace battle::rts {
 
-enum class Job : uint8_t { Auto, Build, Food, Timber, Stone, Ore, Smith, Watch, Trade, Archer, Shepherd, Weave, Tan, Tailor, Sow, Cook, Explore, Count };
+enum class Job : uint8_t { Auto, Build, Food, Timber, Stone, Ore, Smith, Watch, Trade, Archer, Shepherd, Weave, Tan, Tailor, Sow, Cook, Fish, Explore, Count };
 constexpr int bowTimber = 6;
 enum class Pact : uint8_t { None, Personal, Wage, Service, Household, Count };
 enum class Charter : uint8_t { Reciprocal, Wages, Commons, Count };
 enum class Delivery : uint8_t { Work, Returning, Export, Import, Count };
 enum class Entry : uint8_t {
   Hired, Service, Personal, Gathered, Stored, Wages, Rations, Refunded, Purchased, Sold, Barter,
-  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, MarketTax, MarchSupplies, Plundered, Recovered, PeaceTerms, TermsRefund, PostedPay, ReturnedPay, BonusPaid, TreasuryTax, CivicFine, CivicReward, CivicDuty, CivicRefusal, CivicPardon, Donated, Count
+  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, MarketTax, MarchSupplies, Plundered, Recovered, PeaceTerms, TermsRefund, PostedPay, ReturnedPay, BonusPaid, TreasuryTax, CivicFine, CivicReward, CivicDuty, CivicRefusal, CivicPardon, Donated, Studied, Pardoned, Repaid, Exiled, Theft, Debt, Met, TravelPurchase, Departed, Arrived, MarchCredit, Launched, Landed, Shaped, Count
 };
 std::string_view name(Job);
 std::string_view name(Pact);
 std::string_view name(Charter);
 std::string_view name(Entry);
 
-constexpr Resource goods[]{Resource::Food,Resource::Wood,Resource::Stone,Resource::Ore,Resource::Kit,
-  Resource::Wool,Resource::Cloth,Resource::Hide,Resource::Leather,Resource::Dye,Resource::Wheat,Resource::Barley,Resource::Peas};
+constexpr Resource goods[]{Resource::Food,Resource::Wood,Resource::Stone,Resource::Ore,Resource::Sword,
+  Resource::Wool,Resource::Cloth,Resource::Hide,Resource::Leather,Resource::Dye,Resource::Wheat,Resource::Barley,Resource::Peas,
+  Resource::WarSpear,Resource::Bow,Resource::Shield,Resource::HideCoat,Resource::Gambeson,Resource::Mail,Resource::Plate,Resource::Fish,
+  Resource::Stick,Resource::Pebble};
+static_assert(std::size(goods)+1==int(Resource::Hat));
 inline bool jobAllowed(Job job,uint32_t seed){
   if(job!=Job::Watch&&job!=Job::Archer)return true;
   auto body=people::bodyFor(seed);
@@ -31,7 +36,7 @@ inline bool jobAllowed(Job job,uint32_t seed){
 }
 constexpr bool textileJob(Job j){return j>=Job::Shepherd&&j<=Job::Tailor;}
 constexpr Resource garment(people::Slot item){return Resource(int(Resource::Hat)+int(item));}
-constexpr bool merchandise(Resource g){return g<=Resource::Peas&&g!=Resource::Gold;}
+constexpr bool merchandise(Resource g){return g<Resource::Hat&&g!=Resource::Gold;}
 constexpr Resource material(Kind k){return k==Kind::Ore ? Resource::Ore : yields(k);}
 constexpr Job gathering(Resource g){
   if(crop(g))return Job::Food;
@@ -55,7 +60,7 @@ struct Inventory {
   bool operator==(const Inventory&)const=default;
 };
 enum class Allocation : uint8_t {
-  Grant, ProvisionHome, Deposit, Withdraw, Sell, Buy, StockPantry, Change, Fitting, Restock, Neighbour, Count
+  Grant, ProvisionHome, Deposit, Withdraw, Sell, Buy, StockPantry, Change, Fitting, Restock, Neighbour, Borrow, Repay, BuyHome, Discharge, Count
 };
 struct HouseChest {
   int house=0,family=0;
@@ -77,12 +82,12 @@ struct Visit {
   Item garment;
   int buyer=0; // Stable family paying another household to deliver.
   int levy=0; // Included in the gross sale price, fixed when goods are reserved.
-  bool automatic=false,returning=false;
+  bool automatic=false,returning=false,individual=false;
   bool carrying()const{return returning||action==Allocation::Sell||action==Allocation::Deposit||action==Allocation::Neighbour;}
   bool active()const{return action!=Allocation::Count;}
   bool changing()const{return action==Allocation::Change||action==Allocation::Fitting;}
   bool atHome()const{return destination==house;}
-  bool reservesRoom()const{return action==Allocation::ProvisionHome||action==Allocation::Deposit||
+  bool reservesRoom()const{return action==Allocation::BuyHome||action==Allocation::ProvisionHome||action==Allocation::Deposit||
                                    action==Allocation::Withdraw||action==Allocation::StockPantry;}
   bool operator==(const Visit&)const=default;
 };
@@ -158,6 +163,21 @@ struct Family {
   Inventory inheritance;
   bool operator==(const Family&)const=default;
 };
+// The three places in a loadout are independent. Mixed public and private
+// ownership survives training cancellation, switching roles and discharge.
+struct EquipmentIssue {
+  Arms pieces{};
+  uint8_t borrowed=0;
+  static constexpr uint8_t hand=1,body=2,offhand=4;
+  static constexpr uint8_t slot(Resource g){return weapon(g)?hand:protective(g)?body:offhand;}
+  bool loan(Resource g)const{return pieces.has(g)&&(borrowed&slot(g));}
+  bool ownsWeapon()const{return pieces.weapon!=Resource::Count&&!(borrowed&hand);}
+  bool valid()const{
+    return pieces.valid()&&borrowed<8&&(!(borrowed&hand)||(pieces.weapon!=Resource::Count&&!improvised(pieces.weapon)))&&
+      (!(borrowed&body)||pieces.coat!=Resource::Count)&&(!(borrowed&offhand)||pieces.shield);
+  }
+  bool operator==(const EquipmentIssue&)const=default;
+};
 struct Agreement {
   Pact pact=Pact::None;
   Delivery stage=Delivery::Work;
@@ -168,7 +188,8 @@ struct Agreement {
   int premium=0; // Promised leadership reward, reserved alongside normal wages.
   bool conscripted=false;
   bool share=false; // Payment from a successful emergency harvest, planting or cooked batch.
-  bool kit=false,ownKit=false; // Held while training and returned on cancellation.
+  EquipmentIssue issue;
+  bool training()const{return issue.pieces.weapon!=Resource::Count;}
   int price=0; // Fixed at dispatch for either direction of foreign trade.
   Fabrication craft;
   int client=0; // Stable ID of a private customer, independent of house and family indices.
@@ -197,9 +218,9 @@ struct WatchReport {
   int payroll=0,overdue=0;
   int soldiers()const{return guards.serving+archers.serving;}
   int vacancies()const{return guards.vacancies()+archers.vacancies();}
-  int bowReserve(int requested,int kits)const{
+  int bowReserve(int requested,int available)const{
     int openings=std::max(0,requested-archers.serving-archers.training);
-    return bowTimber*std::min({openings,kits,eligible});
+    return bowTimber*std::min(std::max(0,openings-available),eligible);
   }
 };
 bool sentrySite(Kind);
@@ -214,6 +235,8 @@ struct Resident {
   int id=0,family=0;
   Job job=Job::Auto,choice=Job::Auto;
   int workplace=0, since=0, manualUntil=0;
+  FieldRole fieldRole=FieldRole::None; // Requested role. Object::kind stays physical during training.
+  bool equipping=false, directed=false;
   Inventory possessions;
   Visit visit;
   LifeSkills skills;
@@ -224,8 +247,13 @@ struct Resident {
   int freeUntil=0,services=0, outings=0, lastOuting=-1;
   Job preference=Job::Auto;
   Posting post;
-  int nextPay=0,unpaidSince=0;
-  bool personalKit=false;
+  int nextPay=0,unpaidSince=0,marchOwed=0;
+  EquipmentIssue equipped;
+  int pocket=0; // Individual savings, separate from the household purse.
+  int offences=0,debt=0,deadline=0;
+  TravelPlan trip;
+  int wayfarerUntil=0;
+  bool privateWeapon()const{return equipped.ownsWeapon();}
   std::array<Item,people::garmentCount> clothes{};
   Request preferenceOrder,want;
   int fitting=0; // Ticket of the tailor working on this order.
@@ -262,7 +290,7 @@ struct CounterQuote {
   int quantity=0;
   bool buy=false;
   struct Line { int buy=0,buyPrice=0,sell=0,sellPrice=0; };
-  std::array<Line,int(Resource::Peas)+1> lines{};
+  std::array<Line,int(Resource::Hat)> lines{};
 };
 enum class TradePolicy : uint8_t { Economy, Tax, Defence, Count };
 enum class TradeOrder : uint8_t { Appoint, Domestic, Foreign, Count };
@@ -274,7 +302,7 @@ struct TradeOffice {
   bool atHome(TradePolicy p)const{return resident&&domestic==p;}
   bool abroad(TradePolicy p)const{return resident&&foreign==p;}
   int tax(Resource g,int gross)const{
-    if(!atHome(TradePolicy::Tax)||g==Resource::Food||crop(g)||gross<5)return 0;
+    if(!atHome(TradePolicy::Tax)||g==Resource::Food||ingredient(g)||gross<5)return 0;
     return std::max(1,gross/10);
   }
   bool operator==(const TradeOffice&)const=default;
@@ -292,7 +320,7 @@ struct MarketBook {
 // A finite trading partner shared by all players. Locked goods and money sit
 // outside available balances until the cart arrives or the agreement ends.
 struct Exchange {
-  Inventory stock{{160,160,120,4800,72,12,48,36,16,28,16,60,60,48}};
+  Inventory stock{{160,160,120,4800,72,12,48,36,16,28,16,60,60,48,10,8,10,9,8,5,3,32,0,0}};
   int quote(Resource good,bool buying)const;
 };
 struct Proposal {
@@ -335,15 +363,26 @@ struct TownView {
   std::vector<Family> families;
   std::vector<Resident> adults;
   std::array<int,int(Job::Count)> bonus{};
-  int armour=0, foodPrice=1,births=0,adultsGrown=0,raidTick=-1;
+  Inventory armoury;
+  int foodPrice=1,births=0,adultsGrown=0,raidTick=-1;
   int heldCoins=0,heldMeals=0;
   int nextFamily=1,nextTicket=1;
   Charter charter=Charter::Reciprocal;
   ShiftPay shiftPay(const Resident&,Job,int gold,int meals)const;
   WatchOrders watch;
+  ScoutReport survey{};
+  std::array<Border,players> borders{};
   WarCouncil war;
   Errand errand;
   Leadership leader;
+  int hungryHomes()const{
+    return int(std::ranges::count_if(families,[](auto& f){return f.hunger>=2&&!f.pantry;}));
+  }
+  bool famine()const{
+    return war.demand[warIndex(Resource::Food)].majority(int(families.size()))&&
+           hungryHomes()*2>int(families.size());
+  }
+  bool canExile(const Resident&,int tick)const;
   bool committed(const Resident& r) const {
     return r.post.spoils || (war.stage==WarStage::Collect && r.post.duty==Duty::Expedition);
   }
@@ -367,6 +406,10 @@ struct TownView {
 
 struct CropInfo { int seconds,yield,meals; };
 CropInfo cropInfo(Resource);
+struct MealRecipe { int measures,meals,seed; };
+MealRecipe mealRecipe(Resource,bool timber);
+int mealYield(const Inventory& inputs);
+int fishForMeals(int missing,int logs);
 Inventory recipe(const Request&);
 int priceOf(const TownView&,const Request&);
 } // namespace battle::rts

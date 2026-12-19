@@ -54,7 +54,7 @@ foreach ($name in 'atelier.pack', 'company.pack', 'equipment.pack', 'grips.pack'
     }
     $inputsToShip["art/$name"] = $path
 }
-foreach ($name in 'Lobby.cmd', 'Muster.cmd', 'Frontier.cmd', 'README.txt') {
+foreach ($name in 'Lobby.cmd', 'Muster.cmd', 'Frontier.cmd', 'Estuary.cmd', 'README.txt') {
     $inputsToShip[$name] = Join-Path $PSScriptRoot "launchers\$name"
 }
 $inputsToShip['licences/treegen.txt'] = Join-Path $root 'treegen\LICENSE'

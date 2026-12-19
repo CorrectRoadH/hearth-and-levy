@@ -12,20 +12,20 @@ struct Post : Game {
   int range = spawn(Range, {9, -11});
   Post() {
     spawn(Forge, {0, -9});
-    // All four residents are initially held. Hire a smith, forge a kit
+    // All four residents are initially held. Hire a smith, forge a sword
     // and then release the smith to choose the next shift.
     side.ore = 4;
     set(Job::Smith);
-    until([&] { return t.armour == 1; });
+    until([&] { return t.armoury[Resource::Sword] == 1; });
     check(!side.ore && side.stock[1] == 108, "unfunded equipment");
   }
   void enlist(bool bow) {
     int people = side.population;
     send(goal(bow ? WatchRule::Archers : WatchRule::Guards, 1));
     send({Verb::Release, 0, 0, {}, {id}});
-    until([&] { return r().agreement.kit; });
+    until([&] { return r().agreement.training(); });
     auto report = t.watchReport(w, 0);
-    check(!t.armour && report.vacancies() == 0 && !report.soldiers(), "counted recruits twice");
+    check(!t.armoury[bow?Resource::Bow:Resource::Sword] && (!bow || t.armoury[Resource::Sword]==1) && report.vacancies() == 0 && !report.soldiers(), "counted recruits twice");
     until([&] { return u.kind == (bow ? Bowman : Guard); });
     until([&] { return r().post.duty == Duty::Patrol; });
     check(side.population == people && r().choice == Job::Auto && u.order.task == Task::Patrol,
@@ -52,21 +52,22 @@ void trainingPriority() {
               !g.w.count(0, Depot, false) && g.side.stock[1] >= 1,
           "a missing stone shipment blocked the range or displaced a field");
   }
-  // A ready smith has made one real kit. A large watch target can
-  // reserve just one bow. The reserve ends when the training starts.
+  // A sword cannot equip an archer. Reserve enough wood to make the
+  // missing bow, then verify the forge and the range charge it only once.
   Post g;
   g.send({Verb::Hold, 0, 0, {}, {g.id}});
-  g.send(goal(WatchRule::Archers, 5));
+  g.send(goal(WatchRule::Archers, 1));
   const int logs = spec(Market).cost[1];
   g.side.stock[1] = logs;
   const auto duty = g.t.watchReport(g.w, 0);
-  check(!duty.bowReserve(5, 0) && duty.bowReserve(5, g.t.armour) == bowTimber,
-        "reserved bow timber for equipment the town does not have");
+  check(duty.bowReserve(1,0)==bowTimber && !duty.bowReserve(1,1),
+        "reserved timber for a bow already in stock");
   g.step(4 * tickRate);
   check(!g.w.count(0, Market, false) && g.side.stock[1] == logs, "market spent a recruit's bow");
   g.send({Verb::Release, 0, 0, {}, {g.id}});
-  g.until([&] { return g.r().agreement.kit; });
-  check(g.side.stock[1] == logs - bowTimber && !g.t.armour, "missed or duplicate bow bill");
+  g.until([&] { return g.r().agreement.training(); });
+  check(g.side.stock[1]==logs-bowTimber && g.t.armoury[Resource::Sword]==1 &&
+        g.r().agreement.good==Resource::Bow && !g.t.armoury[Resource::Bow],"missed or duplicate bow bill");
   g.side.stock[1] += bowTimber;
   g.until([&] { return g.w.count(0, Market, false) > 0; }, 5);
   check(!g.side.stock[1], "unfunded second recruit held up trade");
@@ -77,7 +78,7 @@ void trainingPriority() {
   ordered.side.stock[1] = spec(House).cost[1];
   ordered.send({Verb::Plan, int(House), 0, ordered.side.capital + Point{-5, 12}});
   ordered.until([&] { return ordered.t.plans.empty(); }, 3);
-  check(ordered.w.count(0, House, false) == 3 && !ordered.side.stock[1] && ordered.t.armour == 1,
+  check(ordered.w.count(0, House, false) == 3 && !ordered.side.stock[1] && ordered.t.armoury[Resource::Sword] == 1,
         "automatic bow reservation overruled a paid player order");
 }
 
@@ -87,8 +88,8 @@ void sentries() {
   check(!g.host.request(0, goal(WatchRule::Protect, g.id)).empty(), "patrol selected a resident");
   check(!g.host.request(0, goal(WatchRule::Count, 0)).empty(), "accepted invalid policy");
   g.send(goal(WatchRule::Guards, 5));
-  check(g.t.market.wanted[Resource::Kit] >= 4 && g.t.market.wanted[Resource::Ore] >= 16,
-        "kit shortage did not reach smiths");
+  check(g.t.market.wanted[Resource::Sword] >= 4 && g.t.market.wanted[Resource::Ore] >= 16,
+        "sword shortage did not reach smiths");
   check(!g.host.request(0, goal(WatchRule::Archers, g.w.config.limit)).empty(), "oversubscribed roster");
   g.enlist(false);
   check(g.r().post.site == g.depot, "mine not protected");
@@ -151,7 +152,10 @@ void payroll() {
   g.until([&] { return !g.r().unpaidSince; }, 6);
   check(g.logged(Entry::Rations), "shared duty did not supply the household");
   g.send({Verb::Release, 0, 0, {}, {g.id}});
-  check(!g.r().nextPay && g.u.kind == Worker && g.t.armour == 1 && g.r().post.duty == Duty::None,
+  check(g.r().visit.action==Allocation::Discharge && g.r().equipped.loan(Resource::Bow) &&
+        !g.t.armoury[Resource::Bow], "bow credited before return");
+  g.until([&] { return !g.r().visit.active(); });
+  check(!g.r().nextPay && g.u.kind == Worker && g.t.armoury[Resource::Bow] == 1 && g.t.armoury[Resource::Sword] == 1 && g.r().post.duty == Duty::None,
         "stand down failed");
 }
 void neighbours() {
@@ -233,7 +237,7 @@ void militia(bool direct) {
   g.spawn(Forge, {0, -9});
   g.side.ore = 4;
   g.set(Job::Smith);
-  g.until([&] { return g.t.armour == 1; });
+  g.until([&] { return g.t.armoury[Resource::Sword] == 1; });
   g.send({Verb::Hold, 0, 0, {}, {g.id}});
   auto atHall = [&] { return handJob(g.w, g.t, g.r(), g.u, g.w.objects[hall], 0); };
   check(!g.t.emergencyDrill(g.w, 0) && atHall() == Job::Cook, "militia available in peacetime");
@@ -259,10 +263,10 @@ void militia(bool direct) {
       g.send({Verb::Direct, drive::Use, g.id, {-battle::pi / 2, 0}});
     g.step();
   };
-  for (int n = 0; n < 10 * tickRate && !g.r().agreement.kit; ++n)
+  for (int n = 0; n < 10 * tickRate && !g.r().agreement.training(); ++n)
     work();
   const auto drill = g.r().agreement;
-  check(drill.kit && drill.publicWork() && g.r().workplace == hall && !g.t.armour &&
+  check(drill.training() && drill.publicWork() && g.r().workplace == hall && !g.t.armoury[Resource::Sword] &&
             !g.t.emergencyDrill(g.w, 0), "unfunded or duplicate militia shift");
   bool inside = false;
   for (int n = 0; n < 22 * tickRate && g.u.kind == Worker; ++n) {

@@ -277,7 +277,7 @@ bool FirstPerson::update(float dt) {
   const float pace = travel.amount * (.54f + .46f * travel.run);
   const float gait = travel.phase * 2 * pi;
   const float anim = std::max(0.f, w.tick - 1 + a);
-  const float aim = u.kind == Kind::Bowman && u.stance == Stance::WindUp ? ease(exertion(u, anim)) : 0;
+  const float aim = u.bow() && u.stance == Stance::WindUp ? ease(exertion(u, anim)) : 0;
   float dtSafe = std::clamp(dt, 0.f, .07f);
   auto damp = [&](float from, float to, float rate) {
     return std::lerp(from, to, 1 - std::exp(-rate * dtSafe));

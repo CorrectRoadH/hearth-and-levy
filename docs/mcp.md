@@ -63,6 +63,15 @@ Use a separate MCP server per player. With `--exe` configured on both, call `gam
 | `camera`, `select`, `panel`, `visible_objects` | Navigate the map, select units or sites and inspect visible objects. World X and Z use metres. |
 | `household`, `market_book`, `town_council` | Read the local player's accounts, demand, orders, watch and leadership records |
 | `catalogue`, `order`, `build` | Discover verb, good, style and job indices. Give commands and place or queue projects. Supply both endpoints for wall runs. |
+| `field_order`, `equipment`, `battering_ram` | Interrupt work, choose a role, direct a formation, arrange a purchase or loan, and assign a siege crew |
+| `diplomacy`, `justice` | Set travel permissions and review a court decision for the local town |
+| `harbour`, `fishing` | Find a surveyed landing, check crew and cargo, launch a skiff and choose or recall its route |
 | `look`, `interaction` | Aim and inspect first-person interactions, counter pages and stamina |
+
+## A civilian call-up
+
+Select a resident using an ID returned by `visible_objects`. Send `field_order` with `{"action":"arm","role":"stones"}`. Check the resident's `equipping` and `stones` fields before ordering an attack. Use `{"action":"advance","x":12,"z":-6}` with the same tool to advance on a point. To name a visible enemy, use `action` set to `attack` and its object ID in `target`. Release the group with `{"action":"release"}`. Query `household` to see remaining items and loans.
+
+Open `panel` with `name` set to `orders`, `armoury`, `relations`, `justice` or `docks`. On Estuary, `harbour` reports a suggested landing only after a legal site has been surveyed. Pass those coordinates to `build` with `kind` set to `wharf`. A queued project needs funding and a current survey. Follow the vessel through `wharves` and check landings before counting the catch as food stock.
 
 For repeatable gameplay tests with no MCP client, see [the native checks](development.md#checking-a-match).

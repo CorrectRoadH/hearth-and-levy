@@ -208,7 +208,9 @@ void Council::warBanner() {
     switch (c.stage) {
     case WarStage::Shortage:
       title = format("{} shortage", name(c.reason));
-      detail = "Families are weighing the cost of war.";
+      detail = c.reason==Resource::Food&&town().hungryHomes()?
+        format("{} homes have missed two meals.",town().hungryHomes()):
+        "Families are weighing the cost of war.";
       break;
     case WarStage::Petition:
       emblem = Mark::Flag;
@@ -294,7 +296,11 @@ void Council::war(const WatchReport &watchReport) {
   const auto &c = t.war;
   const int issue = warIssue();
   g.label(42, 298, "TOWN STORES");
-  g.text(391, 298, "Select a good to trade", muted, Font::Tiny, Aln::Right);
+  const auto hungry=t.hungryHomes();
+  g.text(391, 298, hungry?format("{} of {} homes going hungry",hungry,t.families.size()):"Select a good to trade",
+         hungry?red:muted,Font::Tiny,Aln::Right);
+  if(hungry)hit({187,284,204,24},[this]{openFamily(0);},
+     "These households have missed at least two meals and have no food in the pantry.");
   for (int i = 0; i < int(warGoods.size()); ++i) {
     const auto item = warGoods[i];
     const auto &d = c.demand[i];
@@ -551,7 +557,7 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
       else if (training)
         guidance = "Recruits must finish training before marching.";
       else if (!watchReport.soldiers())
-        guidance = "Set a minimum in Orders to recruit a watch.";
+        guidance = "Choose Staffing to recruit a standing watch.";
       else if (c.ready && !ready)
         guidance = "Recruit more soldiers before sending a scout.";
     }
@@ -636,11 +642,18 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
         setPage(Page::Market);
       },
       false, "Arrange a shipment to cover the shortage");
+  int owed=0;
+  for(const auto& r:t.adults)owed+=r.marchOwed;
+  const bool unpaid=owed>0&&offer.attacker<0;
   g.text(216, 771,
          offer.attacker >= 0 ? "Only this raid ends. Other orders stay in force."
+         : unpaid ? format("The town owes its volunteers {} coins.",owed)
          : defend            ? "Select the watch under Roster to command it."
          : scout ? "One scout goes. The rest of the watch stays home."
+         : t.famine() ? "Hungry families may volunteer with their own arms."
                  : format("Each soldier costs one ration or {} coins to send.", WarCouncil::marchPay),
-         muted, Font::Tiny, Aln::Middle);
+         unpaid?gold:muted, Font::Tiny, Aln::Middle);
+  if(unpaid)hit({42,758,349,25},[this]{setPage(Page::Accounts);},
+     "March pay comes from the next town income. Open the accounts.");
 }
 } // namespace battle::rts

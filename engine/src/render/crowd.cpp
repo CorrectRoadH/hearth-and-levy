@@ -47,8 +47,13 @@ void Crowd::prepare(std::span<const Bound> rays, const Buffer& view, const Image
   Batch& batch = batches_[frames_.turn()];
   const auto copy = [&](Buffer& to, const auto* data, size_t n) {
     const size_t bytes = n * sizeof(*data);
-    expect(data && bytes && bytes <= (128u << 20), "Invalid crowd or overlay buffer");
-    if (to.size < bytes) to = device_.buffer(std::bit_ceil(bytes), Place::shared);
+    const bool geometry = &to == &batch.vertices;
+    expect(data && bytes && bytes <= (geometry ? ISO_MESH_VERTEX_BYTES : (128u << 20)), "Invalid crowd or overlay buffer");
+    // Shared geometry changes on asset reload only. Round large uploads
+    // by MiB so the next handful of vertices cannot double every frame slot.
+    constexpr size_t unit = 1u << 20;
+    const auto capacity = geometry ? (bytes + unit - 1) / unit * unit : std::bit_ceil(bytes);
+    if (to.size < bytes) to = device_.buffer(capacity, Place::shared);
     std::memcpy(to.map<uint8_t>().data(), data, bytes);
   };
   if (overlay) {

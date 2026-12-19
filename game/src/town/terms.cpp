@@ -98,7 +98,7 @@ void Community::considerTerms(int player) {
     if (d.pressure || d.support)
       continue;
     // A short-handed watch can trade a future stockpile for a truce.
-    // Never spend the next project's costs, fuel, meals or real kit orders.
+    // Never spend the next project's costs, fuel, meals or weapon orders.
     const auto &m = t.market;
     const bool pressed = n.good != Resource::Food && thinWatch(w, player, t);
     if (m.wanted[n.good] && !pressed)

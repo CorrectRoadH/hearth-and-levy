@@ -98,14 +98,14 @@ void cover(Kind material) {
   g.u.p = g.u.prev = g.u.anchor = b;
   int health = g.u.hp, stone = wall.hp;
   auto fire = [&](const Object &origin, bool high) {
-    g.w.missiles.push_back({1, origin.id, g.id, g.w.tick, g.w.tick + 8, 7, a, b, high});
+    g.w.missiles.push_back({1, origin.id, g.id, g.w.tick, g.w.tick + 8, g.w.power(origin), a, b, high});
     g.step(8);
   };
   fire(bow, false);
   check(g.u.hp == health && wall.hp == stone - (material == Wall ? 1 : 3), "low arrow passed through wall");
   const int remaining = wall.hp;
   fire(tower, true);
-  check(g.u.hp == health - 7 && wall.hp == remaining, "elevated shot did not clear the wall");
+  check(g.u.hp == health - g.w.power(tower) && wall.hp == remaining, "elevated shot did not clear the wall");
   // Destroy a real segment through the host's delayed damage path.
   auto &ram = g.w.objects[g.w.spawn(Ram, 1, p + Point{0, -2})];
   ram.order = {Task::Attack, wall.id, p};

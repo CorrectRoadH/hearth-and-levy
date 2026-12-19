@@ -61,9 +61,9 @@ void battleTest(uint32_t seed) {
   Community host(w);
   std::array<Service, players> service;
   Guest observer(options);
-  std::array<int, players> startKits{};
+  std::array<Inventory, players> opening{};
   for (int i = 0; i < players; ++i) {
-    startKits[i] = host.view(i).armour;
+    opening[i] = articles(w, host.view(i));
     enlist(host, i);
   }
   for (int n = 0; n < 300 * tickRate; n++) {
@@ -80,11 +80,12 @@ void battleTest(uint32_t seed) {
     const auto &side = w.sides[i];
     const auto &evidence = service[i];
     auto watch = t.watchReport(w, i);
-    check(watch.soldiers() > startKits[i] && evidence.forged && evidence.paid,
+    const auto ready = articles(w, t);
+    check(watch.soldiers() > opening[i][Resource::Sword] && evidence.forged && evidence.paid,
           "no forged and paid reinforcements");
-    check(watch.soldiers() + watch.guards.training + watch.archers.training + t.armour ==
-              startKits[i] + evidence.forged,
-          "kit stock differs from issued, reserved and forged kits");
+    for (auto item : militaryGoods)
+      check(ready[item] == opening[i][item] + evidence.made[item] + evidence.netImports[item],
+            "stock differs from issued, reserved, traded and forged articles");
     check(side.trips > 0 && t.harvests > 0 && t.mealsCooked > 0, "trade, farming or cooking stalled");
     check(!t.war.declarations, "consulting council attacked on its own");
     forged += evidence.forged;
@@ -96,7 +97,7 @@ void battleTest(uint32_t seed) {
       const auto &u = w.objects[r.id];
       if (!military(u.kind) || !u.active() || r.visit.active() || r.unpaidSince)
         continue;
-      if (u.kind == Guard && guards < 12)
+      if ((u.kind == Guard || u.kind == Spear) && guards < 12)
         ++guards;
       else if (u.kind == Bowman && bows < 6)
         ++bows;
@@ -133,7 +134,7 @@ void battleTest(uint32_t seed) {
           continue;
         ++engaged;
         check(w.enemy(u.owner, w.objects[u.enemy].owner), "attack on allied formation");
-        melee |= u.kind == Guard && u.swing >= 0;
+        melee |= (u.kind == Guard || u.kind == Spear) && u.swing >= 0;
       }
     peak = std::max(peak, engaged);
   }
@@ -205,7 +206,7 @@ void sustain(uint32_t seed, int seconds) {
       }
       observers[i]->verify(w, t, i);
       check(std::ranges::all_of(side.stock, [](int count) { return count >= 0; }) && side.ore >= 0 &&
-                t.armour >= 0,
+                std::ranges::all_of(militaryGoods, [&](auto g) { return t.armoury[g] >= 0; }),
             "negative Frontier inventory");
       check(int(t.adults.size()) == side.population, "Frontier payroll and population disagree");
       if (t.war.declared()) {

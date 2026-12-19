@@ -34,29 +34,31 @@ void Vision::share(Vision& other){
   for(size_t i=tiles.first;i<tiles.last;++i)a[i]=b[i]=std::max(a[i],b[i]);
 }
 void World::vision(){
-  if(!config.fog){
-    for(auto& view:sight)view.tiles.fill(2);
-    return;
+  // Disabling player fog does not give outlaws a map of every caravan.
+  for(int i=0;i<owners;++i){
+    if(!config.fog&&i<players)sight[i].tiles.fill(2);
+    else sight[i].remember();
   }
-  for(auto& view:sight)view.remember();
   const int hour=Community::hour(tick);
   const bool night=managed&&(hour>=21||hour<6);
   auto reveal=[&](int id){
     auto& u=objects[id];
-    if(!u.active()||u.owner<0)return;
+    if(!u.active()||u.owner<0||(!config.fog&&u.owner<players))return;
     float radius=u.kind==Tower?25.f:u.kind==Town?24.f:building(u.kind)?12.f:
-      u.kind==Bowman?18.f:military(u.kind)?15.f:12.f;
+      u.levy&&u.recon?21.f:u.kind==Bowman?18.f:military(u.kind)?15.f:12.f;
     if(night)radius*=u.kind==Tower?.84f:.65f;
     sight[u.owner].reveal(u.p,radius);
   };
+  for(auto& craft:boats)if(craft.afloat())sight[craft.owner].reveal(craft.p,night?8.f:14.f);
   for(int id:actors)reveal(id);
   for(int id:structures)reveal(id);
+  if(!config.fog)return;
   for(int i=0;i<players;i++)for(int j=i+1;j<players;j++)
     if(allied(i,j))sight[i].share(sight[j]);
 }
 bool World::visible(int player,const Object& o)const{
-  if(o.inside)return false;
-  if(finished()||!config.fog||player<0||allied(player,o.owner)||o.kind==Post||o.kind==Crag)return true;
+  if(o.inside||o.afloat||player>=owners)return false;
+  if(finished()||(!config.fog&&!bandit(player))||player<0||allied(player,o.owner)||o.kind==Post||o.kind==Crag)return true;
   return sight[player].at(o.p)>=(o.owner<0?1:2);
 }
 World::World(Settings settings,Layout layout):config(std::move(settings)){
@@ -65,11 +67,14 @@ World::World(Settings settings,Layout layout):config(std::move(settings)){
   rebuild();vision();
 }
 int World::spawn(Kind k,int owner,Point p,bool finished){
-  if(objects.size()>=maxObjects)return 0;
+  if(objects.size()>=maxObjects||k>=Kind::Count||owner < -1||owner>=owners)return 0;
+  if((building(k)||mobile(k))&&owner<0)return 0;
+  // Exiles change allegiance in person. A camp is their only foundation.
+  if((k==Camp)!=bandit(owner))return 0;
   int id=int(objects.size());
   Object& o=objects.emplace_back();
   o.id=id; o.kind=k;o.owner=owner;o.p=o.prev=o.anchor=clampToMap(p,spec(k).radius+.1f);
-  o.hp=o.maxHp=spec(k).hp+(k==Spear && config.slots[owner].faction==Faction::Greek?18:0);
+  o.hp=o.maxHp=spec(k).hp+(k==Spear && faction(owner)==Faction::Greek?18:0);
   o.built=finished?spec(k).seconds*tickRate*100:0;
   if(!finished)o.hp=std::max(1,o.hp/9);
   o.angle=o.lastAngle=building(k)?0.f:owner>=0?(o.p.x<0?pi*.5f:-pi*.5f):random(id+config.seed)*2*pi;
@@ -77,9 +82,17 @@ int World::spawn(Kind k,int owner,Point p,bool finished){
   o.lastStride=o.stride;
   if(mobile(k)){
     o.appearance=config.seed+id;
+    if(managed&&military(k)&&k!=Ram)
+      while(!people::canWearArmour(people::bodyFor(o.appearance)))o.appearance+=65537u;
+    // An explicitly placed company arrives with its own weapons. A town's
+    // ordinary recruits start as workers and draw stock in finishStation.
+    if(k==Guard||k==Champion)o.arms.weapon=Resource::Sword;
+    else if(k==Spear)o.arms.weapon=Resource::WarSpear;
+    else if(k==Bowman)o.arms.weapon=Resource::Bow;
     for(auto& style:o.outfit.worn)style.fit=people::bodyFor(o.appearance);
     actors.push_back(id);
-    sides[owner].population+=population(k);
+    // A managed ram carries three existing residents.
+    if(!managed||k!=Ram)sides[owner].population+=population(k);
   }else{
     changed=true;
     if(building(k)){
@@ -103,6 +116,10 @@ int World::spawn(Kind k,int owner,Point p,bool finished){
   return id;
 }
 std::array<Point,players> Settings::startingRegions() const {
+  if(map==Map::Estuary){
+    if(count()==2)return {{{-64,66},{64,66}}};
+    return {{{-64,-106},{64,-106},{-64,66},{64,66}}};
+  }
   // Frontier is the contested valley. New foundations have room for
   // farms, outworks and satellite settlements before meeting a rival.
   const float x=map==Map::Frontier?80.f:104.f;
@@ -168,7 +185,7 @@ void World::rebuild(){
   for(int id:actors)if(objects[id].active())space.add(id,objects[id].p,objects[id].radius());
   for(int id:structures)if(valid(id))space.add(id,objects[id].p,objects[id].radius());
   if(!changed)return;
-  nav.rebuild();
+  nav.rebuild(config.map);
   hasWalls=false;
   for(auto& o:objects)if(o.id&&!mobile(o.kind)&&o.alive()){
     if((o.kind==Pasture||(managed&&o.kind==Farm))&&o.complete())continue;

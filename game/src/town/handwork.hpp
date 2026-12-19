@@ -1,5 +1,5 @@
 #pragma once
-#include "ledger.hpp"
+#include "armoury.hpp"
 
 namespace battle::rts {
 // Counter requests carry the exact resident, household and station viewed
@@ -46,7 +46,7 @@ inline Job handJob(const World &w, const TownView &t, const Resident &r, const O
                    const Object &site, int animal) {
   const auto job = jobAt(site, animal);
   if (job == Job::Cook && site.owner == u.owner && site.id == w.sides[u.owner].base &&
-      (r.possessions[Resource::Kit] || t.armour) && jobAllowed(Job::Watch, w.personSeed(u.id)) &&
+      canTrain(t,r,Job::Watch) && jobAllowed(Job::Watch, w.personSeed(u.id)) &&
       t.emergencyDrill(w, u.owner))
     return Job::Watch;
   return job;

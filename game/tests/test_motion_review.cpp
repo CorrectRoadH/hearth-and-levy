@@ -1,5 +1,6 @@
 #include "people/character.hpp"
 #include "people/combat_pose.hpp"
+#include "people/improvised.hpp"
 #include <cstdio>
 #include <cstdlib>
 using namespace battle;
@@ -12,8 +13,82 @@ void require(bool ok, const char *message) {
   std::exit(1);
 }
 float length(V v) { return std::sqrt(v.dot(v)); }
+void civilianReview() {
+  require(Equipment{}.grip(Action::Fight)==Grip::Fists &&
+          Equipment{Weapon::Stick}.grip(Action::Fight)==Grip::Stick &&
+          Equipment{Weapon::Stone}.grip(Action::Fight)==Grip::Throw, "civilian weapon grip");
+  float peakHand=0,peakElbow=0,peakClub=0;
+  bool bodies[2]{};
+  for(int id=0;id<64;++id){
+    Motion m;
+    Person::generate(id).fit(m);
+    bodies[m.female]=true;
+    m.planted=m.sampledPhase=true;
+    stepFeet(m,true);
+    for(auto grip:{Grip::Fists,Grip::Stick,Grip::Throw})
+      for(auto strike:{Strike::right,Strike::left,Strike::overhead}){
+        if(grip==Grip::Throw&&strike!=Strike::overhead)continue;
+        m.strike=strike;
+        m.emptyLeft=grip!=Grip::Fists;
+        V feet[2]{},hands[2]{},elbows[2]{},tip{},lastPalm[2]{};
+        // Include the exact hit instant between the sixty display samples.
+        for(int frame=0;frame<=60;++frame){
+          m.phase=frame==35?contact:frame*step;
+          m.loosedStone=grip==Grip::Throw&&m.phase>=contact;
+          m.emptyRight=m.loosedStone;
+          iso_crowd_instance native{},eye{};
+          animate(m,native,1,frame*step,id,grip);
+          auto sockets=animateArms(m,eye,{},frame*step,grip,{});
+          auto at=[&](int i){return readPose(native.joints[i]);};
+          for(int k:{0,1}){
+            V hand=at(13+k).p,elbow=at(10+2*k).p,foot=at(5+3*k).p;
+            require(length(hand-at(10+2*k).at({0,-.34f,0}))<.0001f,"detached civilian grip");
+            const auto& palm=sockets.hand[k];
+            if(sockets.closed[k]){
+              auto fore=readPose(eye.joints[10+2*k]);
+              require(length(fore.at({0,-forearmLength,0})-palm.at(gripWrist(k)))<.0001f,
+                      "civilian wrist detached in first person");
+              require(-fore.y.unit().dot(palm.z.unit())>.35f,"palm turned through wrist");
+            }
+            if(!frame){
+              feet[k]=foot;
+              if(grip==Grip::Fists)
+                require(palm.p.z>.29f*m.scale()&&std::abs(palm.p.y)<.5f*palm.p.z&&
+                        std::abs(palm.p.x)<.76f*palm.p.z,"guard outside camera");
+            }else{
+              peakHand=std::max({peakHand,length(hand-hands[k]),length(palm.p-lastPalm[k])});
+              peakElbow=std::max(peakElbow,length(elbow-elbows[k]));
+            }
+            require(length(foot-feet[k])<.0001f,"civilian foot slid");
+            hands[k]=hand;elbows[k]=elbow;lastPalm[k]=palm.p;
+          }
+          V end=at(14).at({0,.68f,0});
+          if(grip==Grip::Stick&&frame)peakClub=std::max(peakClub,length(end-tip));
+          tip=end;
+          if(grip==Grip::Throw)
+            require(stoneInHand(m)==(m.phase<contact),"rock visible after launch");
+          if(m.phase!=contact)continue;
+          if(grip==Grip::Fists){
+            int active=strike==Strike::left?0:1;
+            require(hands[active].z>.85f*m.scale()&&hands[1-active].z<.51f*m.scale(),
+                    "punch missed or second hand dropped guard");
+          }else if(grip==Grip::Stick){
+            require(end.z>1.21f*m.scale()&&end.z<1.41f*m.scale(),"club missed contact");
+          }else{
+            const V release=V{0,native.foot[1],0}+V{-.10f,1.68f,.42f}*m.scale();
+            require(length(hands[1]-release)<.026f,"stone left the wrong hand");
+          }
+        }
+      }
+  }
+  require(bodies[0]&&bodies[1],"missing body type");
+  require(peakHand<.136f&&peakElbow<.165f&&peakClub<.268f,"civilian joint discontinuity");
+  std::printf("Civilian 60 Hz maxima across both bodies, hand %.4f m, elbow %.4f m, stick tip %.4f m\n",
+              peakHand,peakElbow,peakClub);
+}
 } // namespace
 int main() {
+  civilianReview();
   float peakElbow = 0, peakWrist = 0, peakTip = 0;
   for (int id = 0; id < 64; id++) {
     Motion m;

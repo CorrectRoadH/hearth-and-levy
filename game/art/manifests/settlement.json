@@ -888,5 +888,235 @@
       0.422,
       3.144
     ]
+  },
+  "bridge-oak": {
+    "vertices": 4455,
+    "triangles": 2509,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.012,
+      6.6443,
+      1.6025
+    ]
+  },
+  "bridge-elm": {
+    "vertices": 4470,
+    "triangles": 2514,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.012,
+      6.6475,
+      1.6025
+    ]
+  },
+  "bridge-pier": {
+    "vertices": 6096,
+    "triangles": 3048,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.9394,
+      7.3,
+      9.4296
+    ]
+  },
+  "wharf-base": {
+    "vertices": 4464,
+    "triangles": 2820,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.19,
+      2.864,
+      0.971
+    ]
+  },
+  "wharf-walls": {
+    "vertices": 16540,
+    "triangles": 15590,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.5223,
+      3.355,
+      2.72
+    ]
+  },
+  "wharf-roof": {
+    "vertices": 12285,
+    "triangles": 7358,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.4772,
+      2.2915,
+      1.8566
+    ]
+  },
+  "wharf-ramp": {
+    "vertices": 384,
+    "triangles": 360,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.6,
+      1.0,
+      0.2505
+    ]
+  },
+  "wharf-quay": {
+    "vertices": 13403,
+    "triangles": 12518,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.0,
+      2.3126,
+      2.64
+    ]
+  },
+  "skiff": {
+    "vertices": 7342,
+    "triangles": 9656,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.536,
+      3.712,
+      1.0243
+    ]
+  },
+  "skiff-left": {
+    "vertices": 512,
+    "triangles": 356,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.9149,
+      0.202,
+      0.3063
+    ]
+  },
+  "skiff-right": {
+    "vertices": 512,
+    "triangles": 356,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.9149,
+      0.202,
+      0.3063
+    ]
+  },
+  "skiff-nets": {
+    "vertices": 3234,
+    "triangles": 5356,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.8669,
+      0.6068,
+      0.3854
+    ]
+  },
+  "skiff-catch": {
+    "vertices": 2244,
+    "triangles": 1672,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.747,
+      0.4089,
+      0.263
+    ]
+  },
+  "armoury-base": {
+    "vertices": 5304,
+    "triangles": 3080,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.296,
+      3.2685,
+      0.751
+    ]
+  },
+  "armoury-walls": {
+    "vertices": 29884,
+    "triangles": 23948,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.5354,
+      3.259,
+      2.8045
+    ]
+  },
+  "armoury-roof": {
+    "vertices": 14411,
+    "triangles": 9878,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      3.5449,
+      3.1679,
+      2.7748
+    ]
+  },
+  "camp-base": {
+    "vertices": 10962,
+    "triangles": 7228,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      2.4437,
+      4.5109,
+      1.4038
+    ]
+  },
+  "camp-tents": {
+    "vertices": 14677,
+    "triangles": 22610,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.7225,
+      2.8809,
+      2.871
+    ]
+  },
+  "camp-loot": {
+    "vertices": 10185,
+    "triangles": 10234,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      4.4232,
+      1.8381,
+      1.1863
+    ]
+  },
+  "ram-frame": {
+    "vertices": 11528,
+    "triangles": 6948,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.986,
+      3.509,
+      2.0929
+    ]
+  },
+  "ram-wheel": {
+    "vertices": 2676,
+    "triangles": 1468,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.294,
+      0.68,
+      0.68
+    ]
+  },
+  "ram-beam": {
+    "vertices": 3396,
+    "triangles": 1960,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      1.398,
+      2.989,
+      0.434
+    ]
+  },
+  "ram-sling": {
+    "vertices": 1704,
+    "triangles": 2908,
+    "degenerate_filtered": 0,
+    "dimensions": [
+      0.396,
+      0.146,
+      0.9323
+    ]
   }
 }

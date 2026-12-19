@@ -6,14 +6,20 @@
 #include <exception>
 
 namespace battle::rts {
-constexpr V colours[]{{.018f,.112f,.31f},{.376f,.022f,.011f},{.03f,.235f,.125f},{.486f,.231f,.009f}};
+struct TownView;
+constexpr V colours[]{{.018f,.112f,.31f},{.376f,.022f,.011f},{.03f,.235f,.125f},{.486f,.231f,.009f},
+  {.197f,.06f,.12f},{.248f,.036f,.085f},{.128f,.045f,.17f},{.24f,.055f,.031f}};
+static_assert(std::size(colours)==owners);
 
 // This renderer owns human poses and equipment only. Network simulation state
 // and the layout of the settlement do not depend on the visible kit.
 class Actors {
  public:
   Actors(const std::filesystem::path& directory,bool hardware,bool settlement=false);
-  iso_crowd draw(const World&,int local,float alpha,const Screen&,std::span<const int> selection={});
+  iso_crowd draw(const World&,int local,float alpha,const Screen&,std::span<const int> selection={},
+                 const TownView* home=nullptr);
+  void drawRower(const Object& person,Basis boat,float phase,bool rowing);
+  static Basis skiffOar(int side,float phase,bool rowing);
   void reset();
   void perspective(Screen& screen,iso_frame& frame);
   void begin(){pieces.clear();poses.clear();skin.begin();}
@@ -26,6 +32,9 @@ class Actors {
   unsigned samples=2;
  private:
   friend class Architecture;
+  friend void drawSkiffs(Actors&,const World&,int,const Screen&,float);
+  friend void drawRams(Actors&,const World&,int,const Screen&,float);
+  friend void drawBridges(Actors&,const World&,int,const Screen&);
   Assets art;
   people::Characters characters;
   people::WristSkin skin;
@@ -43,7 +52,7 @@ class Actors {
   };
   std::vector<Batch> batches;
   void add(uint32_t,Basis,V colour={1,1,1});
-  void human(const World&,const Object&,float alpha,float time,Basis root,const Screen&,bool own,
+  void human(const World&,const Object&,float alpha,float time,Basis root,const Screen&,bool own,const Arms* drill,
              iso_crowd_instance& pose,std::vector<iso_crowd_piece>& parts);
   void effects(const World&,int local,float now,const Screen&);
 };

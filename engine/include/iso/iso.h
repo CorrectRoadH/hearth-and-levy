@@ -236,7 +236,8 @@ typedef struct iso_fire {
 #define ISO_CROWD_JOINTS 24
 /* Mesh parts beyond the per-actor joints can be placed independently, without
  * allocating an entire skeleton for each rigid object. */
-#define ISO_MESH_PARTS 256
+#define ISO_MESH_PARTS 320
+#define ISO_MESH_VERTEX_BYTES (192u << 20)
 typedef enum iso_finish {
   ISO_SMOOTH, ISO_BRUSHED, ISO_GRAIN, ISO_WOVEN, ISO_LINKS, ISO_PAINTED, ISO_HIDE, ISO_MASONRY, ISO_PLASTER, ISO_LEAF, ISO_TILES, ISO_LAMP_GLASS, ISO_SKIN
 } iso_finish;

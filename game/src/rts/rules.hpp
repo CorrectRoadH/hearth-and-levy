@@ -9,6 +9,9 @@
 namespace battle::rts {
 
 constexpr int players = 4, tickRate = 20, maxSelection = 200, queueLimit = 8;
+// Bands have distinct turf, sight and hostility. They occupy no lobby seats.
+constexpr int bandCount = 4, owners = players + bandCount;
+constexpr bool bandit(int owner){return owner>=players&&owner<owners;}
 constexpr float tickSeconds = 1.f/tickRate;
 constexpr int maxObjects=65000;
 enum class Faction : uint8_t { Medieval, Rome, Greek, Barbarian, Count };
@@ -20,22 +23,58 @@ constexpr int factionCount(Seat seat){
 constexpr int architectureStyle(Faction faction){
   return faction==Faction::Barbarian?int(Faction::Medieval):int(faction);
 }
-enum class Map : uint8_t { Plains, Ridge, Crossroads, Frontier, Count };
+enum class Map : uint8_t { Plains, Ridge, Crossroads, Frontier, Estuary, Count };
 // Stock retains the four original skirmish slots. Town ore and equipment are
 // physical goods. Neither is a currency or a legal index into Stock.
-enum class Resource : uint8_t { Food, Wood, Stone, Gold, Ore, Kit, Wool, Cloth, Hide, Leather, Dye, Wheat, Barley, Peas, Hat, Shirt, Legwear, Boots, Count };
+enum class Resource : uint8_t {
+  Food, Wood, Stone, Gold, Ore, Sword, Wool, Cloth, Hide, Leather, Dye, Wheat, Barley, Peas,
+  WarSpear, Bow, Shield, HideCoat, Gambeson, Mail, Plate, Fish, Stick, Pebble, Hat, Shirt, Legwear, Boots, Count
+};
+constexpr Resource weapons[]{Resource::Sword,Resource::WarSpear,Resource::Bow};
+constexpr Resource protection[]{Resource::HideCoat,Resource::Gambeson,Resource::Mail,Resource::Plate};
+constexpr Resource militaryGoods[]{Resource::Sword,Resource::WarSpear,Resource::Bow,Resource::Shield,
+                                  Resource::HideCoat,Resource::Gambeson,Resource::Mail,Resource::Plate};
+constexpr int stonePouch=6;
+constexpr bool improvised(Resource g){return g==Resource::Stick||g==Resource::Pebble;}
+constexpr bool weapon(Resource g){return g==Resource::Sword||g==Resource::WarSpear||g==Resource::Bow||improvised(g);}
+constexpr bool protective(Resource g){return g>=Resource::HideCoat&&g<=Resource::Plate;}
+constexpr bool armament(Resource g){return g==Resource::Sword||(g>=Resource::WarSpear&&g<=Resource::Plate);}
+// Only the visible articles cross the fog boundary. Who paid for each of
+// them is kept in the issuing settlement's private ledger.
+struct Arms {
+  Resource weapon=Resource::Count,coat=Resource::Count;
+  bool shield=false;
+  bool valid()const{
+    return (weapon==Resource::Count||rts::weapon(weapon))&&
+      (coat==Resource::Count||protective(coat))&&(!shield||weapon==Resource::Sword);
+  }
+  bool empty()const{return weapon==Resource::Count&&coat==Resource::Count&&!shield;}
+  bool has(Resource item)const{
+    return item!=Resource::Count&&(weapon==item||coat==item||(item==Resource::Shield&&shield));
+  }
+  bool operator==(const Arms&)const=default;
+};
 using Stock = std::array<int,4>;
 enum class Kind : uint8_t {
   Worker, Guard, Spear, Bowman, Champion, Trader, Ram,
   Town, House, Farm, Depot, Barracks, Range, Market, Forge, Tower, Workshop, Wall,
-  Tree, Berries, Rock, Ore, Post, Crag, Pasture, Weaver, Tannery, Tailor, Hall, Manor, Palisade, Gate, Count
+  Tree, Berries, Rock, Ore, Post, Crag, Pasture, Weaver, Tannery, Tailor, Hall, Manor, Palisade, Gate, Camp, Armoury, Wharf, Count
 };
 enum class Tech : uint8_t { Town, Harvest, Saw, Masonry, Blades, Armour, Fletching, Caravan, Count };
 enum class Task : uint8_t { Idle, Move, AttackMove, Patrol, Guard, Gather, Deposit, Build, Trade, Attack, Garrison, Tend, Sow };
 enum class Verb : uint8_t { Go, AttackMove, Patrol, Hold, Stop, Target, Build, Train, Research, Cancel, Rally,
   Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation, Project, Pledge, Assign, Release,
   Reserve, Charter, TimeOff, TradePolicy, Plan, CancelPlan, Offer, Withdraw, TakeOffer, Commission, ClearCommission,
-  CropPlan, Allocate, SwapGarment, Household, WatchPlan, WallLine, TradeOffice, Possess, Direct, Relinquish, War, Errand, Leadership, Counter };
+  CropPlan, Allocate, SwapGarment, Household, WatchPlan, WallLine, TradeOffice, Possess, Direct, Relinquish, War, Errand, Leadership, Counter, FieldOrder, Justice, Relations, Fishery, Ordnance };
+enum class Justice : uint8_t { Pardon, Restitution, Exile, Count };
+enum class Relations : uint8_t { FreeTrade, Travel, Count };
+enum class Fishery : uint8_t { Launch, Fish, Return, Resume, Count };
+enum class Ordnance : uint8_t { Borrow, Return, Purchase, Commission, Household, Equip, Stow, Count };
+// Each field order is one validated command for a whole selection. Attack
+// names a visible enemy, whereas Advance takes a point under any fog.
+enum class FieldOrder : uint8_t { Move, Advance, Attack, Hold, Patrol, Halt, Muster, Arm, Recall, Release, Count };
+enum class FieldRole : uint8_t { None, Levy, Sword, Spear, Archer, Scout, Brawler, Club, Thrower, Count };
+constexpr bool irregular(FieldRole role){return role>=FieldRole::Brawler&&role<FieldRole::Count;}
 enum class CounterAction : uint8_t { Donate, Import, Export, Commission, ClearCommission, Rest, Leave, StandDown, Count };
 enum class Formation : uint8_t { Line, Column, Square, Loose };
 struct Slot {
@@ -105,7 +144,8 @@ constexpr bool mobile(Kind k){return k<=Kind::Ram;}
 constexpr bool military(Kind k){return mobile(k) && k!=Kind::Worker && k!=Kind::Trader;}
 constexpr bool barrier(Kind k){return k==Kind::Wall||k==Kind::Palisade;}
 constexpr bool fortification(Kind k){return barrier(k)||k==Kind::Gate;}
-constexpr bool building(Kind k){return (k>=Kind::Town&&k<=Kind::Wall)||(k>=Kind::Pasture&&k<=Kind::Gate);}
+constexpr bool building(Kind k){return (k>=Kind::Town&&k<=Kind::Wall)||(k>=Kind::Pasture&&k<=Kind::Wharf);}
+constexpr bool civicBuilding(Kind k){return building(k)&&k!=Kind::Camp;}
 constexpr int repairYield(Kind k){return fortification(k)?39:13;}
 constexpr float siteGap(Kind a,Kind b,bool ai=false){
   if(fortification(a)&&fortification(b)&&(barrier(a)||barrier(b)))return -.19f;
@@ -117,6 +157,8 @@ constexpr int chestLimit(Kind k){return k==Kind::Manor?108:k==Kind::Hall?64:k==K
 constexpr int fuelCost(Kind k){return k==Kind::Manor?3:k==Kind::Hall?2:k==Kind::House?1:0;}
 constexpr bool crop(Resource g){return g>=Resource::Wheat&&g<=Resource::Peas;}
 constexpr Resource crops[]{Resource::Wheat,Resource::Barley,Resource::Peas};
+constexpr bool ingredient(Resource g){return crop(g)||g==Resource::Fish;}
+constexpr Resource ingredients[]{Resource::Wheat,Resource::Barley,Resource::Peas,Resource::Fish};
 constexpr bool resource(Kind k){return (k>=Kind::Tree && k<=Kind::Ore)||k==Kind::Farm;}
 constexpr bool store(Kind k){return k==Kind::Town||k==Kind::Depot;}
 constexpr int population(Kind k){return k==Kind::Ram?3:k==Kind::Champion?2:mobile(k)?1:0;}

@@ -3,6 +3,22 @@
 #include "rts/wire.hpp"
 
 namespace battle::rts {
+// One byte covers a hand, one garment and an optional shield. The
+// separate flags below the actor keep a rival's ammunition private.
+inline constexpr Resource hands[]{Resource::Count,Resource::Sword,Resource::WarSpear,Resource::Bow,
+                                  Resource::Stick,Resource::Pebble};
+inline int armBits(const Arms& a) {
+  int hand=int(std::ranges::find(hands,a.weapon)-std::begin(hands));
+  int coat=a.coat==Resource::Count?0:1+int(a.coat)-int(Resource::HideCoat);
+  return hand | (coat<<3) | (a.shield?64:0);
+}
+inline Arms readArms(int bits) {
+  int hand=bits&7, coat=(bits>>3)&7;
+  if(bits>127||hand>=int(std::size(hands))||coat>int(std::size(protection)))throw wire::Error{};
+  Arms a{hands[hand],coat?protection[coat-1]:Resource::Count,(bits&64)!=0};
+  if(!a.valid())throw wire::Error{};
+  return a;
+}
 void writeStyle(wire::Writer&,const people::Style&);
 people::Style readStyle(wire::Reader&);
 void writeLedger(wire::Writer&,const TownView&);

@@ -1,5 +1,6 @@
 #include "view_arms.hpp"
 #include "combat_pose.hpp"
+#include "improvised.hpp"
 #include "kinematics.hpp"
 #include "work.hpp"
 
@@ -37,6 +38,14 @@ struct Hands {
 
 Hands fencing(const Motion &u, const ViewArms &v, Grip grip) {
   Hands h;
+  if (grip == Grip::LongSpear) {
+    auto spear = thrustPose(u.phase, 0, v.dash, v.brace, true);
+    h.grip = spear.rear;
+    h.support = spear.front;
+    h.sweep = spear.sweep;
+    h.tilt = spear.tilt;
+    return h;
+  }
   bool axe = grip == Grip::BattleAxe;
   bool spear = grip == Grip::Spear;
   h.tilt = spear ? 1.36f : axe ? .43f : .53f;
@@ -133,9 +142,19 @@ HandSockets animateArms(const Motion &u, iso_crowd_instance &out, const ViewArms
   const float scale = u.scale();
   auto root = scaled(view.eye, scale, scale, scale);
   const bool bow = grip == Grip::Bow;
-  auto hands = bow                                             ? archery(u)
-               : (grip >= Grip::Relaxed || grip == Grip::Cart) ? labour(u, grip)
-                                                               : fencing(u, view, grip);
+  const bool civilian=improvised(grip);
+  ImprovisedPose fight{};
+  auto hands = civilian ? Hands{} :
+               bow ? archery(u)
+                 : (grip>=Grip::Relaxed||grip==Grip::Cart) ? labour(u,grip) : fencing(u,view,grip);
+  if(civilian){
+    fight=improvisedPose(u,grip,u.phase,view.brace,view.dash,0,0,true);
+    hands.support=fight.palm[0];
+    hands.grip=fight.palm[1];
+    hands.tilt=fight.tilt;
+    hands.sweep=fight.sweep;
+    hands.edge=0;
+  }
   const float focus = bow ? 1.f - .9f * bowOpen(u.phase, u.drawLimit) : 1.f;
   const float stride = std::sin(u.gait) * u.running;
   const float stepLift = -std::cos(2 * u.gait) * u.running;
@@ -155,8 +174,9 @@ HandSockets animateArms(const Motion &u, iso_crowd_instance &out, const ViewArms
     auto reach = hand - shoulder;
     if (reach.dot(reach) > .67f * .67f)
       hand = shoulder + reach.unit() * .67f;
-    bool paired = grip == Grip::Chop || grip == Grip::Mine;
+    bool paired = grip == Grip::Chop || grip == Grip::Mine || grip == Grip::LongSpear;
     bool closed = (side && !u.emptyRight) || (!side && !u.emptyLeft) || paired;
+    if(grip==Grip::Throw&&side&&!stoneInHand(u))closed=false;
     Basis axis = yaw(hands.sweep) * pitch(hands.tilt);
     Basis item = side || paired ? axis * yaw(hands.edge)
                  : bow          ? roll(hands.bank)
@@ -181,13 +201,24 @@ HandSockets animateArms(const Motion &u, iso_crowd_instance &out, const ViewArms
     }
     V pole = bow && side ? mix({-1.8f, -.455f, -.3f}, {-1.3f, -.74f, -1.73f}, hands.draw)
                          : V{sign * 1.17f, -.74f, -.42f};
+    if(civilian)pole=fight.pole[side];
     if (grip == Grip::Cart)
       pole = socket.x * (sign * .47f) + socket.z * .41f - socket.y;
     const float lower = closed ? forearmLength : .34f;
     V wristPoint = hand;
     V elbow = elbowAt(shoulder, hand, pole, .34f);
     if (closed) {
-      if (!(bow && side))
+      if(grip==Grip::Fists||(grip==Grip::Throw&&side)){
+        // A closed fist turns about the forearm rather than a vertical
+        // shaft. Keep the striking knuckles in line with the wrist.
+        auto aim=((hand-elbow).unit()+V{0,0,.88f}).unit();
+        // Turn the padded knuckles towards the opponent as the palm
+        // rolls over. At guard the fingers curl in towards the body.
+        if(grip==Grip::Fists)aim=mix(aim,hand.unit(),.77f).unit();
+        auto across=V{0,1,0}.cross(aim).unit();
+        socket=Basis{across,aim.cross(across),aim,hand}*roll(fight.roll[side]);
+        item=socket;
+      }else if (!(bow && side))
         socket = seatedGrip(socket, (hand - elbow).unit(), side);
       wristPoint = socket.at(gripWrist(side));
       elbow = elbowAt(shoulder, wristPoint, pole, lower);

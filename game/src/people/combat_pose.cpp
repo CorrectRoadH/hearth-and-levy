@@ -1,5 +1,18 @@
 #include "combat_pose.hpp"
 namespace battle::people {
+SpearPose thrustPose(float phase,float bounce,float stride,float guard,bool eye){
+  const float level=ease(phase/.304f)-ease((phase-.742f)/.258f);
+  const float jab=ease((phase-.318f)/.262f)-ease((phase-.614f)/.288f);
+  const float windup=wave(phase,0,.302f,.555f);
+  const float tilt=(eye?1.32f:1.16f)+level*(eye?.118f:.352f)-.159f*guard+.034f*stride;
+  const float sweep=(eye?.47f:.661f)-jab*(eye?.357f:.554f)-.113f*windup+guard*.59f;
+  V rear=eye?V{-.261f+.132f*jab,-.334f+.137f*level+.09f*guard,.114f+.207f*jab-.048f*windup}:
+             V{-.281f+.148f*jab,1.057f+.174f*level+.129f*guard,.081f+.388f*jab-.145f*windup};
+  rear.y+=bounce;
+  rear.z+=.022f*stride;
+  const float spacing=eye?.392f-.162f*jab:.514f-.208f*jab;
+  return {rear,rear+(yaw(sweep)*pitch(tilt)).y*spacing,tilt,sweep};
+}
 namespace {
 using Key = WeaponPose;
 Key operator+(Key a, Key b) {

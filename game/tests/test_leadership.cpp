@@ -124,7 +124,8 @@ void defenceRecruitment() {
   check(posts == (int(t.adults.size()) + 2) / 3 && desired.guards.target > initial.guards.target &&
             desired.archers.target > initial.archers.target,
         "no additional trained posts");
-  check(!desired.soldiers() && t.armour == 18, "appointment created soldiers or kits");
+  check(!desired.soldiers() && t.armoury[Resource::Sword] == 12 && t.armoury[Resource::WarSpear] == 2 &&
+        t.armoury[Resource::Bow] == 6, "appointment changed the garrison or its weapons");
   bool training = false, forged = false;
   int payroll = 0;
   for (int tick = 0; tick < Community::day * 2; ++tick) {

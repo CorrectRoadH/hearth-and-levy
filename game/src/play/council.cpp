@@ -7,7 +7,7 @@ using std::format;
 Council::Council(Session& match,Screen& s,bool visible,std::string_view start,const std::filesystem::path& portraits):
   viewControl(match,s),hud(visible),session(match),screen(s),g(portraits),nickname(match.settings.slots[0].name){
   g.begin(s);
-  if(match.mode==Mode::Local)localRivals=match.settings.muster?players-1:std::clamp(match.settings.count()-1,1,players-1);
+  if(match.mode==Mode::Local)localRivals=(match.settings.muster||match.settings.map==Map::Estuary)?players-1:std::clamp(match.settings.count()-1,1,players-1);
   localSetup=match.settings.muster||match.settings.map!=Map::Plains||match.settings.slots[1].raiders();
   limitChosen=match.settings.limit!=(match.settings.map==Map::Frontier?200:120);
   if(start=="town")page=Page::Town;
@@ -25,6 +25,11 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
   else if(start=="fields")page=Page::Fields;
   else if(start=="trader")page=Page::Trader;
   else if(start=="errand")smokeBefore=-11;
+  else if(start=="orders")page=Page::Orders;
+  else if(start=="armoury")page=Page::Armoury;
+  else if(start=="relations")page=Page::Relations;
+  else if(start=="justice")page=Page::Justice;
+  else if(start=="docks")page=Page::Docks;
   else if(start=="leader")page=Page::Leader;
   else if(start=="war")page=Page::War;
   else if(start=="watch"||start=="roster"){page=Page::Watch;roster=start=="roster";}
@@ -140,7 +145,9 @@ void Council::status(){
   if(playing()&&text.empty()){
     if(world().finished())text=world().winner==players?"Draw":
         world().winner==world().config.slots[session.local].team?"Victory":"Defeat";
-    else if(manoeuvre!=Verb::Go)text=manoeuvre==Verb::Patrol?"Choose a patrol point     /     Esc to cancel":"Choose where to advance     /     Esc to cancel";
+    else if(manoeuvre!=Verb::Go)text=manoeuvre==Verb::Target?"Click an enemy or advance into the fog    /    Esc to cancel":
+        manoeuvre==Verb::Rally?"Choose where to move    /    Esc to cancel":manoeuvre==Verb::Fishery?
+        "Choose open water to fish    /    Esc to cancel":manoeuvre==Verb::Patrol?"Choose a patrol point     /     Esc to cancel":"Choose where to advance     /     Esc to cancel";
     else if(barrier(plan))text=format("Drag a {}    Shift to continue    Right click to cancel",objectName(plan));
     else if(plan!=Kind::Count)text=format("{}   /   Left click to place   /   Right click to cancel",objectName(plan));
     else if(side().defeated>=0)text="Your town has fallen";
@@ -180,6 +187,11 @@ iso_overlay Council::draw(){
         else openingGoal();
       }
       switch(page){
+        case Page::Orders:orders();break;
+        case Page::Armoury:armoury();break;
+        case Page::Relations:relations();break;
+        case Page::Justice:justice();break;
+        case Page::Docks:docks();break;
         case Page::Town:case Page::Leader:overview();break;
         case Page::Residents:residents();break;
         case Page::Contracts:work();break;

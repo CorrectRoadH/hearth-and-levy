@@ -7,7 +7,9 @@ using enum Kind;
 
 namespace {
 Passage passage(bool managed,const Object& u){
-  return managed&&u.kind==Trader?Passage::Cart:Passage::Foot;
+  if(!managed)return Passage::Foot;
+  if(u.kind==Ram)return Passage::Siege;
+  return u.kind==Trader?Passage::Cart:Passage::Foot;
 }
 // A unit's catalogue speed is its dash. Ordinary travel, carrying and
 // quiet watch duty have different paces, all measured in metres / second.
@@ -26,9 +28,9 @@ void steer(Object& u,Point to,float limit,float stop){
   const float length=std::sqrt(to.sq());
   u.angle=std::atan2(to.x,to.z);
   const float yaw=std::abs(wrap(u.angle-u.lastAngle));
-  const float acceleration=limit>2.1f?10.f:5.5f;
+  const float acceleration=u.kind==Ram?3.6f:limit>2.1f?10.f:5.5f;
   // Turn in place on a reversal. Round a shallow corner at walking speed.
-  const float turn=ease((2.20f-yaw)/1.55f);
+  const float turn=u.kind==Ram?ease((1.17f-yaw)/.92f):ease((2.20f-yaw)/1.55f);
   const float brake=std::sqrt(2*acceleration*std::max(.013f,length-stop));
   const float pace=std::min({u.entrySpeed+acceleration*tickSeconds,brake,
                              limit*turn,length*tickRate});
@@ -103,7 +105,7 @@ bool World::walk(Object& u,Point goal,float tolerance){
     const bool stroll=managed&&!u.urgent&&!u.enemy&&!u.order.raid&&!u.order.response&&
       u.order.task!=Task::Attack&&u.order.task!=Task::AttackMove&&
       (!military(u.kind)||u.order.sentry);
-    if(!nav.find(u.p,goal,route,stroll?u.owner:-1,via)){
+    if(!nav.find(u.p,goal,route,stroll&&!bandit(u.owner)?u.owner:-1,via)){
       route.retry=tick+20+u.id%11;
       return false;
     }
@@ -128,7 +130,7 @@ bool World::walk(Object& u,Point goal,float tolerance){
   if(managed&&u.kind!=Ram)speed=journey(u);
   speed*=1+.01f*u.travelBonus;
   if(u.stagger>tick-4)speed*=.52f;
-  if(managed&&u.kind!=Ram){
+  if(managed){
     steer(u,to,speed,route.corners.size()==1?tolerance:0.f);
     return false;
   }
@@ -157,12 +159,14 @@ void World::unit(Object& u,Community* host){
     host->driveResident(u);
     return;
   }
-  if(military(u.kind) || u.order.task==Task::Attack){
-    if(attack(u))return;
+  if(u.armedThreat() || u.order.task==Task::Attack ||
+      (managed && u.kind==Worker && (u.order.task==Task::AttackMove || u.order.task==Task::Patrol))){
+    if(attack(u,host))return;
   }
   if(host && (u.order.task==Task::Gather || u.order.task==Task::Deposit ||
               u.order.task==Task::Build || u.order.task==Task::Trade || u.order.task==Task::Sow || u.order.task==Task::Tend)){
-    host->work(u);
+    if(bandit(u.owner))host->outlawWork(u);
+    else host->work(u);
     return;
   }
   switch(u.order.task){
@@ -183,7 +187,7 @@ void World::unit(Object& u,Community* host){
         if(residence(b.kind))places=householdSize(b.kind);
         if(b.kind==Weaver||b.kind==Tannery||b.kind==Tailor)places=2;
         if(b.kind==Forge||b.kind==Barracks||b.kind==Range)places=2;
-        if(b.kind==Market)places=4;
+        if(b.kind==Market||b.kind==Armoury||b.kind==Wharf)places=4;
       }
       if(int(b.sheltered.size())>=places){next(u);break;}
       if(managed&&residence(b.kind)?walkToDoor(u,b):approach(u,b,1.25f)){
@@ -193,10 +197,11 @@ void World::unit(Object& u,Community* host){
       break;
     }
     case Task::Move:case Task::AttackMove:case Task::Patrol:{
-      if(managed&&hasWalls&&u.order.task==Task::AttackMove&&!u.order.sentry&&nav.separated(u.p,u.order.p)){
+      const auto via=passage(managed,u);
+      if(managed&&hasWalls&&u.order.task==Task::AttackMove&&!u.order.sentry&&nav.separated(u.p,u.order.p,via)){
         // Reach sight of the perimeter even when the order came from the
         // far side of the map. A breach restores the original destination.
-        walk(u,nav.stagingPoint(u.p,u.order.p),.32f);
+        walk(u,nav.stagingPoint(u.p,u.order.p,via),.32f);
         break;
       }
       if(u.order.raid&&valid(u.order.target)&&visible(u.owner,objects[u.order.target])){
@@ -232,7 +237,7 @@ struct RankContact{
   float gap,weight;
 };
 bool infantry(const Object& u){
-  return military(u.kind)&&u.kind!=Ram&&!u.doorway&&!u.controlled();
+  return u.armedThreat()&&u.kind!=Ram&&!u.doorway&&!u.controlled();
 }
 bool inRanks(const Object& u){
   return u.enemy||u.order.task==Task::AttackMove||u.order.task==Task::Attack;
@@ -256,7 +261,7 @@ void World::motion(){
     // A newly loaded cart can start on a pedestrian tile. Let it leave
     // that tile, while still blocking steps into a solid wall.
     auto via=passage(managed,u);
-    if(via==Passage::Cart&&!nav.clear(u.p,via))via=Passage::Foot;
+    if(via!=Passage::Foot&&!nav.clear(u.p,via))via=Passage::Foot;
     // Include pairs that could close the gap in this tick. Ordinary
     // movement needs only the widest passing margin (.072 + .51).
     if(!u.doorway)space.contacts(u.prev,u.radius()+(soldier?opposing+2*stride:.59f),[&](int other){
@@ -347,9 +352,18 @@ void World::motion(){
       if(u.stuck%19==0||(managed&&u.stuck==5&&!u.route.corners.empty()&&
                          !nav.straight(u.p,u.route.corners.back(),passage(managed,u))))u.route.clear();
     }else u.stuck=0;
-    float turn=std::clamp(wrap(u.angle-u.lastAngle),-.41f,.41f);
+    const float maxTurn=u.kind==Ram?.116f:.41f;
+    const float turn=std::clamp(wrap(u.angle-u.lastAngle),-maxTurn,maxTurn);
     if(!u.controlled())u.angle=wrap(u.lastAngle+turn);
-    if(u.kind!=Ram){
+    if(u.kind==Ram){
+      // Phase tracks the average distance and the second gait channel
+      // holds the differential between the inner and outer wheels.
+      u.lastStride=u.stride;
+      const float dist=distance(u.p,u.prev);
+      u.stride.phase=std::fmod(u.stride.phase+dist/(2*pi*.34f),1.f);
+      u.stride.run=std::fmod(1.f+u.stride.run+turn*.879f/(2*pi*.34f),1.f);
+      u.stride.amount=std::min(1.f,(dist+.39f*std::abs(turn))/(1.25f*tickSeconds));
+    }else{
       const float dist=distance(u.p,u.prev);
       const float size=people::bodyScale(u.appearance);
       u.lastStride=u.stride;

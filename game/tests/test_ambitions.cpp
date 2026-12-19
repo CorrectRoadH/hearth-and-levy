@@ -187,7 +187,7 @@ void roles() {
   check(jobAllowed(job, g.w.personSeed(g.id)), "training eligibility");
   g.ticket(job, 1);
   auto &a = g.person.agreement;
-  a.kit = true;
+  a.issue.pieces.weapon = Resource::Sword;
   g.settle();
   check(!g.goal().done(), "reserving kit is not a promotion");
   ++a.ticket;

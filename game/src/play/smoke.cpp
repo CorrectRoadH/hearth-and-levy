@@ -53,10 +53,10 @@ void Council::smoke(HWND window,int frame){
       if(session.mustering())return;
       const bool hosting=session.mode==Mode::Host;
       const float y=(g.height-740)*.5f,row=y+(hosting?527:465);
-      if(!frame){smokeBefore=-15;click(443,row+42);return;}
+      if(!frame){smokeBefore=-15;click(392,row+42);return;}
       if(frame==1){
         require(s.map==Map::Frontier&&!s.muster,"Leave the muster preset");
-        click(529,row+42);return;
+        click(548,row+42);return;
       }
       require(s.map==Map::Frontier&&s.muster,"Select Muster");
       if(hosting){smokeComplete=true;return;}
@@ -101,7 +101,7 @@ void Council::smoke(HWND window,int frame){
       if(smokeHouse){click(464,y+288);return;}
     }
     frame-=smokeHouse;
-    if(!frame){require(host||localSetup,"Local game options");click(443,row+42);return;}
+    if(!frame){require(host||localSetup,"Local game options");click(392,row+42);return;}
     if(frame==1){require(s.map==Map::Frontier,"Choose Frontier");click(265,row+91);return;}
     if(frame==2){require(s.limit==80,"Small town limit");click(327,row+91);return;}
     if(frame==3){require(s.limit==120,"Medium town limit");click(387,row+91);return;}

@@ -12,6 +12,8 @@
 
 ## Playing together
 
+Use **0.1 Alpha** on all machines. Keep Preview 1 saves with the preview build. New matches use the Alpha rules and wire format.
+
 ![The multiplayer lobby with buttons to host a match or join by address](screens/lobby.webp)
 
 Use the same preview on every PC. Choose **Host on LAN**, open the seats you need and share the host's displayed address and port. On the other PCs, enter that address in **Join by address**, click **Join town**, then choose factions and ready up. The default is TCP port 27770. There are four seats, including the host. You can fill spare seats with AI. Use **Local game** for a solo match.
@@ -51,19 +53,21 @@ Save before anyone disconnects and after all players have left first person. Let
 | 8 | Clothing. Choose a garment, cut, pattern and dye for a resident. |
 | L | Life Skills, including inherited ranks and remaining capacity |
 | U or the population counter | Household supplies, shopping preferences and savings |
-| G or the armour counter | Watch orders, patrol priorities and the roster. Hold Shift to change a minimum by five. |
+| B, Ctrl + A, M | Open Field orders, select every adult or muster the selection with personal arms |
+| Right click | Move on ground, work at a resource or building, or attack a visible enemy |
+| G | Watch orders, patrol priorities and the roster. Hold Shift to change a minimum by five. |
 | Shift + G | War council, household petitions and incoming demands |
 | Ctrl + 1–4, Alt + 1–4 | Save or recall a group. Recall again to centre the camera. |
 | F1, F2, F3, F4 | Line, column, square or loose formation when available |
 | T | Trade office, appointments and trade policies |
 | V | Take control of the selected resident or return to town |
 | Ctrl + right click | Advance and engage, including from the minimap |
-| P then click, H, X | Patrol, hold, or end field orders and resume town duty |
-| R | Release from a role and return issued equipment |
+| P then click, H, X | Patrol, hold or stop where you are. Militia stay under your orders. |
+| R, Ctrl + R | Stand down and return issued equipment, or recall to town while staying mobilised |
 | Click a house or farm | Inspect the site, then open the chest or choose the next crop |
 | 9 or Escape | Help or cancel the current action |
 
-The smaller starts give you eight adults in four households. On Frontier you begin with 64 adults in 32 households. Open Projects to fund homes, workshops and defences. Offer better pay to attract workers or assign someone directly. Contract terms determine who receives goods and wages. Residents can gather for themselves in their own time. An attack raises demand for protection. A forge needs ore, and residents need a kit and training to join the guard.
+The smaller starts give you eight adults in four households. On Frontier you begin with 64 adults in 32 households. Open Projects to fund homes, workshops and defences. Offer better pay to attract workers or assign someone directly. Contract terms determine who receives goods and wages. Residents can gather for themselves in their own time. An attack raises demand for protection. A smith needs materials to make weapons. A guard needs an actual weapon and training.
 
 Houses have beds and limited storage. A delivery from town reserves goods until a resident collects them and enters the house. Recall cancels an errand and returns reserved goods. Residents also go indoors to sleep and change clothes. A day lasts 120 seconds at normal speed. Children mature after three days. The host defaults to eight Life Skill ranks per resident, three per skill and a 35% chance per parent to pass on a rank. Inherited ranks count towards the same limits. Use `--skill-cap 8 --rank-cap 3 --inheritance 35` to adjust these settings.
 
@@ -71,11 +75,21 @@ Farms grow wheat, barley and peas. Cooks reserve seed for another crop. Sheep su
 
 The war council tracks a negotiated truce separately for each rival. The defending town can see the agreed quantity, time remaining and whether the goods are reserved, collected by envoys or returned to stores. A truce ends that raid. Manually issued attack orders stay in force.
 
+## Taking the field
+
+Select one person and click **Orders**, or drag a group. **Ctrl+A** also selects people indoors. Open **B** and choose **Civilians** to leave the watch at its post. Direct orders interrupt current work and can cost a family trust. A fishing crew must reach shore before carrying out a new land order.
+
+* **Right-click an enemy** for an immediate attack. **Attack** also takes a ground point for an advance. An empty-handed adult can fight. Someone attacked at close range may strike back once and resume walking.
+* **Fists** leaves the hands free. **Clubs** uses an existing club or one wood per person. **Stones** uses loose throwing stones or splits one stone per pouch of six. Wait for the collection and preparation to finish. A fresh order can interrupt it. When the last stone leaves the hand, the next attack is a punch.
+* **M** calls up a militia with personal equipment. **Sword**, **Spear** and **Archer** need an appropriate yard or armoury and time to train. **Scout** gives a better view of the road ahead. Select **Armoury** to buy, borrow or commission individual weapons, shields and coats. Household purchases go to the chest.
+* To breach a wall, build an armoury and select three available soldiers. **Build ram** spends 130 wood and 70 coins. The crew walks to the yard to assemble the ram. Select a crew member to move it and attack a gate. A ram needs a wider lane than a person.
+* **Ctrl+R** brings the force home. **R** ends service. Residents keep their own arms and unthrown stones. Town loans are available again after someone returns them to a store.
+
 ## Households and the town watch
 
 Open Households to see food and firewood already at home. Green additions are deliveries on the way. Choose a family to set its target meals per person, nights of fuel, savings and permission to trade. A family can use savings for an urgent meal. Family purses, town funds, public supplies, carried goods and private chests are accounted for separately.
 
-Open Town watch and set a minimum for guards or archers. Auto lets residents respond to danger and pay. A watch shift costs two coins plus the council bonus every 30 seconds. Shared duty can supply a meal when the treasury runs short. An unpaid volunteer can stand down after a day in safety. Trained residents still belong to a household. They eat and leave a civilian job vacant. A guard normally needs a barracks and a kit. During an early raid a town centre can run an emergency drill with a spare kit. An archer needs a range, a kit and six wood. Use Work & pay to adjust bonuses or Residents to assign a particular person.
+Open Town watch and set a minimum for guards or archers. Auto lets residents respond to danger and pay. A watch shift costs two coins plus the council bonus every 30 seconds. Shared duty can supply a meal when the treasury runs short. An unpaid volunteer can stand down after a day in safety. Trained residents still belong to a household. They eat and leave a civilian job vacant. A guard normally trains with a sword or spear. During an early raid a town centre can run an emergency drill with a spare weapon. A range can make a bow from six wood. Use Work & pay to adjust bonuses or Residents to assign a particular person.
 
 Patrols favour busy or exposed workplaces. Right-click a completed building in Watch orders to give it priority. Sentries respond to visible attackers and can check the last sighting. Civilians carrying goods seek shelter and retain their original delivery terms. In Roster, select the watch, guards or archers and choose Advance, Patrol or Hold.
 
@@ -91,9 +105,17 @@ Press **T**, or open **Trade office** from the Market. Appoint an eligible resid
 | --- | --- | --- |
 | Economy | Meet household and town needs. Leave private sales untaxed. | Buy shortages from known suppliers and sell spare stock. |
 | Tax | Keep 10% of eligible private sales of at least five coins, rounded down with a one-coin minimum. Food and crops are exempt. | Sell public surpluses while protecting food, seed and construction reserves. |
-| Defence | Aim for four spare kits above watch vacancies. Raise demand for building and forging supplies. | Seek kits, stone and ore first. Keep defence materials in town. |
+| Defence | Reserve weapons and materials for the watch. | Seek swords, stone and ore first. Keep defence materials in town. |
 
 Manual orders have priority. Turn **Automatic shipments** off to dispatch only those orders. Urgent food purchases take precedence over routine automatic trade. The office shows settled imports, exports and tax receipts. The host checks stock, ownership, payment, lot availability and delivery.
+
+## Neighbours and the town court
+
+In **Market → Stores**, open **Trade pacts & travel**. Both towns must agree to free trade. Choose **Stay home**, **Visits** or **Settlement** for travel. A scout's report records the last known position. The host keeps each rival's private inventory hidden.
+
+Review cases in the **Town court**. A pardon cancels a debt. Collection protects money for meals. Repeat misconduct or overdue debt may permit exile. The town protects its leaders, sole carers and last resident. Return loans first. Exile is permanent. An outcast can join a band, shelter at a camp and raid another town or come back to yours.
+
+On [Estuary](estuary.md), choose **Market → Kitchen → Fishing** to place a wharf and follow its crew.
 
 ## First person
 
@@ -106,8 +128,9 @@ Choose an adult in **Residents** and press **V** or use **Take over trader** in 
 | Tap E | Pick up an approved shipment at a market, exchange cargo at the post, deliver a load or step outside after resting. |
 | Hold F while stationary | Gather wild resources for personal use |
 | R at a building | Open its counter. Use the wheel or left and right arrows to browse. The card shows what E, F and Q do on that page. Press R or Escape to close it. |
-| Left click with a melee weapon | Strike. Hold for a power attack and release to swing. |
+| Left click | Punch, swing a club or strike with a weapon. Hold for a power attack and release to swing. |
 | Right mouse button | Guard. Time the block to parry. Attack while guarding with a shield to bash. |
+| Stones | Hold left to aim and release to throw. Cancelling keeps the stone. |
 | Bow | Hold left to draw and release to shoot. Right cancels the draw. Aim above distant targets. |
 | Tab | Toggle control hints |
 | V, or Escape with the counter closed | Return to the strategy view and resume the resident's schedule |

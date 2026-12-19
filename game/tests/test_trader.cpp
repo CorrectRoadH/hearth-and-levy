@@ -72,7 +72,7 @@ void taxes() {
         "sale lost agreed rate");
   g.mirror();
   g.send(policy(TradeOrder::Domestic, TradePolicy::Defence));
-  check(g.t.market.wanted[Resource::Kit] >= 4 && g.t.market.wanted[Resource::Stone] >= 27,
+  check(g.t.market.wanted[Resource::Sword] >= 4 && g.t.market.wanted[Resource::Stone] >= 27,
         "home supply mandate");
   g.send({Verb::Release, 0, 0, {}, {g.id}});
   check(!g.t.market.office.resident && !g.t.market.office.atHome(TradePolicy::Defence),
@@ -90,12 +90,12 @@ void abroad() {
   g.until([&] { return office.receipts > 0; }, 46);
   check(office.receipts == price && g.side.trips == 1, "shipment terms changed");
   g.until([&] { return g.r().agreement.stage == Delivery::Import; }, 35);
-  check(g.r().agreement.good == Resource::Kit && g.u.cargo == Resource::Gold, "defence import not funded");
+  check(g.r().agreement.good == Resource::Sword && g.u.cargo == Resource::Gold, "defence import not funded");
   price = g.u.load;
   g.mirror();
   g.send({Verb::TradePolicy, 0});
   g.until([&] { return office.spent > 0; }, 40);
-  check(office.spent == price && g.side.trips == 2 && g.t.armour > 0, "delivery did not reach town");
+  check(office.spent == price && g.side.trips == 2 && g.t.armoury[Resource::Sword] > 0, "delivery did not reach town");
   g.w.objects[g.id].hp = 0;
   g.step();
   check(!office.resident, "dead trader retained office");

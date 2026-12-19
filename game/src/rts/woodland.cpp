@@ -1,6 +1,7 @@
 #include "woodland.hpp"
 #include "field_rows.hpp"
 #include "homes.hpp"
+#include "hydrology.hpp"
 #include "town/layout.hpp"
 
 namespace battle::rts {
@@ -65,7 +66,7 @@ std::vector<Planting> planting(const Object& o,const Settings& config,bool empty
 }
 }
 namespace {
-void groundAtSite(const Object& b,std::vector<Track>& tracks){
+void groundAtSite(const Settings& settings,const Object& b,std::vector<Track>& tracks){
   auto mark=[&](Point a,Point end,float width,Surface surface){
     tracks.push_back({a.x,a.z,end.x,end.z,width,surface});
   };
@@ -78,7 +79,12 @@ void groundAtSite(const Object& b,std::vector<Track>& tracks){
     }
     return;
   }
-  const bool craft=b.kind==Kind::Forge||b.kind==Kind::Tannery||b.kind==Kind::Workshop;
+  if(b.kind==Kind::Wharf)if(auto dock=berth(settings,b.p)){
+    mark(b.p,dock->quay,1.24f,Surface::Landing);
+    const auto across=right((dock->quay-b.p).unit())*1.6f;
+    mark(dock->quay-across,dock->quay+across,1.75f,Surface::Landing);
+  }
+  const bool craft=b.kind==Kind::Forge||b.kind==Kind::Tannery||b.kind==Kind::Workshop||b.kind==Kind::Armoury;
   const auto surface=craft?Surface::Workshop:b.kind==Kind::Market?Surface::Market:
                      b.kind==Kind::Pasture?Surface::Green:Surface::Yard;
   mark(b.p,b.p,b.radius()*1.046f,surface);
@@ -113,7 +119,7 @@ void Woodland::roads(const World& w,std::vector<Track>& tracks){
     if(stage==done||!o.alive())continue;
     if(local>=0&&o.owner!=local&&w.config.fog&&w.sight[local].at(o.p)!=2)continue;
     if(!stage){
-      groundAtSite(o,tracks);
+      groundAtSite(w.config,o,tracks);
       stage=yard;
       if(!w.managed&&o.owner>=0&&!fortification(o.kind)&&(local<0||local==o.owner)){
         const auto capital=w.sides[o.owner].capital;
@@ -153,7 +159,7 @@ void Woodland::populate(const World& w){
   for(const auto& lane:highways(w.config))
     tracks.push_back({lane.a.x,lane.a.z,lane.b.x,lane.b.z,lane.width,Surface::Cart});
   roads(w,tracks);
-  land.reset(tracks);
+  land.reset(tracks,&w.config);
 }
 void Woodland::update(const World& w,float alpha,int localPlayer){
   if(current!=&w||lastTick>w.tick||local!=localPlayer){

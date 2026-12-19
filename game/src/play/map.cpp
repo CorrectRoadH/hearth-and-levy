@@ -1,11 +1,35 @@
 #include "council.hpp"
+#include "rts/hydrology.hpp"
 
 namespace battle::rts {
 using namespace ink;
 using std::format;
 namespace {
-constexpr Colour sides[]{0x8bcafa,0xf48562,0x65daa1,0xebaf54};
+constexpr Colour sides[]{0x8bcafa,0xf48562,0x65daa1,0xebaf54,0xd69cbe,0xce6d9e,0xbd84db,0xed777b};
+static_assert(std::size(sides)==owners);
 Box miniMap(const Canvas& g){return {g.width-237,g.height-237,207,207};}
+// Only immutable geography is public in the dark. The chart stores no
+// settlements, traffic, ships or deposits belonging to another faction.
+const uint8_t* tidalChart(const Settings& settings){
+  if(settings.map!=Map::Estuary)return nullptr;
+  static const auto tiles=[&]{
+    std::vector<uint8_t> data(Vision::side*Vision::side);
+    for(int i=0;i<int(data.size());++i){
+      const Point p{2*(i%Vision::side)+1-edge,2*(i/Vision::side)+1-edge};
+      float bank=bankDistance(settings,p);
+      data[i]=onBridge(settings,p)?4:bank<-9?3:bank<0?2:bank<bankWidth(p)?1:0;
+    }
+    return data;
+  }();
+  return tiles.data();
+}
+constexpr Colour terrainInk[][3]{
+  {0x0c1d22,0x34473d,0x64694c}, // dry ground
+  {0x182c2a,0x6b6652,0xb99d67}, // beach
+  {0x0a2b36,0x195260,0x358693}, // shallows
+  {0x091925,0x123448,0x18566d}, // open water
+  {0x3a392f,0x89704c,0xd7ae75}  // bridge
+};
 }
 std::optional<Point> Council::expeditionCentre() const {
   if(!town().war.active())return {};
@@ -42,19 +66,22 @@ void Council::mapView(){
   const int x0=start(map.x,corner.x),y0=start(map.y,corner.z);
   const int x1=std::min(Vision::side,x0+int(chart.span()*.5f)+2);
   const int y1=std::min(Vision::side,y0+int(chart.span()*.5f)+2);
+  const auto* terrain=tidalChart(w.config);
   // Only read the rows in this view. Merge runs of the same sight value.
   for(int row=y0;row<y1;++row){
     float top=std::max(map.y,corner.z+row*cell);
     float bottom=std::min(map.y+map.h,corner.z+(row+1)*cell+.2f);
     if(top>=bottom)continue;
     for(int x=x0;x<x1;){
-      auto v=sight.tiles[x+row*Vision::side];
+      int base=row*Vision::side;
+      auto v=sight.tiles[x+base];
+      const int land=terrain?terrain[x+base]:0;
       int end=x+1;
-      while(end<x1&&sight.tiles[end+row*Vision::side]==v)++end;
-      if(v){
+      while(end<x1&&sight.tiles[end+base]==v&&(!terrain||terrain[end+base]==land))++end;
+      if(v||land){
         float first=std::max(map.x,corner.x+x*cell);
         float last=std::min(map.x+map.w,corner.x+end*cell);
-        if(last>first)g.rect({first,top,last-first,bottom-top},v==2?0x64694c:0x34473d);
+        if(last>first)g.rect({first,top,last-first,bottom-top},terrainInk[land][v]);
       }
       x=end;
     }
@@ -94,13 +121,25 @@ void Council::mapView(){
     }else{
       if(o.owner==session.local&&chart.level==0&&std::ranges::find(selected,id)!=selected.end())
         g.disc(p,3.5f,cream,1,false);
-      g.disc(p,military(o.kind)?2.05f:1.28f,sides[o.owner],1,false);
+      g.disc(p,o.armedThreat()?2.05f:1.28f,sides[o.owner],1,false);
     }
   };
   for(int id:w.sources)plotItem(id);
   for(int id:w.structures)plotItem(id);
   for(int id:w.actors)plotItem(id);
+  for(auto& boat:w.boats){
+    if(boat.stage==Sailing::Fitting||(boat.owner!=session.local&&sight.at(boat.p)!=2))continue;
+    auto pos=point(boat.p);
+    if(!map.has(pos))continue;
+    g.disc(pos,6,dark,.94f,false);
+    g.mark(Mark::Triangle,pos,10,sides[boat.owner]);
+  }
   auto pin=[&](Point target){return Overview::pin(map,point(target),12);};
+  if((page==Page::Relations||page==Page::Orders)&&town().survey.returned){
+    auto p=pin(town().survey.point);
+    g.disc(p,9,dark,.88f,false);
+    g.mark(Mark::Eye,p,14,gold);
+  }
   if(town().errand.active()||page==Page::Town){
     if(auto target=errandTarget()){
       auto p=pin(*target);
@@ -244,6 +283,7 @@ void Council::markers(){
   }
   if(plan!=Kind::Count&&mouse.x>(page==Page::None?0:427)&&mouse.z>82&&mouse.z<g.height-94&&!mapPanel.has(mouse)){
     auto p=ground(mouse);
+    if(plan==Kind::Wharf)p=wharfSite(w,session.local,p).value_or(p);
     if(barrier(plan)){
       auto path=town().wallLine(w,session.local,drag?planStart:p,p,plan);
       bool valid=path.sections>0&&path.sections<=Proposal::maximum;

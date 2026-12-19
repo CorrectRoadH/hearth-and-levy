@@ -1,4 +1,4 @@
-Hearth & Levy
+Hearth & Levy 0.1 Alpha
 
 Extract the entire ZIP. Keep the art folder and both game DLLs beside
 HearthAndLevy.exe. Open HearthAndLevy.exe or Lobby.cmd to host, join or play locally.
@@ -19,7 +19,12 @@ First steps
   and use Projects to place homes and a farm beside the first lanes.
   Press 9 for a short guide to the controls.
 
-Two other ways to start
+Three other ways to start
+
+  Estuary.cmd starts a four-town match along the river. Scout the
+  bank and open Market, Kitchen, Fishing. A wharf costs 72 wood and
+  12 stone. A skiff costs another 24 wood. Hire a fisher and watch
+  for its return. Cooks can turn the fresh catch into meals.
 
   Frontier.cmd starts a town facing three rivals. Your leader chooses
   goals, persuades residents and can offer bonuses. The 15% wage tax
@@ -29,12 +34,14 @@ Two other ways to start
   Muster.cmd starts paused after twelve days of training and production.
   Press Space to resume. Alt+1 selects the deployed army, Alt+2 the
   infantry and Alt+3 the archers. Repeat to centre the camera. Use
-  Ctrl+right click to advance and fight, H to hold or X to return to
-  town duty. Home brings the camera back to town.
+  Ctrl+right click to advance and fight, H to hold and X to stop.
+  Press R to stand down. Home brings the camera back to town.
 
 LAN play
 
-  Use the same build on every computer. One player chooses Host on LAN.
+  Use 0.1 Alpha on every computer. Start a new town if upgrading
+  from Preview 1 and keep old saves with the preview build.
+  One player chooses Host on LAN.
   The others enter the host's displayed IPv4 address and port, then
   join and ready up. The default port is TCP 27770. The host chooses
   teams and starts the match.
@@ -67,6 +74,13 @@ Town controls
 
   Time starts at 1x. The host can press Space to pause and resume.
   Minus and plus change speed. Press 0 for normal time.
+
+  Click a resident and choose Orders or press B. Press Ctrl+A for
+  everyone, M to muster or R to stand down. Right-click an enemy to
+  attack. Ctrl+right click advances. Ctrl+R recalls the group.
+  Fists are immediate. A club takes one wood. A pouch takes one stone
+  and holds six throws. Wait for supplies before marching.
+  Use Armoury to borrow or buy weapons, shields and body armour.
 
   Right-click a stack in Inventory to allocate items. Choose an adult
   and press V to take over. In first person, use WASD to move, hold E

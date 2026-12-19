@@ -13,7 +13,7 @@ using namespace wire;
 // adds its owner's contracts, goods, household accounts, scouting and treaties.
 // These checks detect replay drift, not the identity of a player.
 uint64_t fingerprint(const World &w, const Community &town) {
-  uint64_t sum = w.digest();
+  uint64_t sum = town.scoutDigest(w.digest());
   for (int i = 0; i < players; ++i) {
     if (!w.config.slots[i].active())
       continue;

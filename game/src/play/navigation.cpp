@@ -10,6 +10,7 @@ struct RouteTab {Page page;Mark symbol;std::string_view label,hint;};
 constexpr RouteTab townTabs[]{
   {Page::Town,Mark::Castle,"Town","Current needs, progress and errands   1"},
   {Page::Leader,Mark::Laurel,"Leader","Appoint a leader and set a goal"},
+  {Page::Justice,Mark::Flag,"Town court","Review debts and complaints"},
   {Page::Contracts,Mark::Coin,"Work & pay","Set the charter and job incentives   3"},
   {Page::Accounts,Mark::Flag,"Accounts","Treasury, wages and recent activity   6"}};
 constexpr RouteTab peopleTabs[]{
@@ -19,12 +20,16 @@ constexpr RouteTab peopleTabs[]{
   {Page::Clothing,Mark::Helmet,"Clothing","Request a fitted garment   8"}};
 constexpr RouteTab buildTabs[]{
   {Page::Projects,Mark::House,"Build","Choose a site and pay for construction   5"},
+  {Page::Docks,Mark::Flag,"Fishing","Build a wharf and manage fishing crews"},
   {Page::Fields,Mark::Flag,"Farms","Choose what to sow and inspect crops"}};
 constexpr RouteTab tradeTabs[]{
   {Page::Market,Mark::Coin,"Trade","Prices, demand and trading partners   4"},
   {Page::Inventory,Mark::Castle,"Inventory","Town stores, belongings and chests   I"},
+  {Page::Relations,Mark::Flag,"Neighbours","Free trade, visitors and settlement rights"},
   {Page::Trader,Mark::Person,"Trader","Appoint a trader and set priorities   T"}};
 constexpr RouteTab watchTabs[]{
+  {Page::Orders,Mark::Swords,"Orders","Take command of residents or raise a militia   B"},
+  {Page::Armoury,Mark::Helmet,"Armoury","Loans, purchases and manufacturing"},
   {Page::Watch,Mark::Shield,"Watch","Train and position guards   G"},
   {Page::War,Mark::Swords,"War council","Respond to threats and supply petitions   Shift + G"}};
 constexpr std::span<const RouteTab> groups[]{townTabs,peopleTabs,buildTabs,tradeTabs,watchTabs};
@@ -42,8 +47,8 @@ void Council::top(){
   hit(crest,[this]{follow=false;centre(side().capital);},"Return to the town centre   Home");
 
   // Keep a founding camp focused on things it can use. The first smith,
-  // kit, or an inspection of the watch expands the military stores.
-  const bool arms=side().ore||t.armour||t.watch.guards||t.watch.archers||
+  // weapon, or an inspection of the watch expands the military stores.
+  const bool arms=side().ore||t.armoury[Resource::Sword]||t.watch.guards||t.watch.archers||
     page==Page::Watch||page==Page::War||w.count(session.local,Kind::Forge,false);
   int total=int(t.adults.size());
   for(const auto& f:t.families)total+=int(f.children.size());
@@ -74,7 +79,7 @@ void Council::top(){
     }
     hit(b,[this,pop,item]{
       if(pop)openFamily(0);
-      else if(item==Resource::Kit)setPage(Page::Watch);
+      else if(item==Resource::Sword)setPage(Page::Armoury);
       else if(item==Resource::Gold)setPage(Page::Accounts);
       else{good=item;setPage(Page::Market);}
     },note);

@@ -1,4 +1,5 @@
 #include "community.hpp"
+#include "personal.hpp"
 #include "rts/homes.hpp"
 
 namespace battle::rts {
@@ -27,12 +28,8 @@ void Community::leave(Object& u){
 }
 void Community::demobilise(Resident& r,Object& u){
   auto& t=towns[u.owner];
-  if(military(u.kind)){
-    if(r.personalKit)++r.possessions[Resource::Kit];
-    else ++t.armour;
-    t.log(w.tick,r,Entry::Returned,Resource::Kit,1);
-    r.personalKit=false;
-  }
+  returnEquipment(t,r,u,w.tick);
+  u.levy=false;
   r.post={};r.nextPay=r.unpaidSince=0;
   role(u,Worker);
   u.home=0;
@@ -48,7 +45,7 @@ ShiftPay TownView::shiftPay(const Resident& r,Job job,int gold,int meals)const{
   if(volunteer||(gold<pay&&duty&&meals>0))return {0,1};
   if(gold>=pay)return {pay};
   // An emergency share is earned only out of successful production.
-  if(duty&&(job==Job::Food||job==Job::Cook||job==Job::Sow))return {0,0,true};
+  if(duty&&(job==Job::Food||job==Job::Cook||job==Job::Sow||job==Job::Fish))return {0,0,true};
   return {};
 }
 bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int customer,const HarvestClaims* claims){
@@ -59,8 +56,13 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
   a.begin=w.tick;
   a.due=w.tick+tickRate*(job==Job::Trade?90:personal?24:34);
   if(job==Job::Explore){
-    if(!personal)return false;
-    a.due=w.tick+tickRate*13;
+    if(personal)a.due=w.tick+tickRate*13;
+    else{
+      // A public survey is for an already marked, previously seen plan.
+      // No coordinates or sight can be supplied by a network client.
+      if(t.plans.empty()||w.sight[u.owner].at(t.plans.front().site)!=1)return false;
+      a.due=w.tick+std::min(2*day,tickRate*(15+int(distance(u.p,t.plans.front().site))));
+    }
   }else{
     if(!w.valid(site))return false;
     const auto& b=w.objects[site];
@@ -92,18 +94,33 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
       }else{
         Kind required=job==Job::Smith?Forge:job==Job::Watch?Barracks:job==Job::Archer?Range:
                       job==Job::Trade?Market:job==Job::Shepherd?Pasture:job==Job::Weave?Weaver:
-                      job==Job::Tan?Tannery:job==Job::Tailor?Tailor:job==Job::Sow?Farm:job==Job::Cook?Town:Count;
+                      job==Job::Tan?Tannery:job==Job::Tailor?Tailor:job==Job::Sow?Farm:job==Job::Cook?Town:job==Job::Fish?Wharf:Count;
         const bool drill=job==Job::Watch&&b.kind==Town&&site==side.base&&t.emergencyDrill(w,u.owner);
-        if((b.kind!=required&&!drill)||!b.complete())return false;
+        // A bowyer works at the range using the same paid shift, timber
+        // reservation and refund path as a smith. No ore or forge is required.
+        const bool bowyer=job==Job::Smith&&b.kind==Range;
+        const bool muster=(job==Job::Watch||job==Job::Archer)&&b.kind==Armoury&&r.equipping;
+        if((b.kind!=required&&!drill&&!bowyer&&!muster)||!b.complete())return false;
         a.quota=job==Job::Trade?1:6*tickRate;
-        a.good=job==Job::Trade?Resource::Gold:Resource::Kit;
+        a.good=job==Job::Trade?Resource::Gold:Resource::Food;
         if((job==Job::Sow||job==Job::Cook)&&!prepareFood(u,job,site,a))return false;
         if(textileJob(job)&&!prepare(r,u,job,site,a))return false;
-        if(job==Job::Smith){a.wood=2;a.ore=4;}
+        if(job==Job::Fish){
+          auto* boat=w.skiff(site);
+          if(!boat||boat->owner!=u.owner||!boat->idle()||boat->rest>w.tick)return false;
+          a.good=Resource::Fish;
+          a.due=w.tick+3*day;
+        }
+        if(job==Job::Smith){
+          a.good=bowyer?Resource::Bow:forgeOrder(t,side,side.stock[1],true);
+          auto* item=armRecipe(a.good);
+          if(!item)return false;
+          a.wood=item->wood;a.ore=item->ore;
+        }
         if(job==Job::Watch||job==Job::Archer){
-          a.wood=job==Job::Archer?bowTimber:0;
-          a.kit=true;a.ownKit=r.possessions[Resource::Kit]>0;
-          if(!a.ownKit&&!t.armour)return false;
+          a.issue=trainingDraw(t,r,job);
+          if(!a.training())return false;
+          a.good=a.issue.pieces.weapon;
         }
         if(side.stock[1]<a.wood||side.ore<a.ore)return false;
       }
@@ -138,14 +155,19 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
     side.stock[0]-=a.meals;t.heldMeals+=a.meals;
   }
   side.stock[1]-=a.wood;side.ore-=a.ore;
-  if(a.kit){
-    if(a.ownKit)--r.possessions[Resource::Kit];else --t.armour;
+  if(a.training())reserveIssue(t,r,a.issue,-1);
+  if(job==Job::Smith){
+    auto& recipe=*armRecipe(a.good);
+    t.textiles.stock[Resource::Hide]-=recipe.hide;
+    t.textiles.stock[Resource::Leather]-=recipe.leather;
+    t.textiles.stock[Resource::Cloth]-=recipe.cloth;
   }
   if(job==Job::Trade||job==Job::Explore)u.travelBonus=r.skills.rate(job)-100;
   else if(!harvest(job)&&job!=Job::Build)
     a.quota=std::max(1,a.quota*100/r.skills.rate(job));
   a.ticket=t.nextTicket++;
   r.agreement=a;r.job=job;r.workplace=site;r.since=w.tick;
+  if(job==Job::Fish)contractBoat(r,u);
   if(production(job))startCraft(r,u);
   if(job==Job::Sow)w.objects[site].field.sower=r.id;
   t.log(w.tick,r,customer?Entry::Commissioned:personal?Entry::Personal:a.pact==Pact::Service?Entry::Service:Entry::Hired,a.good,
@@ -160,12 +182,18 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
 void Community::settle(Resident& r,Object& u,bool success){
   const Agreement a=r.agreement;
   if(!a.active())return;
+  // A shore worker may be reassigned or expelled between ticks. Release
+  // their booking before another order or snapshot can use this berth.
+  if(r.job==Job::Fish&&!u.afloat)
+    for(auto& boat:w.boats)if(boat.crew==r.id)boat.crew=0;
   const int previousIncome=r.earned;
   auto& t=towns[u.owner];
   auto& f=t.families[r.family];
   auto& side=w.sides[u.owner];
-  if(r.job==Job::Sow||r.job==Job::Cook)endFood(r,u,success);
-  if(textileJob(r.job))endCraft(r,u,success);
+  if(!isLesson(r)){
+    if(r.job==Job::Sow||r.job==Job::Cook)endFood(r,u,success);
+    if(textileJob(r.job))endCraft(r,u,success);
+  }
   if(a.pact==Pact::Household){
     auto it=std::ranges::lower_bound(t.families,a.client,{},&Family::id);
     if(it!=t.families.end()&&it->id==a.client){
@@ -185,8 +213,11 @@ void Community::settle(Resident& r,Object& u,bool success){
     t.heldCoins-=a.coins;t.heldMeals-=a.meals;
     if(!success){
       side.stock[1]+=a.wood;side.ore+=a.ore;
-      if(a.kit){
-        if(a.ownKit)++r.possessions[Resource::Kit];else ++t.armour;
+      if(a.training())reserveIssue(t,r,a.issue,1);
+      if(r.job==Job::Smith)if(auto* item=armRecipe(a.good)){
+        t.textiles.stock[Resource::Hide]+=item->hide;
+        t.textiles.stock[Resource::Leather]+=item->leather;
+        t.textiles.stock[Resource::Cloth]+=item->cloth;
       }
     }
     // Carry sub-coin credits across interrupted work. Recalling a
@@ -224,13 +255,15 @@ void Community::settle(Resident& r,Object& u,bool success){
     r.skills.learn(skillFor(r.job),practice,w.config.skills);
     ambitions[u.owner].settled(w,t,r,u,previousIncome);
   }
-  u.travelBonus=0;
+  u.travelBonus=0;u.recon=false;
   r.deliverySince=-1;
   r.agreement={};r.workplace=0;r.since=w.tick;
   if(!u.alive())return;
   leave(u);
   u.tradePartner=-1;
-  if(u.kind==Trader)demobilise(r,u);
+  // Parking the cart changes how this civilian moves. A weapon on
+  // individual loan stays with its bearer until an actual hand-in.
+  if(u.kind==Trader){role(u,Worker);u.home=0;}
   if(!military(u.kind))r.job=Job::Auto;
   w.issue(u,{});
 }
@@ -337,6 +370,7 @@ bool Community::launchCart(Resident& r,Object& u,int market){
   return true;
 }
 void Community::finishStation(Resident& r,Object& u){
+  if(r.job==Job::Fish){dispatchBoat(r,u);return;}
   auto& t=towns[u.owner];
   auto& a=r.agreement;
   // Direct control keeps the resident at the workstation entrance in view.
@@ -344,6 +378,10 @@ void Community::finishStation(Resident& r,Object& u){
   const bool hands=u.controlled()&&u.stance==Stance::Work&&u.order.task==Task::Garrison&&
       u.order.target==r.workplace&&interaction(w,u,u.angle,u.lookPitch)==r.workplace;
   if(!w.valid(r.workplace)||(!hands&&(!u.inside||u.inside!=r.workplace))){cancel(r,u);return;}
+  if(isLesson(r)){
+    if(++a.progress>=a.quota)settle(r,u,completeLesson(w,t,r,u));
+    return;
+  }
   if(r.job==Job::Trade){
     int home=u.inside;
     leave(u);
@@ -352,17 +390,17 @@ void Community::finishStation(Resident& r,Object& u){
   }
   if(++a.progress<a.quota)return;
   bool complete=textileJob(r.job)||r.job==Job::Cook;
-  if(r.job==Job::Smith&&a.ore==4&&a.wood==2){
-    ++t.armour;
-    t.log(w.tick,r,Entry::Forged,Resource::Kit,1);
+  if(r.job==Job::Smith&&armament(a.good)){
+    ++t.armoury[a.good];
+    t.log(w.tick,r,Entry::Forged,a.good,1);
     complete=true;
   }
   bool bow=r.job==Job::Archer;
-  if((r.job==Job::Watch||bow)&&a.kit&&jobAllowed(r.job,w.personSeed(r.id))){
-    r.personalKit=a.ownKit;
+  if((r.job==Job::Watch||bow)&&a.training()&&jobAllowed(r.job,w.personSeed(r.id))){
+    applyEquipment(t,r,u,a.issue,w.tick);
     r.nextPay=w.tick+day/4;r.post={};
-    role(u,bow?Bowman:Guard);
-    t.log(w.tick,r,Entry::Equipped,Resource::Kit,1);
+    u.levy=false;
+    role(u,bow?Bowman:a.good==Resource::WarSpear?Spear:Guard);
     complete=true;
   }
   settle(r,u,complete);

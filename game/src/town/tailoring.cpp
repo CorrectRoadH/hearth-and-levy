@@ -155,7 +155,7 @@ Fabrication fittingOrder(const World& w,const TownView& t,int player,int maker){
   int score=-1;
   for(const auto& buyer:t.adults){
     if(buyer.post.duty==Duty::Expedition||!buyer.want.active()||
-       buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.personSeed(buyer.id))))continue;
+       buyer.directed||buyer.trip.active()||buyer.fitting||buyer.visit.active()||!buyer.want.style.fits(people::bodyFor(w.personSeed(buyer.id))))continue;
     const auto& f=t.families[buyer.family];
     if(w.objects[buyer.id].controlled()){
       // A player can place an order for delivery without being sent back
