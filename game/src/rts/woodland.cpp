@@ -51,18 +51,25 @@ std::vector<Planting> planting(const Object& o,uint32_t seed,bool empty) {
   return group;
 }
 }
-void Woodland::populate(const World& w){
-  current=&w;
-  stands.clear();known.clear();gardens.clear();fallen=0;lastTick=-1;
-  std::vector<Track> tracks;
+void Woodland::roads(const World& w,std::vector<Track>& tracks){
+  clearedSites.resize(w.objects.size());
   for(int id:w.structures){
     const auto& o=w.objects[id];
-    if(!o.alive()||(local>=0&&o.owner!=local&&!w.sight[local].at(o.p)))continue;
+    if(clearedSites[id]||!o.alive())continue;
+    if(local>=0&&o.owner!=local&&w.config.fog&&w.sight[local].at(o.p)!=2)continue;
+    clearedSites[id]=1;
     auto p=o.p;
-    auto to=local<0||local==o.owner?w.sides[o.owner].capital:p;
+    auto to=o.owner>=0&&(local<0||local==o.owner)?w.sides[o.owner].capital:p;
     tracks.push_back({p.x,p.z,p.x,p.z,o.radius()*1.087f});
-    if(distance(to,p)<18 && o.kind!=Wall)tracks.push_back({p.x,p.z,to.x,to.z,1.124f});
+    auto length=distance(to,p);
+    if(length>.1f&&length<18&&o.kind!=Wall)tracks.push_back({p.x,p.z,to.x,to.z,1.124f});
   }
+}
+void Woodland::populate(const World& w){
+  current=&w;
+  stands.clear();known.clear();gardens.clear();clearedSites.clear();fallen=0;lastTick=-1;
+  std::vector<Track> tracks;
+  roads(w,tracks);
   for(const auto& realm:w.sides)if(realm.base&&(local<0||&realm==&w.sides[local])){
     auto p=realm.capital;
     // The cart track meanders on the journey out of a town.
@@ -82,6 +89,11 @@ void Woodland::update(const World& w,float alpha,int localPlayer){
   }
   bool fog=local>=0&&w.config.fog;
   if(lastTick!=w.tick){
+    if(lastTick>=0){
+      std::vector<Track> tracks;
+      roads(w,tracks);
+      land.addTracks(tracks);
+    }
     cultivated(w,fog);
     known.resize(w.objects.size());
     auto track=[&](const Object& o){

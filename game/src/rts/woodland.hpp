@@ -11,7 +11,8 @@ class Woodland {
   Landscape& land;
   const World* current=nullptr;
   std::vector<Stand> stands;
-  std::vector<uint8_t> known;
+  std::vector<uint8_t> known,clearedSites;
+  void roads(const World&,std::vector<Track>&);
   std::unordered_map<int,int> gardens;
   void cultivated(const World&,bool);
   int local=-1;

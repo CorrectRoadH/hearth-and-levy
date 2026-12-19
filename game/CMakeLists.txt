@@ -23,11 +23,13 @@ add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woo
 target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
 add_executable(battle src/main.cpp
   src/play/town_app.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
-  src/play/households.cpp src/play/commerce.cpp src/play/smoke.cpp
+  src/play/households.cpp src/play/commerce.cpp src/play/inventory.cpp
+  src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
 add_custom_target(battle_assets
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/settlement.pack" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/settlement.pack"
+    "${CMAKE_CURRENT_SOURCE_DIR}/art/inventory.rgba" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
   VERBATIM)
 add_dependencies(battle battle_assets)
 target_link_libraries(battle PRIVATE battle_art multiplayer)

@@ -4,14 +4,21 @@
 namespace battle::rts {
 using namespace ink;
 using std::format;
-Council::Council(Session& match,Screen& s,bool visible,std::string_view start):
-  hud(visible),session(match),screen(s),nickname(match.settings.slots[0].name){
+Council::Council(Session& match,Screen& s,bool visible,std::string_view start,const std::filesystem::path& portraits):
+  hud(visible),session(match),screen(s),g(portraits),nickname(match.settings.slots[0].name){
   g.begin(s);
   if(start=="people"||start=="residents")page=Page::Residents;
   else if(start=="contracts")page=Page::Contracts;
   else if(start=="market")page=Page::Market;
   else if(start=="projects")page=Page::Projects;
   else if(start=="accounts")page=Page::Accounts;
+  else if(start=="inventory"||start=="personal"||start=="home"){
+    page=Page::Inventory;
+    bag.store=start=="personal"?Store::Personal:start=="home"?Store::Home:Store::Town;
+  }
+  else if(start=="clothing")page=Page::Clothing;
+  else if(start=="skills")page=Page::Skills;
+  else if(start=="fields")page=Page::Fields;
   else if(start=="help")page=Page::Help;
   else if(start=="none")page=Page::None;
 }
@@ -21,6 +28,7 @@ void Council::enter(bool match){
   focus=Field::None;
   hits.clear();surfaces.clear();map={};follow=drag=pan=mapDrag=false;
   keys.fill(false);
+  bag.menu={};bag.building=bag.offset=plot=fittingResident=0;
   if(match&&page==Page::Residents&&!town().adults.empty())pick(town().adults[0].id);
   if(!match&&session.mode==Mode::Host)addresses=localAddresses();
 }
@@ -49,8 +57,8 @@ std::string Council::objectName(Kind k)const{
   }
 }
 void Council::panel(Box b,bool raised){g.panel(b,raised);surfaces.push_back(b);}
-void Council::hit(Box b,Action cb,std::string_view hint){
-  hits.push_back({b,std::move(cb),std::string(hint)});
+void Council::hit(Box b,Action cb,std::string_view hint,Action context){
+  hits.push_back({b,std::move(cb),std::string(hint),std::move(context)});
 }
 void Council::button(Box b,std::string_view txt,Action cb,bool active,std::string_view hint,bool enabled){
   bool over=b.has(mouse)&&enabled;
@@ -122,16 +130,19 @@ void Council::top(){
   button({x+139,29,60,37},"Menu",[this]{setPage(Page::Menu);});
 }
 void Council::bar(){
-  static constexpr const char* labels[]{"Town","Residents","Contracts","Market","Projects","Accounts","Help"};
-  float w=122,h=47,y=g.height-74,x=(g.width-7*w-6*6)*.5f;
-  panel({x-10,y-10,7*w+6*6+20,h+20});
-  for(int i=0;i<7;i++){
+  static constexpr const char* labels[]{"Town","Residents","Contracts","Market","Projects","Accounts","Inventory","Clothing","Help"};
+  constexpr int count=int(std::size(labels));
+  float w=std::clamp((g.width-527)/count-6,91.f,122.f),h=47,y=g.height-74;
+  float total=count*w+(count-1)*6,x=(g.width-total)*.5f;
+  panel({x-10,y-10,total+20,h+20});
+  for(int i=0;i<count;i++){
     Page next=Page(i+1);
     button({x+i*(w+6),y,w,h},labels[i],[this,next]{setPage(page==next?Page::None:next);},page==next,
       format("{}   {}",labels[i],i+1));
   }
 }
 void Council::tip(){
+  if(bag.menu.active()&&!bag.popover.has(mouse))return;
   for(auto it=hits.rbegin();it!=hits.rend();++it){
     if(!it->box.has(mouse))continue;
     if(it->hint.empty())return;
@@ -173,6 +184,10 @@ iso_overlay Council::draw(){
         case Page::Market:market();break;
         case Page::Projects:projects();break;
         case Page::Accounts:accounts();break;
+        case Page::Inventory:inventory();break;
+        case Page::Clothing:clothing();break;
+        case Page::Skills:skills();break;
+        case Page::Fields:fields();break;
         case Page::Help:help();break;
         case Page::Menu:menu();break;
         default:break;

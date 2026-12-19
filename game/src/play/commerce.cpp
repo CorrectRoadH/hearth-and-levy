@@ -1,29 +1,46 @@
 #include "council.hpp"
+#include <span>
 namespace battle::rts {
 using namespace ink;
 using std::format;
 namespace {
-constexpr Kind projectsList[]{Kind::House,Kind::Farm,Kind::Market,Kind::Depot,Kind::Forge,Kind::Barracks,
-                             Kind::Range,Kind::Tower,Kind::Wall};
-constexpr const char* uses[]{"Houses a family of up to four people.","Grows food for public contracts.",
-    "Enables household sales and trade routes.","Opens a nearby seam for ore gathering.",
-    "Turns four ore and two wood into armour.","Prepares an equipped resident for watch.",
-    "Trains archers using armour and six wood.","Guards nearby streets and increases sight.",
-    "Closes a gap in the town's defences."};
+struct Project { Kind kind; std::string_view use; };
+constexpr Project townPlans[]{
+  {Kind::House,"Four beds and a private chest for 32 goods."},
+  {Kind::Hall,"Five beds and room for 64 goods."},
+  {Kind::Manor,"Six beds and room for 108 goods."},
+  {Kind::Farm,"Plant wheat, barley or peas. Click the field to choose."},
+  {Kind::Market,"Trade with households and other towns."},
+  {Kind::Pasture,"Raise sheep for wool and hides."}};
+constexpr Project crafts[]{
+  {Kind::Weaver,"Turn three wool into two cloth or make dye."},
+  {Kind::Tannery,"Turn one hide and one wood into three leather."},
+  {Kind::Tailor,"Sew garments in the cut requested by each resident."},
+  {Kind::Depot,"Open a nearby seam for ore gathering."},
+  {Kind::Forge,"Turn four ore and two wood into armour."}};
+constexpr Project militaryPlans[]{
+  {Kind::Barracks,"Prepare a resident with armour for the town watch."},
+  {Kind::Range,"Train a resident as an archer with a kit and six wood."},
+  {Kind::Tower,"Guard nearby streets and increase sight."},
+  {Kind::Wall,"Close a gap in the town's defences."}};
 }
 void Council::market(){
   auto& t=town();auto& m=t.market;
   heading("Supply & trade",Mark::Coin,701);
   int market=world().nearest(session.local,side().capital,Kind::Market);
-  g.label(42,190,"GOOD");
+  int category=good<=Resource::Kit?0:good<=Resource::Dye?1:2;
+  for(int i=0;i<3;++i)button({42+i*118.f,175,113,32},std::array{"Supplies","Textiles","Crops"}[i],
+    [this,i]{good=std::array{Resource::Wood,Resource::Wool,Resource::Wheat}[i];},category==i);
+  g.label(42,226,"GOOD");
   for(int i=0;i<3;i++)
-    g.label(225+i*69.f,190,std::array{"NEED","OFFER","PRICE"}[i],brass,Aln::Middle);
-  for(int i=0;i<5;i++){
-    Resource item=goods[i];float y=220+i*35.f;
-    Box row{37,y-16,358,32};
+    g.label(225+i*69.f,226,std::array{"NEED","OFFER","PRICE"}[i],brass,Aln::Middle);
+  for(int i=0;i<(category==2?3:5);i++){
+    Resource item=goods[category*5+i];float y=252+i*28.f;
+    Box row{37,y-13,358,27};
     if(item==good||row.has(mouse))g.rect(row,item==good?light:blue,.72f);
-    if(item==good)g.rect({37,y-16,3,32},gold);
-    g.text(46,y,name(item),item==good?gold:cream,Font::Bold);
+    if(item==good)g.rect({37,y-13,3,27},gold);
+    g.portrait(int(item),{58,y},29);
+    g.text(81,y,name(item),item==good?gold:cream,Font::Bold);
     int shortage=m.wanted[item]+m.household[item];
     g.text(225,y,std::to_string(shortage),shortage?red:dim,Font::Bold,Aln::Middle);
     g.text(294,y,std::to_string(m.offered[item]),m.offered[item]?green:dim,Font::Bold,Aln::Middle);
@@ -31,12 +48,13 @@ void Council::market(){
     hit(row,[this,item]{good=item;},format("{} needed by town, {} by families. Price in coins per unit.",
         m.wanted[item],m.household[item]));
   }
+  if(category==2)button({42,331,349,36},"Manage fields",[this]{setPage(Page::Fields);});
   divider(386);
   auto target=[this](Resource item,int delta){
     int max=item==Resource::Kit?32:item==Resource::Gold?200:500;
     command({Verb::Reserve,int(item),std::clamp(town().market.goal[item]+delta,0,max)});
   };
-  int unit=good==Resource::Kit?1:good==Resource::Ore?4:10;
+  int unit=good>=Resource::Kit?1:good==Resource::Ore?4:10;
   g.text(42,412,format("{} target",name(good)),cream);
   stepper({249,397,142,30},std::to_string(m.goal[good]),[=,this]{target(good,-unit);},[=,this]{target(good,unit);});
   g.text(42,450,"Coin reserve",cream);
@@ -89,11 +107,12 @@ void Council::market(){
 }
 void Council::projects(){
   heading("Projects",Mark::House,687);
-  g.label(42,192,"BUILDING");
-  g.label(388,192,"PUBLIC COST",brass,Aln::Right);
-  for(int i=0;i<int(std::size(projectsList));i++){
-    Kind k=projectsList[i];
-    float y=226+36.f*i;
+  for(int i=0;i<3;++i)button({42+i*118.f,175,113,32},std::array{"Settlement","Workshops","Defence"}[i],
+    [this,i]{projectGroup=i;plan=Kind::Count;},i==projectGroup);
+  auto show=[&](std::span<const Project> choices){
+    for(int i=0;i<int(choices.size());i++){
+    auto k=choices[i].kind;
+    float y=235+i*39.f;
     Box b{38,y-16,357,32};
     if(plan==k||b.has(mouse))g.rect(b,plan==k?light:blue,.9f);
     g.text(44,y,objectName(k),plan==k?gold:cream,Font::Bold);
@@ -101,7 +120,20 @@ void Council::projects(){
     std::string summary=cost[1]?format("{} wood",cost[1]):"";
     if(cost[2])summary+=format("   {} stone",cost[2]);
     g.text(388,y,summary,side().canPay(cost)?green:red,Font::Body,Aln::Right);
-    hit(b,[this,k]{plan=plan==k?Kind::Count:k;follow=false;},uses[i]);
+    hit(b,[this,k]{plan=plan==k?Kind::Count:k;follow=false;},choices[i].use);
+    }
+  };
+  if(!projectGroup)show(townPlans);else if(projectGroup==1)show(crafts);else show(militaryPlans);
+  divider(458);
+  if(!projectGroup){
+    button({42,479,169,41},"Family chest",[this]{stores(Store::Home);});
+    button({222,479,169,41},"Manage fields",[this]{setPage(Page::Fields);});
+  }else if(projectGroup==1){
+    button({42,479,169,41},"Clothing",[this]{setPage(Page::Clothing);});
+    button({222,479,169,41},"Materials",[this]{good=Resource::Cloth;setPage(Page::Market);});
+  }else{
+    button({42,479,169,41},"Reserves",[this]{good=Resource::Kit;setPage(Page::Market);});
+    button({222,479,169,41},"Watch pay",[this]{workGroup=0;setPage(Page::Contracts);});
   }
   divider(542);
   button({42,560,170,37},"Submit plan",[this]{queue=true;},queue,"Collect missing materials before breaking ground");

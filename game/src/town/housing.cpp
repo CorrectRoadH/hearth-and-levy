@@ -34,6 +34,15 @@ void Community::housing(int player,TownView& t){
     if(first==t.homes.end())break;
     first->family=family.id;
     family.house=first->house;
+    // An errand started at camp may overlap the first house assignment.
+    // Keep its original collection point and reservations. A new fitting
+    // can now happen at home if the buyer has not entered the shop yet.
+    for(auto& r:t.adults){
+      auto& v=r.visit;
+      if(&t.families[r.family]!=&family||!v.active()||v.house)continue;
+      v.house=family.house;
+      if(v.action==Allocation::Fitting&&v.insideSince<0)v.destination=family.house;
+    }
   }
   // Occupied houses always take priority. A family can move into a
   // newly built, larger home without throwing away its stored items.

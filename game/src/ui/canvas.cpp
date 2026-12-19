@@ -96,10 +96,10 @@ void symbol(HDC dc,Mark mark,int x,int y){
 
 Canvas::Canvas(const std::filesystem::path& file):atlas(atlasWidth*atlasHeight){
   if(!file.empty()){
-    sheet.resize(1280*1152*4);
+    sheet.resize(sheetWidth*sheetHeight*4);
     std::ifstream in(file,std::ios::binary);
-    if(!in.read(reinterpret_cast<char*>(sheet.data()),std::streamsize(sheet.size())))
-      throw std::runtime_error("Missing or incomplete art/portraits.rgba.");
+    if(!in.read(reinterpret_cast<char*>(sheet.data()),std::streamsize(sheet.size()))||in.peek()!=std::char_traits<char>::eof())
+      throw std::runtime_error("Missing or incomplete sprite sheet "+file.string());
   }
   masks();
 }
@@ -172,7 +172,7 @@ void Canvas::begin(const Screen& s){
 }
 iso_overlay Canvas::finish(){
   return {sizeof(iso_overlay),sprites.data(),uint32_t(sprites.size()),atlas.data(),
-          atlasWidth,atlasHeight,sheet.empty()?nullptr:sheet.data(),1280,1152,1};
+          atlasWidth,atlasHeight,sheet.empty()?nullptr:sheet.data(),sheetWidth,sheetHeight,1};
 }
 void Canvas::stamp(Box r,Box uv,Colour c,float a){
   if(a<=0||r.w<=0||r.h<=0)return;
@@ -207,8 +207,8 @@ void Canvas::mark(Mark m,Point p,float size,Colour c,float opacity){
   stamp({p.x-size/2,p.z-size/2,size,size},marks[int(m)],c,opacity);
 }
 void Canvas::portrait(int tile,Point p,float size,float alpha){
-  if(sheet.empty()||tile<0||tile>=90)return;
-  stamp({p.x-size/2,p.z-size/2,size,size},{float(tile%10*128),float(tile/10*128),-128,128},0xffffff,alpha);
+  if(sheet.empty()||tile<0||tile>=sheetColumns*sheetRows)return;
+  stamp({p.x-size/2,p.z-size/2,size,size},{float(tile%sheetColumns*tileSize),float(tile/sheetColumns*tileSize),-tileSize,tileSize},0xffffff,alpha);
 }
 float Canvas::length(std::string_view s,Font f,float spacing)const{
   float w=0;

@@ -96,9 +96,19 @@ void Session::say(std::string text){
 void Session::command(Command cmd){
   if(!world||world->finished()||cmd.ids.size()>maxSelection)return;
   if(world->managed){
+    // In an allocation, ids[1] identifies the last home the sender saw.
+    // Zero is the explicit camp address before the first house is finished.
+    auto invalidIds=[&]{
+      for(size_t i=0;i<cmd.ids.size();++i){
+        auto id=cmd.ids[i];
+        if(id==0&&cmd.verb==Verb::Allocate&&i==1)continue;
+        if(id<=0||id>=maxObjects)return true;
+      }
+      return false;
+    };
     if(cmd.rate<0||cmd.rate>65535||cmd.value<0||cmd.value>65535||cmd.target<0||cmd.target>65535||
        !std::isfinite(cmd.p.x)||!std::isfinite(cmd.p.z)||std::abs(cmd.p.x)>edge||std::abs(cmd.p.z)>edge||
-       std::ranges::any_of(cmd.ids,[](int id){return id<=0||id>=maxObjects;})){
+       invalidIds()){
       message("Invalid town request.");return;
     }
   }else cmd.p=clampToMap(cmd.p);

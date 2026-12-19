@@ -1,4 +1,5 @@
 #include "town_fixture.hpp"
+#include "rts/homes.hpp"
 using namespace town_test;
 namespace {
 using namespace battle::people;
@@ -85,6 +86,57 @@ void stores(){
   g.step(tickRate);
   check(g.r().possessions[Resource::Wood]==18&&g.r().possessions[Resource::Stone]==11,"salvage duplication");
   check(coins(g.w,g.host)==g.purse,"allocation coin conservation");
+}
+void thresholds(){
+  // Every facade, including the recessed Roman and Greek entrances, has
+  // a real doorway. Test the route in both directions with a rotated site.
+  for(int design=0;design<5;++design)for(int variant=0;variant<3;++variant){
+    Game g;
+    auto faction=Faction(design%3);
+    g.w.config.slots[0].faction=faction;
+    for(auto id:g.w.structures){
+      auto& b=g.w.objects[id];
+      if(b.owner==0&&residence(b.kind))b.hp=0;
+    }
+    int id=g.spawn(design<3?House:design==3?Hall:Manor,{-11,-8});
+    auto& b=g.w.objects[id];
+    b.angle=b.lastAngle=.391f*(design*3+variant);
+    b.housePlan=uint8_t(variant);
+    g.w.rebuild();
+    // Stock was granted at camp before any house was allocated.
+    g.send(transfer(g.id,0,Resource::Stone,2,Allocation::Grant));
+    g.step(tickRate);
+    check(g.family().house==id,"first house assignment");
+    mirror(g);
+    g.until([&]{return !g.r().visit.active();});
+    check(g.r().possessions[Resource::Stone]==2,"lost a grant on move-in");
+    g.send(transfer(g.id,id,Resource::Stone,2,Allocation::Deposit));
+    g.until([&]{return g.u.inside==id;});
+    check(distance(g.u.p,homeDoor(b,faction))<.11f,"missed the entrance");
+    check(!g.u.active()&&!g.t.chest(id)->used(),"deposited before arrival");
+    mirror(g);
+    g.until([&]{return !g.r().visit.active();});
+    check(g.u.doorway==-id&&g.t.chest(id)->used()==2,"failed to exit through front door");
+    g.send(transfer(g.id,id,Resource::Stone,2,Allocation::Withdraw));
+    g.until([&]{return g.u.inside==id;});
+    g.stop();
+    check(!g.r().visit.active()&&g.t.chest(id)->used()==2&&!g.r().possessions[Resource::Stone],
+          "cancelled collection lost goods");
+    g.until([&]{return !g.u.doorway;});
+    check(g.w.nav.clear(g.u.p)&&g.u.active(),"resident stranded in walls");
+    mirror(g);
+  }
+  Game g;
+  g.step(tickRate);
+  g.w.tick=Community::day*3/4-1;
+  g.step();
+  g.until([&]{return g.u.inside==g.family().house;});
+  check(!g.r().visit.active()&&!g.r().agreement.active(),"night rest");
+  mirror(g);
+  g.w.tick=Community::day-1;
+  g.step();
+  g.until([&]{return !g.u.inside&&!g.u.doorway;});
+  check(g.w.nav.clear(g.u.p),"morning departure");
 }
 void restrictions(){
   Game g;g.step(tickRate);
@@ -185,6 +237,6 @@ void skills(){
 }
 }
 int main(){
-  stores();restrictions();fieldToTable();skills();
+  stores();thresholds();restrictions();fieldToTable();skills();
   std::puts("Housing, allocation, farming, fit rules, lifetime skill caps and family inheritance passed.");
 }

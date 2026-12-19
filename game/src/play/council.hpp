@@ -6,11 +6,11 @@
 #include <format>
 
 namespace battle::rts {
-enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Help, Menu };
+enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields };
 
 class Council {
  public:
-  Council(Session&,Screen&,bool visible,std::string_view panel);
+  Council(Session&,Screen&,bool visible,std::string_view panel,const std::filesystem::path& portraits);
   void input(const Input&);
   void move(float seconds);
   void enter(bool match);
@@ -18,10 +18,28 @@ class Council {
   std::vector<int> selected;
   bool hud=true;
   void smoke(HWND,int frame);
+  bool smokeComplete=false;
 
  private:
   using Action=std::function<void()>;
-  struct Hit { Box box;Action action;std::string hint;};
+  struct Hit { Box box;Action action;std::string hint;Action context;};
+  enum class Store { Town, Personal, Home };
+  struct ItemMenu {
+    Resource good=Resource::Count;
+    int resident=0,house=0,quantity=1,serial=0;
+    float y=0;
+    bool active()const{return good!=Resource::Count;}
+  };
+  struct InventoryPanel {
+    Store store=Store::Town;
+    int offset=0,rows=0,building=0;
+    bool showEmpty=false;
+    ItemMenu menu;
+    Box popover{};
+  } bag;
+  int projectGroup=0,workGroup=0,plot=0;
+  int fittingResident=0;
+  Request draft;
   enum class Field { None, Address, Name };
   Session& session;
   Screen& screen;
@@ -30,6 +48,8 @@ class Council {
   std::vector<Box> surfaces;
   Box map{};
   Page page=Page::Town;
+  int smokeHouse=0,smokeActor=0,smokeBefore=0;
+  bool smokeEntered=false,smokeCollected=false;
   Point mouse{},down{},origin{};
   bool drag=false,pan=false,mapDrag=false,follow=false;
   int index=0,inspected=0,site=0,ledgerPage=0,partner=0;
@@ -63,7 +83,7 @@ class Council {
   void key(int);
   bool covered(Point)const;
   void panel(Box,bool raised=false);
-  void hit(Box,Action,std::string_view hint={});
+  void hit(Box,Action,std::string_view hint={},Action context={});
   void button(Box,std::string_view,Action,bool active=false,std::string_view hint={},bool enabled=true);
   void label(float y,std::string_view what,std::string_view value,Colour colour=ink::cream);
   void divider(float y);
@@ -77,6 +97,15 @@ class Council {
   void overview();
   void residents();
   void work();
+  void changePerson(int delta);
+  void residentPicker(const Resident&,float);
+  void stores(Store,int building=0);
+  void inventory();
+  void itemMenu(const Resident&,int count,const Item* garment);
+  void outfit(people::Slot);
+  void clothing();
+  void skills();
+  void fields();
   void market();
   void projects();
   void accounts();

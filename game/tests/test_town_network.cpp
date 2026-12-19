@@ -22,7 +22,9 @@ void process(bool host, int port) {
     std::fflush(stdout);
   } else
     check(s.join("127.0.0.1:" + std::to_string(port), "Guest", Faction::Rome), "join");
-  bool requested = false, ready = false;
+  bool requested = false, ready = false,allocated=false,inside=false;
+  int collector=0;
+  battle::people::Style style;
   auto until = std::chrono::steady_clock::now() + 20s;
   while (std::chrono::steady_clock::now() < until) {
     s.update(host && s.world && s.world->tick < 600 ? .05 : 0.);
@@ -42,11 +44,28 @@ void process(bool host, int port) {
         s.command({Verb::Charter,int(host?Charter::Commons:Charter::Wages)});
         s.command({Verb::Reserve,int(Resource::Wood),host?120:170});
         s.command({Verb::TradePolicy,0});
+        auto& customer=s.ledger()->adults.back();
+        style={battle::people::Quality::Fine,battle::people::Pattern::Embroidery,
+          host?battle::people::Dye::Madder:battle::people::Dye::Sage,2,
+          battle::people::bodyFor(s.world->config.seed+customer.id)};
+        s.command({Verb::Commission,int(battle::people::Slot::Shirt),0,{},{customer.id},false,0,style});
         s.command({Verb::Pledge, int(Job::Ore), host ? 2 : 4});
         s.command({Verb::Train, int(Kind::Worker), 0, {}, {s.world->sides[s.local].base}});
         requested = true;
       }
+      if(!allocated&&s.world->tick>=170&&s.world->count(s.local,Kind::Town)){
+        auto& r=s.ledger()->adults[1];
+        collector=r.id;
+        auto home=s.ledger()->families[r.family].house;
+        s.command({Verb::Allocate,int(Resource::Hide),int(Allocation::Grant),{},{r.id,home},false,1});
+        allocated=true;
+      }
+      if(allocated&&s.world->objects[collector].inside==s.world->sides[s.local].base)inside=true;
       if (s.world->tick == 600) {
+        check(s.ledger()->adults.back().preferenceOrder==Request{battle::people::Slot::Shirt,style},
+          "garment preference did not reach the host or guest");
+        check(allocated&&inside&&s.ledger()->find(collector)->possessions[Resource::Hide]==1&&
+          s.ledger()->textiles.stock[Resource::Hide]==1,"private allocation at town centre");
         auto& r=s.ledger()->adults.front();
         check(r.outings>=1&&r.possessions[host?Resource::Wood:Resource::Stone]>0,"private foraging");
         check(!r.earned&&!s.ledger()->market.automatic&&!s.ledger()->history.empty(),"unpaid free time and private journal");
@@ -69,6 +88,7 @@ void process(bool host, int port) {
         std::printf("Own stock %d, charter %d, reserve %d, journal %zu, held %d coins %d meals\n",
           r.possessions[host?Resource::Wood:Resource::Stone],int(s.ledger()->charter),
           s.ledger()->market.goal[Resource::Wood],s.ledger()->history.size(),wages,meals);
+        std::printf("Resident %d collected one hide inside the town centre, garment preference confirmed.\n",collector);
         if (host)
           std::this_thread::sleep_for(180ms);
         return;
@@ -114,6 +134,9 @@ int main(int argc, char **argv) {
   guest.command({Verb::Charter,int(Charter::Wages)});
   guest.command({Verb::TimeOff,int(Job::Timber),0,{},{guest.ledger()->adults.front().id}});
   guest.command({Verb::Pledge, int(Job::Food), 5});
+  auto foreign=host.ledger()->adults[0].id;
+  guest.command({Verb::Allocate,int(Resource::Hide),int(Allocation::Grant),{},{foreign,0},false,1});
+  guest.command({Verb::Commission,0,0,{},{foreign},false,0,host.ledger()->adults.front().clothes[0].style});
   guest.command({Verb::Assign, int(Job::Watch), 0, {}, {host.ledger()->adults[0].id}});
   pump(30);
   host.update(.1);
@@ -121,6 +144,8 @@ int main(int argc, char **argv) {
   check(guest.world->tick == host.world->tick, "tick mismatch");
   check(!host.ledger()->bonus[int(Job::Food)] && guest.ledger()->bonus[int(Job::Food)] == 5,
         "cross-player write");
+  check(!host.ledger()->adults.front().preferenceOrder.active()&&host.ledger()->textiles.stock[Resource::Hide]==2,
+        "foreign stock or clothing changed");
   check(host.ledger()->adults[0].choice == Job::Auto, "stolen resident");
   check(guest.status == "Choose your own residents.", "missing rejection");
   check(guest.ledger()->market.goal[Resource::Wood]==310&&host.ledger()->market.goal[Resource::Wood]==110,

@@ -28,6 +28,7 @@ struct Landscape {
   Landscape(iso_engine*,iso_frame&,const std::function<void()>&,bool settlement=true);
   ~Landscape();
   void reset(std::span<const Track> tracks);
+  void addTracks(std::span<const Track> tracks);
   // Handle identifies the first stem, which can be felled independently.
   void plant(int handle,std::span<const Planting> patch);
   void tilt(int handle,float angle,float heading);

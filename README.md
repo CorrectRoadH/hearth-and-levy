@@ -4,9 +4,9 @@ A native isometric RTS in development for Windows. The game, Vulkan renderer and
 
 ![Original battle fighters](docs/fighters.png)
 
-## Character checkpoint
+## Play
 
-The playable executable at this checkpoint is the large battle sandbox. The command system, strategy simulation, AI, economy and network session run in tests. The interactive RTS interface and new settlement art are still in development. The original combat models now share their rig with the [character system](game/src/people).
+Run `battle.exe` to open the multiplayer lobby. Host a town, join by address or play locally. See [Town systems](#town-systems) for controls and LAN setup. The battle sandbox, motion viewer and Wardrobe remain available separately. Town residents and the original fighters share the [character system](game/src/people).
 
 | Folder | Responsibility |
 | --- | --- |
@@ -40,7 +40,7 @@ cmake --build build-treegen --config Release --parallel 8
 
 ## Sandbox
 
-The default battle starts with 4,096 soldiers. Press Space to pause. The simulation resolves all contacts on a fixed 60 Hz tick. The close model has articulated plates, several helmet styles, shields, weapon grips, mail, mantles and scabbards. The path tracer renders blood, wound marks and detached limbs. Hardware rays default to two samples per pixel. Use `--spp 0` for the raster crowd fallback.
+Run `battle.exe --each 2048` to start the sandbox with 4,096 soldiers. Press Space to pause. The simulation resolves all contacts on a fixed 60 Hz tick. The close model has articulated plates, several helmet styles, shields, weapon grips, mail, mantles and scabbards. The path tracer renders blood, wound marks and detached limbs. Hardware rays default to two samples per pixel. Use `--spp 0` for the raster crowd fallback.
 
 | Input | Action |
 | --- | --- |
@@ -66,7 +66,7 @@ Run the hidden-window input check and a reproducible offscreen stress test with 
 
 ## Character inspection
 
-The Wardrobe is a development tool. The regular executable still opens the battle sandbox. Run these commands from the repository after building.
+The Wardrobe is a development tool. The regular executable opens the multiplayer lobby. Run these commands from the repository after building.
 
 ~~~powershell
 .\build\bin\Release\battle.exe --screen wardrobe --outfit 1
@@ -107,11 +107,55 @@ The heat map uses a scale per clip. It shows motion and changing occlusion, incl
 
 ## Town systems
 
-The town is currently a host-side C++ module under [game/src/town](game/src/town), exercised through the session API. The graphical town and lobby are still in development. The interactive game opens the battle sandbox by default.
+The [host](game/src/rts/session.cpp) controls time, visibility, construction, work, trade, meals, births and combat. Guests send orders over TCP. The host checks ownership before applying an order and limits what each guest can see. Each player receives their own household accounts. Town saves are still in development. The earlier skirmish rules and replay saves remain available through `Session::start(false)`.
 
-* `Session::start()` founds a town. Eight adults in four households build their hall and homes. The host runs time, visibility, construction, job choices, travel, meals, wages, trade, birth and maturation. Town days take 120 seconds. Children are tracked in household ledgers and mature after three days. Additional families can form as adults move out.
-* `Project` funds a site. `Pledge` changes pay for a role. `Assign` and `Release` set or clear a resident's occupation. Direct field orders temporarily suspend autonomous work. Demand for safety increases after an attack. Mining near a depot supplies a staffed forge. Residents take a kit and train in a barracks or range to become guards or archers.
-* Guests submit orders to their host over TCP. The host validates ownership, then sends private household accounts, visible objects, fog and combat events. `Session::start(false)` selects the earlier skirmish rules and replay saves. Town saves are still in development.
+Run one of these commands from the repository root. For a LAN game, run the first command on the host and the second on the guest, replacing the example address with the host's address. The third command starts a local town.
+
+```powershell
+.\build\bin\Release\battle.exe --host --port 27770
+.\build\bin\Release\battle.exe --join 192.168.1.8:27770
+.\build\bin\Release\battle.exe --screen town
+```
+
+| Town control | What it opens |
+| --- | --- |
+| 1, 2, 3 | Town, Residents, Contracts |
+| 4, 5, 6 | Market, Projects, Accounts |
+| I or 7 | Inventory. Choose town stores, personal items or a family chest. Right-click a stack to set a quantity and destination. |
+| 8 | Clothing. Choose a garment, cut, pattern and dye for a resident. |
+| L | Life Skills, including inherited ranks and remaining capacity |
+| Click a house or farm | The house chest or the farm's next planting |
+| 9 or Escape | Help or cancel the current action |
+
+Eight adults in four households start a town. Open Projects to fund homes, workshops and defences. Offer better pay to attract workers or assign someone directly. Contract terms determine who receives goods and wages. Residents can gather for themselves in their own time. An attack raises demand for protection. A forge needs ore, and residents need a kit and training to join the guard.
+
+Houses have beds and limited storage. A delivery from town reserves goods until a resident collects them and enters the house. Recall cancels an errand and returns reserved goods. Residents also go indoors to sleep and change clothes. A day lasts 120 seconds. Children mature after three days. The host defaults to eight Life Skill ranks per resident, three per skill and a 35% chance per parent to pass on a rank. Inherited ranks count towards the same limits. Use `--skill-cap 8 --rank-cap 3 --inheritance 35` to adjust these settings.
+
+Farms grow wheat, barley and peas. Cooks reserve seed for another crop. Sheep supply wool for cloth. Prices and demand reflect stock, production, household needs and orders. Each garment keeps its fit, condition, pattern and dye. The inventory uses portraits rendered from the clothing models. TreeGen grows the plants around homes and in fields.
+
+### Native checks and art tools
+
+The two input checks use a hidden game window. The first exercises the lobby and town controls. The second orders two stone for a house and checks both visits and the final chest balance. The last command shows three house variants.
+
+```powershell
+.\build\bin\Release\battle.exe --screen lobby --smoke --spp 1 --size 1460 900
+.\build\bin\Release\battle.exe --screen town --time 145 --smoke --spp 2 --size 1460 900
+.\build\bin\Release\battle.exe --screen architecture --model house --variants
+```
+
+The checkout includes the runtime art. To regenerate the settlement and inventory portraits with BlenderCLI on PATH, run the following from `game`.
+
+```powershell
+blender.exe tools/art/bake.py art settlement
+blender.exe tools/art/inventory.py ..\build\items
+Copy-Item -LiteralPath ..\build\items\inventory.rgba -Destination .\art\inventory.rgba
+```
+
+### Historical references
+
+The clothing draws on the Fashion History Timeline's [early fifteenth-century dress](https://fashionhistory.fitnyc.edu/1400-1409/) and [doublets and hose in the 1480s](https://fashionhistory.fitnyc.edu/1480-1489/), along with the Met's [ancient Greek dress](https://www.metmuseum.org/fr/essays/ancient-greek-dress). Other references include [wool working at Wroxeter](https://www.english-heritage.org.uk/visit/places/wroxeter-roman-city/history/a-taste-of-roman-life-at-wroxeter/) and [Bayleaf Farmstead](https://www.wealddown.co.uk/buildings/bayleaf-farmstead-chiddingstone/).
+
+The game separates ownership from equipment. Female residents can own armour but cannot equip it. Clothing fit and weapon limits are game rules. Historical practice varied, as the [Royal Armouries account of female gladiators](https://royalarmouries.org/objects-and-stories/stories/the-gladiatrix) illustrates.
 
 ## Sources and licence
 

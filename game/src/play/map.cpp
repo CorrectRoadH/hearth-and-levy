@@ -26,7 +26,7 @@ void Council::mapView(){
       x=end;
     }
   }
-  auto plot=[&](int id){
+  auto plotItem=[&](int id){
     auto& o=w.objects[id];
     if(!o.active()||(o.owner!=session.local&&sight.at(o.p)!=2))return;
     auto p=point(o.p);
@@ -39,9 +39,9 @@ void Council::mapView(){
       g.rect({p.x-radius,p.z-radius,radius*2,radius*2},sides[o.owner]);
     }else g.disc(p,2.f,sides[o.owner],1,false);
   };
-  for(int id:w.sources)plot(id);
-  for(int id:w.structures)plot(id);
-  for(int id:w.actors)plot(id);
+  for(int id:w.sources)plotItem(id);
+  for(int id:w.structures)plotItem(id);
+  for(int id:w.actors)plotItem(id);
   auto onMap=[&](Point p){
     auto at=point(ground(p));
     return Point{std::clamp(at.x,map.x,map.x+map.w),std::clamp(at.z,map.y,map.y+map.h)};

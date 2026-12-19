@@ -30,9 +30,8 @@ struct Ground {
   std::vector<uint8_t> soil;
   std::vector<iso_plant> plants, around, original,meadow;
   std::vector<uint8_t> untouched;
-  void wear(int i,int j,std::span<const Track> tracks) {
-    soil=untouched;
-    plants=meadow;
+  void wear(int i,int j,std::span<const Track> tracks,bool reset=true) {
+    if(reset){soil=untouched;plants=meadow;}else plants=original;
     for(const auto& t:tracks){
       float dx=t.toX-t.x,dz=t.toZ-t.z;
       const float inv=1.f/std::max(dx*dx+dz*dz,1.e-6f);
@@ -174,6 +173,25 @@ void Landscape::reset(std::span<const Track> tracks) {
     g.plants=g.original;
   });
   s.dirty.set();
+}
+// A newly founded site only disturbs the tiles intersecting its footprint
+// and approach. Keep existing plant handles (including falling trees) live.
+void Landscape::addTracks(std::span<const Track> tracks){
+  if(tracks.empty())return;
+  auto& s=*state;
+  std::bitset<64> touched;
+  for(auto& t:tracks){
+    float pad=t.width+1;
+    int lo=State::chunk(std::min(t.x,t.toX)-pad,std::min(t.z,t.toZ)-pad);
+    int hi=State::chunk(std::max(t.x,t.toX)+pad,std::max(t.z,t.toZ)+pad);
+    for(int z=lo/8;z<=hi/8;z++)for(int x=lo%8;x<=hi%8;x++)touched.set(z*8+x);
+  }
+  for(int k=0;k<64;k++)if(touched[k]){
+    auto& g=s.ground[k];
+    g.wear(k%8-4,k/8-4,tracks,false);
+    g.original.swap(g.plants);
+  }
+  s.dirty|=touched;
 }
 void Landscape::plant(int handle,std::span<const Planting> patch) {
   auto& s=*state;

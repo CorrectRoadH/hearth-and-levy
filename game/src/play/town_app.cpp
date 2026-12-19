@@ -126,7 +126,7 @@ int playTown(int argc,char** argv){
   if(window)SetWindowTextW(window,L"iso-battle | Town");
   std::printf("Town ready in %.2f s\n",std::chrono::duration<double>(Clock::now()-begin).count());
   std::fflush(stdout);
-  Council council(session,s,o.hud,o.panel);
+  Council council(session,s,o.hud,o.panel,assets()/"inventory.rgba");
   auto last=Clock::now();
   auto initial=s.cam;
   World* previous=nullptr;
@@ -194,7 +194,7 @@ int playTown(int argc,char** argv){
       wall+=std::chrono::duration<double>(Clock::now()-now).count();
       gpu.push_back(stats.gpu_milliseconds);
     }
-    if(o.smoke&&frameId>=30)break;
+    if(o.smoke&&council.smokeComplete)break;
   }
   if(!o.shot.empty())capture(engine,s,o.shot);
   if(!gpu.empty()){

@@ -4,7 +4,7 @@ from random import choice, uniform
 from forms import (Batch, rot, brass, bronze, cloth, cream, team, shadow, dark, glass, iron, marble,
                    terracotta, stone, slate, tile, clay, timber, oak, board, plaster, limestone)
 from .joinery import (blocks, plinth, entrance, window, lantern, pitched, pot, arch,
-                      shale, fired, ashlar, walnut, mortar, sandstone, lime)
+                      umber, fired, ashlar, walnut, mortar, sandstone, lime)
 from .yard import pennant, barrel, crate
 from .estates import stack, column, gables
 
@@ -83,7 +83,7 @@ def keep(w):
             window(t,x,s*1.82-.13,4.28,.371,.611,False)
     gables(t,3.976,3.606,4.674,1.785)
     cover=Batch()
-    pitched(cover,4.041,3.689,4.68,1.787,shale,.194,.225)
+    pitched(cover,4.041,3.689,4.68,1.787,umber,.194,.225)
     cover.into(t,(0,.138,0))
     pennant(t,-.593,.14,6.312,1.875,1.524)
     stack(t,1.301,.823,5.251,1.657)

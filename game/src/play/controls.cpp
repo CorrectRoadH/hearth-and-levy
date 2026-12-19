@@ -2,6 +2,7 @@
 
 namespace battle::rts {
 void Council::setPage(Page next){
+  if(next!=Page::Inventory){bag.menu={};bag.building=0;}
   if(next!=Page::Projects)plan=Kind::Count;
   page=next;
   if(next==Page::Residents&&selected.empty())if(auto* r=person())pick(r->id);
@@ -84,8 +85,11 @@ void Council::select(Point p,bool extend){
       if(!town().find(id)){
         auto& o=world().objects[id];
         if(o.owner==session.local&&o.kind==Kind::Market)setPage(Page::Market);
-        if(o.owner==session.local&&o.kind==Kind::House){
+        if(o.owner==session.local&&o.kind==Kind::Farm){plot=id;setPage(Page::Fields);}
+        if(o.owner==session.local&&residence(o.kind)){
           for(auto& r:town().adults)if(town().families[r.family].house==id){pick(r.id);break;}
+          site=id;
+          stores(Store::Home,id);
         }
       }
     }else if(!extend){
@@ -104,6 +108,15 @@ void Council::select(Point p,bool extend){
   if(!selected.empty())setPage(Page::Residents);
 }
 void Council::rightClick(Point p){
+  if(hud){
+    for(auto it=hits.rbegin();it!=hits.rend();++it){
+      if(!it->box.has(p))continue;
+      auto action=it->context;
+      if(action)action();else bag.menu={};
+      return;
+    }
+    if(bag.menu.active()){bag.menu={};return;}
+  }
   if(plan!=Kind::Count){plan=Kind::Count;return;}
   if(selected.empty())return;
   if(map.has(p)){
@@ -117,6 +130,7 @@ void Council::rightClick(Point p){
 }
 void Council::key(int v){
   if(v==VK_ESCAPE){
+    if(bag.menu.active()){bag.menu={};return;}
     if(focus!=Field::None){focus=Field::None;return;}
     if(!playing()){
       if(session.online())session.leave();
@@ -127,9 +141,11 @@ void Council::key(int v){
     return;
   }
   if(!playing())return;
-  if(v==VK_TAB){hud=!hud;plan=Kind::Count;}
+  if(v==VK_TAB){hud=!hud;plan=Kind::Count;bag.menu={};}
   if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
-  if(v>='1'&&v<='7')setPage(Page(v-'0'));
+  if(v>='1'&&v<='9')setPage(Page(v-'0'));
+  if(v=='I')setPage(page==Page::Inventory?Page::None:Page::Inventory);
+  if(v=='L')setPage(Page::Skills);
   if(v==VK_HOME){follow=false;centre(side().capital);}
   if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
   if(v=='F'&&person()){setPage(Page::Residents);follow=!follow;}
@@ -157,6 +173,16 @@ void Council::input(const Input& e){
     return;
   }
   if(e.event==WM_MOUSEWHEEL){
+    if(playing()&&hud&&page==Page::Inventory&&covered(mouse)){
+      int scroll=GET_WHEEL_DELTA_WPARAM(e.key)>0?-1:1;
+      if(bag.menu.active()&&bag.popover.has(mouse))
+        bag.menu.quantity=std::clamp(bag.menu.quantity-scroll,1,108);
+      else{
+        bag.menu={};
+        bag.offset=std::clamp(bag.offset+scroll,0,std::max(0,bag.rows-5));
+      }
+      return;
+    }
     if(!playing()||covered(mouse))return;
     Point before=ground(mouse);
     auto& c=screen.cam;
@@ -169,6 +195,10 @@ void Council::input(const Input& e){
   if(e.event==WM_LBUTTONDOWN){
     focus=Field::None;
     down=mouse;
+    if(bag.menu.active()&&!bag.popover.has(mouse)){
+      bag.menu={};
+      if(!covered(mouse))return;
+    }
     for(auto it=hits.rbegin();it!=hits.rend();++it)if(it->box.has(mouse)){
       auto action=it->action;
       if(action)action();

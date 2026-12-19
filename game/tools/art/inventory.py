@@ -16,11 +16,13 @@ root.mkdir(parents=True,exist_ok=True)
 studio.load(ART,['company','equipment','atelier'])
 from forms import (Batch, rot, material, leather, bark, board, oak, stone, slate, iron, steel,
                    bronze, brass, cloth, grain, honey, charcoal, tile, green, plaster, shadow)
-from settlement.markets import bolt, loaves, crust, meal, madder, weld, woad, plum, balance, amphora
+from settlement.markets import bolt, crust, meal, madder, weld, woad, plum, balance
 from settlement.joinery import pot, fired, ashlar
 from settlement.yard import hemp, ironstone, hematite
 from settlement.industry import anvil
 from settlement.textiles import buff
+
+COLUMNS,ROWS,TILE=28,26,72
 random.seed(219)
 scene=bpy.context.scene
 
@@ -39,18 +41,23 @@ def mesh(key,p=(0,0,0),yaw=0,tilt=0,tone=None):
     return ob
 
 def cell(index,*items,scale=.855):
-    if index in tiles or not 0<=index<90:raise ValueError(index)
+    if index in tiles or not 0<=index<COLUMNS*ROWS:raise ValueError(index)
     tiles[index]=items
     objects=[it.finish('Plate '+str(index),(0,0,0),scene.collection) if isinstance(it,Batch)
              else it for it in items]
-    points=[]
+    # Some cuts have several thousand seams and folds. Project the vertex buffer in bulk.
+    lo=np.full(3,np.inf)
+    hi=-lo
     for ob in objects:
-        transform=turn.transposed()@ob.matrix_world
-        points.extend(transform@v.co for v in ob.data.vertices)
-    coords=np.array([tuple(p) for p in points])
-    lo,hi=coords.min(axis=0),coords.max(axis=0)
+        transform=np.asarray(turn.transposed()@ob.matrix_world)
+        data=ob.data.vertices
+        points=np.empty(len(data)*3,dtype=np.float32)
+        data.foreach_get("co",points)
+        projected=points.reshape(-1,3)@transform[:3,:3].T+transform[:3,3]
+        lo=np.minimum(lo,projected.min(axis=0))
+        hi=np.maximum(hi,projected.max(axis=0))
     fit=scale/max((hi-lo)[:2])
-    centre=Vector((index%10-4.5,4-index//10,0.))
+    centre=Vector((index%COLUMNS-(COLUMNS-1)/2,(ROWS-1)/2-index//COLUMNS,0.))
     mat=turn@Matrix.Translation(centre-Vector((lo+hi)*(.5*fit)))@Matrix.Scale(fit,4)@turn.transposed()
     for ob in objects:ob.matrix_world=mat@ob.matrix_world
 
@@ -164,36 +171,57 @@ def staples():
         cell(11+j,b)
 
 def clothing():
-    for female in range(2):
-        for cut in range(3):
-            idx=20+12*female+cut
-            tone=(woad,madder,plum)[cut]
-            hat=('straw','bonnet','kerchief') if female else ('straw','cap','bycocket')
-            cell(idx,mesh(hat[cut],tone=tone))
-            upper=[mesh('f-shirt'+str(cut) if female else 'm-coat'+str(cut)+'-1',tone=tone)]
-            for s in (-1,1):
-                upper.append(mesh('arm1' if female else 'm-arm'+str(cut),(s*.198,0,.381),tilt=-s*.409,tone=tone))
-            if female:upper.append(mesh('f-yoke'+str(cut),tone=tone))
-            cell(idx+3,*upper)
-            lower=[]
-            if female:
-                lower.append(mesh('skirt'+str(cut),tone=tone))
-                if cut==1:lower.append(mesh('wrap',tone=woad))
-            else:
-                for s in (-1,1):
-                    lower.append(mesh(('trouser0','breeches','trousers')[cut],(s*.094,0,0),tilt=-s*.095,tone=tone))
-                waistband=Batch()
-                waistband.lathe((0,0,-.038),[(-.127,.187,.106),(-.067,.182,.11),(.023,.177,.136),
+    # Each garment occupies a row. The four patterns and seven colours are
+    # precomputed so an inventory scroll never triggers a draw of the 3D mesh.
+    hues=[(.63,.514,.339),(.394,.056,.033),(.064,.155,.261),(.168,.254,.122),
+          (.502,.249,.045),(.218,.063,.111),(.129,.061,.032)]
+    palette=[]
+    for i,rgb in enumerate(hues):
+        tone=material('Yarn '+str(i),'ffffff',3)
+        tone.diffuse_color=(*rgb,1.)
+        palette.append(tone)
+    for pattern in range(4):
+        for colour,tone in enumerate(palette):
+            for female in range(2):
+                for cut in range(3):
+                    offset=(2+12*female+cut)*COLUMNS+7*pattern+colour
+                    style(offset,cut,str(pattern),female,tone)
+
+
+def style(idx,cut,pattern,female,tone):
+    hat=('straw','bonnet','kerchief') if female else ('straw','cap','bycocket')
+    crown=[mesh(hat[cut],tone=tone)]
+    if not (female and cut==1):crown.append(mesh('hatband'+pattern,tone=tone))
+    cell(idx,*crown)
+    upper=[mesh('f-shirt'+pattern if female else 'm-coat'+str(cut)+'-'+pattern,tone=tone)]
+    for s in (-1,1):
+        upper.append(mesh('arm'+pattern if female else 'm-arm'+str(cut),(s*.198,0,.381),tilt=-s*.409,tone=tone))
+        if female and cut==1:upper.append(mesh('puffs',(s*.198,0,.381),tilt=-s*.409,tone=tone))
+    if female:upper.append(mesh('f-yoke'+str(cut),tone=tone))
+    cell(idx+3*COLUMNS,*upper)
+    lower=[]
+    if female:
+        skirt=mesh('skirt'+pattern,tone=tone)
+        skirt.matrix_world=Matrix.Diagonal((.957 if cut==0 else 1.,1.,(.818,.966,1.094)[cut],1.))
+        lower.append(skirt)
+        if cut==1:lower.append(mesh('wrap',tone=woad))
+    else:
+        for s in (-1,1):
+            lower.append(mesh('trouser'+pattern,(s*.094,0,0),tilt=-s*.095,tone=tone))
+            if cut:lower.append(mesh('breeches' if cut==1 else 'trousers',(s*.094,0,0),tilt=-s*.095,tone=tone))
+        waistband=Batch()
+        waistband.lathe((0,0,-.038),[(-.127,.187,.106),(-.067,.182,.11),(.023,.177,.136),
                         (.065,.179,.124),(.065,.155,.097),(0.,.154,.092)],tone,26,smooth=True,caps=False)
-                lower.extend([waistband,mesh('m-belt',(0,0,-.042))])
-            cell(idx+6,*lower)
-            footwear=[]
-            for s in (-1,1):
-                X=s*.092
-                footwear.append(mesh('boot'+str(cut),(X,.031,.431),yaw=-.083*s,tone=leather))
-                footwear.append(mesh('turnshoe',(X,0,0),yaw=-.083*s,tone=leather))
-                if female:footwear.append(mesh('strap-shoe',(X,0,0),yaw=-.083*s,tone=tone))
-            cell(idx+9,*footwear)
+        lower.extend([waistband,mesh('m-belt',(0,0,-.042))])
+    cell(idx+6*COLUMNS,*lower)
+    footwear=[]
+    for s in (-1,1):
+        X=s*.092
+        footwear.append(mesh('boot'+str(cut),(X,.031,.431),yaw=-.083*s,tone=tone))
+        footwear.append(mesh('bootband'+pattern,(X,.031,.431),yaw=-.083*s,tone=tone))
+        footwear.append(mesh('turnshoe',(X,0,0),yaw=-.083*s,tone=tone))
+        if female:footwear.append(mesh('strap-shoe',(X,0,0),yaw=-.083*s,tone=tone))
+    cell(idx+9*COLUMNS,*footwear)
 
 
 def trades():
@@ -222,7 +250,7 @@ clothing()
 trades()
 # A single Cycles pass shades all plates with the same key and fill.
 out=root/'inventory.png'
-studio.prepare((0,0,0),eye,10.,(1280,1152),out,32,True)
+studio.prepare((0,0,0),eye,float(COLUMNS),(COLUMNS*TILE,ROWS*TILE),out,32,True)
 scene.cycles.use_denoising=False
 scene.render.image_settings.color_depth='8'
 bpy.ops.render.render(write_still=True)
@@ -230,12 +258,12 @@ bpy.ops.render.render(write_still=True)
 image=bpy.data.images.load(str(out),check_existing=False)
 image.colorspace_settings.name='Non-Color'
 image.alpha_mode='STRAIGHT'
-pixels=np.empty(1280*1152*4,dtype=np.float32)
+pixels=np.empty(COLUMNS*ROWS*TILE*TILE*4,dtype=np.float32)
 image.pixels.foreach_get(pixels)
-atlas=(np.clip(pixels.reshape(1152,1280,4)[::-1],0.,1.)*255+.5).astype('uint8')
+atlas=(np.clip(pixels.reshape(ROWS*TILE,COLUMNS*TILE,4)[::-1],0.,1.)*255+.5).astype('uint8')
 for i in tiles:
-    row,col=divmod(i,10)
-    a=atlas[row*128:(row+1)*128,col*128:(col+1)*128,3]
+    row,col=divmod(i,COLUMNS)
+    a=atlas[row*TILE:(row+1)*TILE,col*TILE:(col+1)*TILE,3]
     if not np.any(a):raise ValueError('Empty cell '+str(i))
     if np.any(a[[0,-1],:]) or np.any(a[:,[0,-1]]):raise ValueError('Plate spills into adjacent cells '+str(i))
 atlas.tofile(root/'inventory.rgba')

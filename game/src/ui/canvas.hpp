@@ -43,6 +43,8 @@ class Canvas {
   void fog(const Screen&,const uint8_t* pixels,int side);
   float width=0,height=0,scale=1;
  private:
+  static constexpr int tileSize=72,sheetColumns=28,sheetRows=26;
+  static constexpr int sheetWidth=tileSize*sheetColumns,sheetHeight=tileSize*sheetRows;
   static constexpr int atlasWidth=2048,atlasHeight=2048;
   static constexpr float dpi=1.45f;
   std::vector<uint8_t> atlas,sheet;

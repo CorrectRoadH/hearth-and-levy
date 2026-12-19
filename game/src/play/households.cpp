@@ -11,6 +11,7 @@ std::string payment(const Agreement& a){
   return "No active terms";
 }
 std::string activity(const Resident& r,const Object& u){
+  if(r.visit.active()&&!r.agreement.active())return std::string(name(r.visit.action));
   if(u.inside&&!r.agreement.active())return "At home";
   if(u.enemy||u.swing>=0)return "In combat";
   if(military(u.kind))return "On watch";
@@ -37,7 +38,7 @@ void Council::overview(){
     guard+=military(w.objects[r.id].kind);
   }
   g.label(42,192,"HOUSEHOLDS");
-  label(224,"Residents",format("{} adults   /   {} children",t.adults.size(),children));
+  label(224,"Residents",format("{} adults   /   {} {}",t.adults.size(),children,children==1?"child":"children"));
   label(251,"Families housed",format("{} of {}",housed,t.families.size()),housed==int(t.families.size())?green:gold);
   label(278,"Missing meals",format("{} families",hungry),hungry?red:green);
   label(305,"Fear of raids",uneasy?format("{} families",uneasy):"Calm",uneasy?red:green);
@@ -78,17 +79,7 @@ void Council::residents(){
   auto& f=t.families[r->family];
   auto& a=r->agreement;
   auto& u=w.objects[r->id];
-  auto cycle=[this](int delta){
-    auto& adults=town().adults;
-    if(adults.empty())return;
-    int n=int(adults.size());
-    auto i=int(person()-adults.data());
-    pick(adults[(n+i+delta)%n].id);
-    if(follow)centre(world().objects[selected.front()].p);
-  };
-  button({42,180,33,36},"<",[cycle]{cycle(-1);});
-  button({358,180,33,36},">",[cycle]{cycle(1);});
-  g.text(218,196,format("{}   /   House {}",residentName(r->id),f.id),cream,Font::Button,Aln::Middle);
+  residentPicker(*r,180);
   g.text(217,230,format("{} of {}     {} selected",1+int(r-t.adults.data()),t.adults.size(),selected.size()),muted,Font::Tiny,Aln::Middle);
   label(262,r->job==Job::Auto?"Activity":name(r->job),activity(*r,u),gold);
   label(290,"Agreement",military(u.kind)?"Town watch":name(a.pact));
@@ -99,16 +90,15 @@ void Council::residents(){
   if(harvest(r->job)&&a.active())load=format("{} / {} {}",u.load,a.quota,name(a.good));
   label(374,"Carrying",load);
   divider(397);
-  g.label(42,421,"PERSONAL STORES");
-  for(int n=0;n<5;n++){
-    auto item=goods[n];float x=42+n*71.f;
-    g.text(x,449,name(item),muted,Font::Tiny);
-    g.text(x,472,std::to_string(r->possessions[item]),cream,Font::Button);
-  }
+  button({42,407,111,35},"Inventory",[this]{stores(Store::Personal);},false,"Personal belongings and clothes");
+  button({160,407,113,35},"Home",[this]{stores(Store::Home);},false,"Inspect the family chest");
+  button({280,407,111,35},"Life Skills",[this]{setPage(Page::Skills);},false,"See ranks, practice and inheritance   L");
+  button({42,450,169,35},"Clothing",[this]{setPage(Page::Clothing);},false,"Request clothing from a tailor");
+  button({222,450,169,35},"Farms",[this]{setPage(Page::Fields);},false,"Plan the next sowing");
   divider(495);
   label(521,"Family purse",format("{} coins   /   {} held",f.coins,f.held),gold);
-  label(548,"Household",format("{} meals   /   {} children",f.pantry,f.children.size()));
-  label(575,"Home",w.valid(f.house)?format("House {}",f.id):"Waiting for a home");
+  label(548,"Household",format("{} meals   /   {} {}",f.pantry,f.children.size(),f.children.size()==1?"child":"children"));
+  label(575,"Home",w.valid(f.house)?format("{} {}",objectName(w.objects[f.house].kind),f.id):"Waiting for a home");
   label(602,"Assigned work",r->freeUntil>w.tick?format("Own time   {}s",(r->freeUntil-w.tick+19)/tickRate):
                     std::string(name(r->choice)),green);
   std::vector<int> group=selected.empty()?std::vector<int>{r->id}:selected;
@@ -120,8 +110,8 @@ void Council::residents(){
     false,"Thirty seconds for personal work or household orders");
   button({281,627,110,36},"Explore",[this,group]{command({Verb::TimeOff,int(Job::Explore),0,{},group});},
     false,"Suggest an outing beyond the town. Fear can keep residents close.");
-  stepper({42,678,168,36},name(job),[this]{job=Job(job==Job::Build?int(Job::Archer):int(job)-1);},
-    [this]{job=Job(job==Job::Archer?1:int(job)+1);});
+  stepper({42,678,168,36},name(job),[this]{job=Job(job==Job::Build?int(Job::Cook):int(job)-1);},
+    [this]{job=Job(job==Job::Cook?1:int(job)+1);});
   button({221,678,80,36},"Assign",[this,group]{command({Verb::Assign,int(job),0,{},group});},true,
     "Reserve this role for the selection once current deliveries are home");
   button({309,678,82,36},"Release",[this,group]{command({Verb::Release,0,0,{},group});},false,"Return to the household schedule");
@@ -145,18 +135,21 @@ void Council::work(){
   g.label(42,335,"WORK");
   g.label(208,335,"PAY",brass,Aln::Middle);
   g.label(333,335,"BONUS",brass,Aln::Middle);
-  for(int i=1;i<int(Job::Explore);++i){
-    float y=367+(i-1)*36.f;
+  int first=workGroup?int(Job::Shepherd):1;
+  int end=workGroup?int(Job::Explore):int(Job::Shepherd);
+  for(int i=first;i<end;++i){
+    float y=367+(i-first)*36.f;
     Job j=Job(i);
     int base=j==Job::Build?1:j==Job::Trade?3:2;
     g.text(42,y,name(j),cream,Font::Bold);
-    g.text(208,y,format("{} coins",base+t.bonus[i]),gold,Font::Body,Aln::Middle);
+    g.text(208,y,format("{} coin{}",base+t.bonus[i],base+t.bonus[i]==1?"":"s"),gold,Font::Body,Aln::Middle);
     auto alter=[this,i](int delta){command({Verb::Pledge,i,std::clamp(town().bonus[i]+delta,0,5)});};
     stepper({276,y-14,115,28},std::to_string(t.bonus[i]),[alter]{alter(-1);},[alter]{alter(1);});
   }
-  divider(681);
-  label(707,"Reserved by the town",format("{} coins   /   {} meals",t.heldCoins,t.heldMeals));
-  g.text(42,738,"A bonus draws residents to new contracts.",muted);
-  g.text(42,760,"Existing terms stay fixed until settlement.",muted);
+  button({42,673,169,32},"Town & watch",[this]{workGroup=0;},!workGroup);
+  button({222,673,169,32},"Farms & crafts",[this]{workGroup=1;},workGroup);
+  divider(713);
+  label(733,"Reserved by the town",format("{} coins   /   {} meals",t.heldCoins,t.heldMeals));
+  g.text(42,763,"Bonuses attract workers to new contracts.",muted,Font::Tiny);
 }
 } // namespace battle::rts
