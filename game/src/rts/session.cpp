@@ -7,7 +7,7 @@ using namespace wire;
 Session::Session(){peers.fill(-1);}
 void Session::message(std::string text){status=std::move(text);notice=4;}
 bool Session::host(int requested,bool loopback){
-  if(mode!=Mode::Local || world)return false;
+  if(mode!=Mode::Local || world || restoring())return false;
   if(!io.listen(requested,loopback)){
     message("Could not host on this port. It may be in use.");return false;
   }
@@ -16,13 +16,14 @@ bool Session::host(int requested,bool loopback){
   return true;
 }
 bool Session::join(std::string addr,std::string player,Faction faction){
-  if(world||mode!=Mode::Local)return false;
+  if(world||mode!=Mode::Local||restoring())return false;
   if(!io.dial(addr)){message("Enter the host's IPv4 address, with an optional port.");return false;}
   profile_={Seat::Human,faction,1,std::move(player),false};
   mode=Mode::Connecting;deadline[0]=clock+9;message("Connecting to "+addr);
   return true;
 }
 void Session::leave(std::string reason){
+  recovery.reset();
   std::string name=local>=0&&local<players?settings.slots[local].name:"Player";
   community.reset();privateView={};incoming.clear();
   io.close();peers.fill(-1);deadline.fill(0);world.reset();chat.clear();
@@ -60,14 +61,18 @@ void Session::begin(bool settlement){
       world=std::make_unique<World>(settings,[](World& w){w.managed=true;});
     }
   }else world=std::make_unique<World>(settings);
-  batch.clear();journal.clear();accumulated=0;alpha=0;verified=0;
+  batch.clear();journal.clear();journalIds=0;lostHistory=false;accumulated=0;alpha=0;verified=0;
   paused=false;speed=1;leavers=0;status.clear();
 }
-bool Session::start(bool settlement){
-  if(!authority()||world)return false;
+bool Session::canStart(bool settlement){
+  if(!authority()||world||restoring())return false;
   if(!settlement&&settings.muster){message("Muster requires a Frontier town.");return false;}
   if(!settings.valid()){message("Add an opponent on a different team.");return false;}
   for(const auto& p:settings.slots)if(p.seat==Seat::Human&&!p.ready){message("Waiting for players to ready up.");return false;}
+  return true;
+}
+bool Session::start(bool settlement){
+  if(!canStart(settlement))return false;
   Writer beginMsg(settlement?Message::Found:Message::Begin);beginMsg.settings(settings);
   broadcast(beginMsg);begin(settlement);
   if(community)publish();
@@ -75,6 +80,7 @@ bool Session::start(bool settlement){
 }
 void Session::lobby(){
   if(!authority())return;
+  recovery.reset();
   community.reset();incoming.clear();
   world.reset();batch.clear();journal.clear();leavers=0;
   for(int i=1;i<players;i++)if(settings.slots[i].seat==Seat::Human)settings.slots[i].ready=false;
@@ -132,6 +138,7 @@ void Session::removed(int id){
   if(slot<=0)return;
   if(world){
     leavers|=(1<<slot);
+    if(community)lostHistory=true;
     if(community)std::erase_if(batch,[&](const Issued& order){return order.slot==slot;});
   }
   message(settings.slots[slot].name+" disconnected.");
@@ -152,7 +159,7 @@ void Session::turn(){
     leavers=0;
     for(auto& action:batch){
       auto error=community->request(action.slot,action.cmd);
-      if(error.empty())continue;
+      if(error.empty()){record(std::move(action));continue;}
       if(action.slot==local)message(error);
       else for(int i=0;i<int(peers.size());i++)if(peers[i]==action.slot){
         Writer alert(Message::Notice);alert.text(error);io.send(i,alert.data);
@@ -294,6 +301,7 @@ void Session::update(double seconds){
       else leave("Connection timed out.");
     }
   }
+  if(restoring()){restoreStep(false);return;}
   if(!world||paused||world->finished())return;
   accumulated+=seconds*speed;
   if(authority()){

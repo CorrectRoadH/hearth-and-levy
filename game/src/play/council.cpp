@@ -29,10 +29,12 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
   else if(start=="record"){page=Page::Households;showCivic=true;familyId=-1;}
   else if(start=="households"||start=="family"){page=Page::Households;familyId=start=="family"?-1:0;}
   else if(start=="help")page=Page::Help;
+  else if(start=="menu")page=Page::Menu;
   else if(start=="none")page=Page::None;
 }
 bool Council::playing()const{return session.world&&session.ledger()&&(session.authority()||session.verified);}
 void Council::enter(bool match){
+  confirmSave=false;saveMode.reset();
   offer={};
   viewControl.reset();
   showTip=false;

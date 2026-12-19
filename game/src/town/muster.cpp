@@ -64,43 +64,51 @@ Command column(const World &w, const TownView &town) {
 void Community::openMuster() {
   if (!w.config.muster || w.config.map != Map::Frontier || w.tick)
     return;
-  for (int i = 0; i < players; ++i) {
-    const auto &slot = w.config.slots[i];
-    if (!slot.active())
-      continue;
-    if (slot.bot())
-      request(i, {Verb::War, int(WarOrder::Consult)});
-    request(i, {Verb::WatchPlan, int(WatchRule::Guards), 42});
-    request(i, {Verb::WatchPlan, int(WatchRule::Archers), 18});
-    request(i, {Verb::Reserve, int(Resource::Kit), 8});
-  }
-  // Keep the real clock. Births, contracts, equipment wear, payroll and
-  // crop maturity all carry over to the first playable turn.
-  for (int n = 0; n < 12 * day && !w.finished(); ++n)
-    step();
+  MusterOpening opening;
+  while (!w.finished() && w.tick < musterTicks)
+    stepMuster(opening);
+}
 
-  std::array<Command, players> march;
-  for (int i = 0; i < players; ++i) {
-    if (w.sides[i].defeated >= 0)
-      continue;
-    auto &order = march[i];
-    order = column(w, towns[i]);
-    if (order.ids.empty())
-      continue;
-    auto ground = assembly(w, i, w.objects[order.ids.front()].p);
-    if (!ground) {
-      order.ids.clear();
-      continue;
+// Both new games and saved towns can run the opening in short slices. The
+// orders at dawn stay in this temporary state only until the troops arrive.
+void Community::stepMuster(MusterOpening &opening) {
+  auto &march = opening.march;
+  if (w.tick == 0) {
+    for (int i = 0; i < players; ++i) {
+      const auto &slot = w.config.slots[i];
+      if (!slot.active())
+        continue;
+      if (slot.bot())
+        request(i, {Verb::War, int(WarOrder::Consult)});
+      request(i, {Verb::WatchPlan, int(WatchRule::Guards), 42});
+      request(i, {Verb::WatchPlan, int(WatchRule::Archers), 18});
+      request(i, {Verb::Reserve, int(Resource::Kit), 8});
     }
-    order.p = *ground;
-    request(i, {Verb::Formation, int(Formation::Line)});
-    if (!request(i, order).empty())
-      order.ids.clear();
   }
-
-  // March in daylight, with a fixed deadline shorter than the field order.
-  for (int n = 0; n < 24 * tickRate && !w.finished(); ++n)
-    step();
+  // Keep the real clock. Births, contracts, wear, payroll and crop maturity
+  // all carry over to the first playable turn.
+  step();
+  if (w.tick == 12 * day) {
+    for (int i = 0; i < players; ++i) {
+      if (w.sides[i].defeated >= 0)
+        continue;
+      auto &order = march[i];
+      order = column(w, towns[i]);
+      if (order.ids.empty())
+        continue;
+      auto ground = assembly(w, i, w.objects[order.ids.front()].p);
+      if (!ground) {
+        order.ids.clear();
+        continue;
+      }
+      order.p = *ground;
+      request(i, {Verb::Formation, int(Formation::Line)});
+      if (!request(i, order).empty())
+        order.ids.clear();
+    }
+  }
+  if (w.tick != musterTicks)
+    return;
   for (int i = 0; i < players; ++i) {
     if (w.sides[i].defeated >= 0)
       continue;

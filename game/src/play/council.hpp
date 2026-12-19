@@ -51,6 +51,8 @@ class Council {
   int projectGroup=0,workGroup=0,plot=0;
   int fittingResident=0;
   bool roster=false,limitChosen=false;
+  bool confirmSave=false,hasSave=false;
+  std::optional<Mode> saveMode;
   int localRivals=1;
   std::array<std::vector<int>,4> controlGroups;
   int activeGroup=-1;
@@ -67,6 +69,7 @@ class Council {
   std::vector<Box> surfaces;
   Box map{};
   Page page=Page::Town;
+  std::filesystem::path smokeSave;
   int smokeHouse=0,smokeActor=0,smokeBefore=0;
   bool smokeEntered=false,smokeCollected=false;
   Point mouse{},down{},origin{};

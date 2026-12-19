@@ -30,6 +30,7 @@ std::string Community::settleTerms(int defender, int attacker, int tick) {
     return "The other town has withdrawn its demand.";
 
   stock -= notice.quantity;
+  host.war.demand[warIndex(notice.good)].available = stock;
   host.record(w.tick, Entry::PeaceTerms, notice.good, notice.quantity);
   host.war.incoming[attacker] = {};
   c.stage = WarStage::Collect;
@@ -37,7 +38,9 @@ std::string Community::settleTerms(int defender, int attacker, int tick) {
   c.pledged = notice.quantity;
   c.since = w.tick;
   c.until = w.tick + day;
-  reports[attacker].truceUntil[defender] = reports[defender].truceUntil[attacker] = w.tick + 2 * day;
+  const int until = w.tick + 2 * day;
+  reports[attacker].truceUntil[defender] = reports[defender].truceUntil[attacker] = until;
+  host.war.treaties[attacker] = {notice.good, notice.quantity, until};
   auto &side = w.sides[attacker];
   for (auto &r : claimant.adults) {
     if (r.post.duty != Duty::Expedition)
@@ -130,7 +133,10 @@ void Community::releaseTerms(int player) {
   if (!c.pledged)
     return;
   auto &defender = towns[c.rival];
-  defender.balance(w.sides[c.rival], c.reason) += c.pledged;
+  auto &stock = defender.balance(w.sides[c.rival], c.reason);
+  stock += c.pledged;
+  defender.war.demand[warIndex(c.reason)].available = stock;
+  defender.war.treaties[player].handover = Handover::Refunded;
   defender.record(w.tick, Entry::TermsRefund, c.reason, c.pledged);
   w.notify(c.rival, "Collection failed. The goods are back in town stores.", c.objective);
   c.pledged = 0;
@@ -170,6 +176,7 @@ void Community::collectTerms(int player, const std::vector<int> &party) {
     posting.spoils = std::min(c.pledged, WarCouncil::carryLimit);
     c.pledged -= posting.spoils;
   }
+  towns[c.rival].war.treaties[player].handover = Handover::Collected;
   w.notify(c.rival, "The envoys have collected the agreed supplies.", site->p);
   recall(player, WarOutcome::Treaty);
 }

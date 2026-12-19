@@ -15,7 +15,7 @@ add_library(strategy STATIC
   src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/ballistics.cpp src/rts/archery.cpp src/rts/director.cpp src/rts/digest.cpp)
 target_link_libraries(strategy PUBLIC tactics)
 
-add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp)
+add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp src/rts/town_save.cpp)
 target_link_libraries(multiplayer PUBLIC strategy ws2_32 iphlpapi)
 
 
@@ -161,6 +161,10 @@ if(BUILD_TESTING)
   add_test(NAME raid COMMAND test_raid)
   add_test(NAME direct_raid COMMAND test_raid --direct)
   set_tests_properties(raid direct_raid PROPERTIES TIMEOUT 90)
+
+  add_executable(test_town_save tests/test_town_save.cpp)
+  target_link_libraries(test_town_save PRIVATE multiplayer)
+  add_test(NAME town_save COMMAND test_town_save)
 
   add_executable(test_town_network tests/test_town_network.cpp)
   target_link_libraries(test_town_network PRIVATE multiplayer)

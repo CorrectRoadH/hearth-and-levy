@@ -22,6 +22,12 @@ std::string townName(const World &world, int slot) {
   const auto &side = world.config.slots[slot];
   return side.name.empty() ? std::string(name(side.faction)) : side.name;
 }
+std::string handoverText(const Treaty &t) {
+  const auto status = t.handover == Handover::Reserved ? "reserved for envoys"
+                      : t.handover == Handover::Collected ? "collected"
+                                                          : "returned to stores";
+  return format("{} {} {}", t.quantity, commodity(t.good), status);
+}
 std::string result(const WarCouncil &war) {
   switch (war.outcome) {
   case WarOutcome::Relieved:
@@ -169,10 +175,35 @@ void Council::warBanner() {
   const bool threat = c.threatened();
   const bool fighting = threat || c.declared();
   Mark emblem = fighting ? Mark::Swords : Mark::Shield;
+  // New demands, live petitions and expeditions take priority. Keep a
+  // receipt in the idle banner even after collection and the news fade.
+  int latest = -1, count = 0;
+  std::string terms;
+  if (!threat && (c.stage == WarStage::Peace || c.stage == WarStage::Shortage)) {
+    for (int i = 0; i < players; ++i) {
+      const auto &t = c.treaties[i];
+      if (!t.secondsLeft(w.tick))
+        continue;
+      if (latest < 0 || t.until > c.treaties[latest].until)
+        latest = i;
+      if (count++)
+        terms += "   /   ";
+      terms += format("{}   {}   {} s left", townName(w, i), handoverText(t), t.secondsLeft(w.tick));
+    }
+  }
   std::string title, detail;
   if (threat) {
     title = "War declared against us";
     detail = declarations(w, c);
+  } else if (latest >= 0) {
+    const auto &t = c.treaties[latest];
+    emblem = Mark::Laurel;
+    title = format("Raid truce with {}", townName(w, latest));
+    if (count > 1) {
+      const auto extra = format("    +{}", count - 1);
+      title = fit(title, 291 - g.length(extra, Font::Bold)) + extra;
+    }
+    detail = format("{}   /   {} s left", handoverText(t), t.secondsLeft(w.tick));
   } else {
     switch (c.stage) {
     case WarStage::Shortage:
@@ -234,6 +265,8 @@ void Council::warBanner() {
           centre(side().capital);
         },
         detail + "     /     Defend the town");
+  else if (latest >= 0)
+    hit(box, {}, terms + "   /   Manual orders still apply.");
   else if (c.rival >= 0 && c.stage != WarStage::Recover)
     hit(
         box,

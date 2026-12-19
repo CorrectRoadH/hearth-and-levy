@@ -237,6 +237,12 @@ void treaty(bool failure, bool afterPickup) {
   check(!settle(s, 0, 1, n.tick).empty() && stock == n.quantity - 1, "overdrawn settlement");
   stock = initial;
   check(settle(s, 0, 1, n.tick).empty(), "funded terms refused");
+  const auto &defence = s.host.view(0).war;
+  const auto &terms = defence.treaties[1];
+  check(terms.good == n.good && terms.quantity == n.quantity && terms.handover == Handover::Reserved &&
+            terms.until == s.w.tick + 2 * Community::day && terms.secondsLeft(s.w.tick) == 240 &&
+            defence.demand[warIndex(n.good)].available == stock && !s.c.treaties[0].until,
+        "signed terms did not update the supplying town exclusively");
   check(!settle(s, 0, 1, n.tick).empty() && s.c.stage == Collect && !s.host.view(0).war.threatened() &&
             s.c.pledged == n.quantity && stock == initial - n.quantity && !s.c.delivered,
         "double charge or instant credit");
@@ -274,6 +280,11 @@ void treaty(bool failure, bool afterPickup) {
   s.roundTrip();
   check(stock == initial - ((failure && !afterPickup) ? 0 : n.quantity) && !s.c.carried && !s.c.pledged,
         "seller refund crossed collection boundary");
+  const bool refund = failure && !afterPickup;
+  check(terms.handover == (refund ? Handover::Refunded : Handover::Collected) &&
+            terms.quantity == n.quantity && defence.demand[warIndex(n.good)].available == stock &&
+            terms.secondsLeft(terms.until - 1) == 1 && !terms.secondsLeft(terms.until),
+        "defender receipt, current stock or truce expiry incorrect");
   check(s.c.delivered == (failure ? 0 : n.quantity) && s.c.delivered == s.w.sides[1].stock[2],
         "treaty cargo credited incorrectly");
   s.seconds(100);

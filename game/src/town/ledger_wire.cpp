@@ -81,6 +81,13 @@ void writeCouncil(Writer& s, const WarCouncil& c) {
     s.integer(n.tick);
     if(n.tick){ s.byte(int(n.good)); s.byte(n.quantity); }
   }
+  int signedWith=0;
+  for(int i=0;i<players;++i)if(c.treaties[i].until)signedWith|=1<<i;
+  s.byte(signedWith);
+  for(const auto& treaty:c.treaties)if(treaty.until) {
+    s.byte(int(treaty.good)); s.byte(treaty.quantity);
+    s.integer(treaty.until); s.byte(int(treaty.handover));
+  }
   s.byte(int(c.reason)); s.byte(c.rival+1);
   if (c.rival >= 0) { s.byte(int(c.site)); s.point(c.objective); }
   s.integer(c.serial); s.integer(c.since); s.integer(c.until); s.byte(c.approved);
@@ -105,6 +112,17 @@ WarCouncil readCouncil(Reader& r, int tick, int limit) {
       n.good=Resource(r.byte()); n.quantity=r.byte();
       if(warIndex(n.good)<0||!n.quantity||n.quantity>WarCouncil::termsLimit)throw Error{};
     }
+  }
+  const int signedWith=r.byte();
+  if(signedWith>=(1<<players))throw Error{};
+  for(int i=0;i<players;++i)if(signedWith&(1<<i)) {
+    auto& treaty=c.treaties[i];
+    treaty.good=Resource(r.byte()); treaty.quantity=r.byte();
+    treaty.until=bounded(r,tick+2*Community::day); treaty.handover=Handover(r.byte());
+    if(warIndex(treaty.good)<0||!treaty.quantity||treaty.quantity>WarCouncil::termsLimit||
+       treaty.until<=2*Community::day||treaty.handover>=Handover::Count||
+       (treaty.until<=tick&&treaty.handover==Handover::Reserved)||
+       (treaty.until>tick&&c.incoming[i].tick))throw Error{};
   }
   c.reason=Resource(r.byte()); c.rival=int(r.byte())-1;
   if(c.rival>=players||(c.reason!=Resource::Count&&!c.cause())||

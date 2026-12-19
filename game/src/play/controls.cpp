@@ -68,7 +68,7 @@ void Council::recallGroup(int slot){
 
 void Council::setPage(Page next){
   if(next!=Page::War)offer={};
-  if(page!=next)showTip=false;
+  if(page!=next){showTip=false;confirmSave=false;}
   manoeuvre=Verb::Go;
   if(next!=Page::Inventory){bag.menu={};bag.building=0;}
   if(next!=Page::Projects)plan=Kind::Count;
@@ -218,7 +218,12 @@ void Council::rightClick(Point p){
       id?world().objects[id].p:clampToMap(ground(p)),selected});
 }
 void Council::key(int v){
+  if(session.restoring()){
+    if(v==VK_ESCAPE)session.cancelRestore();
+    return;
+  }
   if(v==VK_ESCAPE){
+    if(confirmSave){confirmSave=false;return;}
     if(offer.confirming){offer.confirming=false;return;}
     if(manoeuvre!=Verb::Go){manoeuvre=Verb::Go;return;}
     if(bag.menu.active()){bag.menu={};return;}

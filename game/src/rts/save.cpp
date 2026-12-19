@@ -1,11 +1,12 @@
 #include "session.hpp"
-#include <fstream>
+#include "save_file.hpp"
 namespace battle::rts {
 using namespace wire;
 // A compact solo save contains the initial map and the ordered human inputs.
 // Rebuild off to the side and check the digest before replacing a live match.
 bool Session::save(const std::filesystem::path& path){
-  if(online()||!world||world->managed||world->finished()||world->tick>tickRate*3600*6 || journal.size()>100000){
+  if(world&&world->managed)return saveTown(path);
+  if(online()||!world||world->finished()||world->tick>saves::maxTicks||journal.size()>100000){
     message("Saving is available during local skirmishes.");return false;
   }
   try{
@@ -14,30 +15,22 @@ bool Session::save(const std::filesystem::path& path){
     for(const auto& entry:journal){
       file.integer(entry.tick);file.command(entry.order.cmd);
     }
-    std::filesystem::create_directories(path.parent_path());
-    auto temp=path;temp+=".tmp";
-    std::ofstream out(temp,std::ios::binary|std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(file.data.data()),std::streamsize(file.data.size()));
-    out.close();
-    if(!out)throw Error{};
-    std::filesystem::rename(temp,path);
+    saves::write(path,file.data);
     message("Skirmish saved.");return true;
   }catch(...){message("Could not write the skirmish save.");return false;}
 }
 bool Session::load(const std::filesystem::path& path){
-  if(online()||(world&&world->managed))return false;
+  if(!authority()||restoring()||(online()&&world))return false;
   try{
-    auto size=std::filesystem::file_size(path);
-    if(size>48u*1024*1024||size<16)throw Error{};
-    Bytes raw(size);
-    std::ifstream in(path,std::ios::binary);
-    if(!in.read(reinterpret_cast<char*>(raw.data()),std::streamsize(size)))throw Error{};
+    auto raw=saves::read(path);
     Reader file(raw);
+    if(file.type==Message::TownSave)return stageTown(file)&&restoreStep(true);
+    if(online()||(world&&world->managed))return false;
     if(file.type!=Message::Save)throw Error{};
     auto options=file.settings();
     const uint32_t end=file.integer();const uint64_t check=file.hash();
     uint32_t count=file.integer();
-    if(end>tickRate*3600*6||count>100000||!options.valid())throw Error{};
+    if(end>saves::maxTicks||count>100000||!options.valid())throw Error{};
     std::vector<JournalEntry> actions;
     for(uint32_t i=0;i<count;i++){
       auto tick=file.integer();
@@ -57,6 +50,6 @@ bool Session::load(const std::filesystem::path& path){
     world=std::move(restored);journal=std::move(actions);
     batch.clear();accumulated=alpha=0;speed=1;paused=true;
     message("Restored. Press Space to resume.");return true;
-  }catch(...){message("No compatible skirmish save was found.");return false;}
+  }catch(...){recovery.reset();message("No compatible save was found.");return false;}
 }
 } // namespace battle::rts

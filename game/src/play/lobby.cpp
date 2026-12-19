@@ -1,10 +1,27 @@
 #include "council.hpp"
 #include <stdexcept>
+#include <cstdlib>
 
 namespace battle::rts {
 using namespace ink;
 using std::format;
 namespace {
+std::filesystem::path townSlot(Mode mode){
+  static const auto folder=[]()->std::filesystem::path{
+    wchar_t* value=nullptr;
+    size_t chars=0;
+    if(_wdupenv_s(&value,&chars,L"LOCALAPPDATA")||!value)return {};
+    const std::unique_ptr<wchar_t,decltype(&std::free)> root(value,&std::free);
+    if(chars<2)return {};
+    return std::filesystem::path(root.get())/"iso-battle"/"saves";
+  }();
+  if(folder.empty())return {};
+  return folder/(mode==Mode::Host?"hosted.town":"local.town");
+}
+bool savedTown(const std::filesystem::path& file){
+  std::error_code error;
+  return std::filesystem::is_regular_file(file,error);
+}
 void nextFaction(Slot& p){p.faction=Faction((int(p.faction)+1)%int(Faction::Count));}
 }
 
@@ -100,6 +117,27 @@ void Council::lobby(){
              mode==Mode::Connecting?"Connecting":"Town lobby";
   g.text(188,y+89,headingText,cream,Font::Large);
   g.rect({117,y+139,465,1},line);
+  if(session.restoring()){
+    const int percent=session.restorePercent();
+    g.mark(Mark::Castle,{350,y+281},70,gold);
+    g.text(350,y+360,session.mustering()?"Mustering the watch":"Restoring your town",cream,Font::Large,Aln::Middle);
+    g.rect({150,y+419,400,7},line);
+    if(percent)g.rect({150,y+419,4.f*percent,7},gold);
+    g.text(350,y+461,format("{}%",percent),muted,Font::Bold,Aln::Middle);
+    button({190,y+606,320,46},"Cancel",[this]{session.cancelRestore();});
+    return;
+  }
+  if(saveMode!=mode){
+    saveMode=mode;
+    hasSave=session.authority()&&savedTown(smokeSave.empty()?townSlot(mode):smokeSave);
+  }
+  if(hasSave&&session.authority()){
+    button({451,y+64,131,46},mode==Mode::Host?"Resume LAN":"Resume",[this,mode]{
+      if(session.restoreTown(smokeSave.empty()?townSlot(mode):smokeSave))hits.clear();
+      else saveMode.reset();
+    },false,mode==Mode::Host?"Each player must return to the same seat, faction and team and ready up.":
+                            "Continue your last local town with its saved rules.");
+  }
   if(mode==Mode::Local){
     auto field=[this](Box b,const std::string& value,Field edit){
       g.rect(b,0x0d181b,.97f);g.border(b,focus==edit?gold:line);
@@ -150,7 +188,7 @@ void Council::lobby(){
     button({117,y+636,319,50},format("{}   /   {} towns",s.muster?"Muster armies":"Start local game",localRivals+1),[this,changeName]{
       changeName();
       configureLocalRivals(session.settings,localRivals);
-      session.start();
+      session.startFromLobby();
     });
     button({451,y+636,131,50},"Quit",[]{open=false;});
     g.text(117,y+710,"On LAN, choose players or AI for each seat in the lobby.",dim,Font::Tiny);
@@ -201,7 +239,7 @@ void Council::lobby(){
   matchRules(y+527);
   button({117,y+649,139,48},"Leave",[this]{limitChosen=false;session.leave();});
   button({271,y+649,311,48},host?"Begin match":own.ready?"Ready   /   Undo":"Ready up",[this,host]{
-    if(host)session.start();
+    if(host)session.startFromLobby();
     else{auto p=session.settings.slots[session.local];p.ready=!p.ready;session.ready(p);}
   },true);
 }
@@ -234,13 +272,28 @@ void Council::help(){
   }
 }
 void Council::menu(){
-  heading("Match",Mark::Cog,356);
+  const bool canSave=session.authority()&&!world().finished();
+  heading("Match",Mark::Cog,canSave?405.f:356.f);
   label(197,"Connection",session.online()?session.authority()?"Hosting":"Guest":"Local");
   button({42,228,349,38},"Back to town",[this]{setPage(Page::None);},true);
   button({42,277,349,38},"Controls",[this]{setPage(Page::Help);});
-  button({42,326,349,38},session.authority()?"Return everyone to lobby":"Leave match",[this]{
+  if(canSave){
+    const bool lan=session.mode==Mode::Host;
+    button({42,326,349,38},confirmSave?"Replace previous save?":lan?"Save LAN town":"Save town",[this]{
+      const auto mode=session.mode;
+      const auto file=smokeSave.empty()?townSlot(mode):smokeSave;
+      if(file.empty()){session.message("No local save folder is available.");return;}
+      if(!confirmSave&&savedTown(file)){confirmSave=true;return;}
+      confirmSave=false;
+      session.save(file);
+      saveMode.reset();
+    },confirmSave,confirmSave?"Click again to replace the save, or press Escape to cancel.":
+        lan?"Save all towns. Rejoin the host in the same seats to continue.":"Resume from the main menu.");
+  }
+  const float exitY=canSave?424.f:375.f;
+  button({42,exitY-49,349,38},session.authority()?"Return everyone to lobby":"Leave match",[this]{
     if(session.authority())session.lobby();else session.leave();page=Page::Town;
   });
-  button({42,375,349,38},"Exit game",[]{open=false;});
+  button({42,exitY,349,38},"Exit game",[]{open=false;});
 }
 } // namespace battle::rts

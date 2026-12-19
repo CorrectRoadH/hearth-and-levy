@@ -14,6 +14,7 @@ class Session {
   bool join(std::string address,std::string player,Faction faction);
   void leave(std::string reason={});
   bool start(bool settlement=true);
+  bool startFromLobby();
   const TownView* ledger()const{
     if(!world||!world->managed)return nullptr;
     return community?&community->view(local):&privateView;
@@ -27,6 +28,13 @@ class Session {
   void update(double seconds);
   bool save(const std::filesystem::path& file);
   bool load(const std::filesystem::path& file);
+  // The lobby restores a town over several frames. The synchronous load
+  // entry point uses the same validation and is useful for headless hosts.
+  bool restoreTown(const std::filesystem::path& file);
+  bool restoring()const{return recovery!=nullptr;}
+  bool mustering()const{return recovery&&recovery->fresh;}
+  int restorePercent()const;
+  void cancelRestore();
   bool authority() const{return mode==Mode::Local||mode==Mode::Host;}
   bool online() const{return mode!=Mode::Local;}
   int port() const{return io.port();}
@@ -44,6 +52,29 @@ class Session {
  private:
   struct JournalEntry{int tick;Issued order;};
   std::vector<JournalEntry> journal;
+  static constexpr size_t orderLimit=500000;
+  static constexpr size_t idLimit=8u*1024*1024;
+  struct Recovery {
+    Settings settings;
+    std::unique_ptr<World> world;
+    std::unique_ptr<Community> community;
+    std::vector<JournalEntry> actions;
+    size_t next=0,ids=0;
+    Community::MusterOpening opening;
+    int end=0;
+    uint64_t check=0;
+    bool hosted=false,fresh=false;
+  };
+  std::unique_ptr<Recovery> recovery;
+  size_t journalIds=0;
+  bool lostHistory=false;
+  void record(Issued&&);
+  bool saveTown(const std::filesystem::path&);
+  bool canStart(bool settlement);
+  bool stageTown(wire::Reader&);
+  bool stageWorld(std::unique_ptr<Recovery>);
+  bool restoreSeats(const Recovery&);
+  bool restoreStep(bool all);
   Transport io;
   std::array<int,8> peers;
   std::array<double,8> deadline{},lastChat{};

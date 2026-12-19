@@ -11,6 +11,9 @@ public:
   static void found(World&);
   static bool errandEligible(const Resident&,const Object&,const Errand&);
   explicit Community(World&);
+  static constexpr int musterTicks=12*day+24*tickRate;
+  struct MusterOpening{std::array<Command,players> march;};
+  void stepMuster(MusterOpening&);
   void openMuster();
   std::string request(int player,const Command&);
   void step();

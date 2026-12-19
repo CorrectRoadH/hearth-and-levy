@@ -62,12 +62,16 @@ struct Pair {
     pump([&] { return guest.mode == Mode::Guest; });
     check(guest.local == 1 && guest.settings.muster && guest.settings.map == Map::Frontier,
           "guest cannot see the opening");
-    check(!host.start(), "advanced a town before guest consent");
+    check(!host.startFromLobby(), "advanced a town before guest consent");
     auto profile = guest.settings.slots[1];
     profile.ready = true;
     guest.ready(profile);
     pump([&] { return host.settings.slots[1].ready; });
-    check(host.start(), "muster did not begin");
+    check(host.startFromLobby() && host.mustering() && !host.world, "muster did not begin");
+    host.update(0.);
+    check(!guest.world && host.mustering(), "guest received a partial muster");
+    host.cancelRestore();
+    check(!host.world && !host.mustering() && host.startFromLobby(), "cancel and restart muster");
     pump([&] { return guest.verified > 0; });
     check(guest.verified == 1 && guest.world->tick == opening && host.world->tick == opening,
           "guest replayed the buildup or skipped the first view");

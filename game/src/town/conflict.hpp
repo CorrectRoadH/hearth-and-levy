@@ -65,6 +65,16 @@ struct WarNotice {
   }
   bool operator==(const WarNotice &) const = default;
 };
+// The supplying town learns only when its own goods are handed over
+// or returned. The envoys' route and eventual arrival stay private.
+enum class Handover : uint8_t { Reserved, Collected, Refunded, Count };
+struct Treaty {
+  Resource good = Resource::Count;
+  int quantity = 0, until = 0;
+  Handover handover = Handover::Reserved;
+  int secondsLeft(int now) const { return (std::max(0, until - now) + tickRate - 1) / tickRate; }
+  bool operator==(const Treaty &) const = default;
+};
 struct WarCouncil {
   static constexpr int minimumForce = 2, marchPay = 2, carryLimit = 6, termsLimit = 2 * carryLimit;
   WarPolicy policy = WarPolicy::Consult;
@@ -73,6 +83,7 @@ struct WarCouncil {
   WarOutcome outcome = WarOutcome::None;
   std::array<WarDemand, warGoods.size()> demand{};
   std::array<WarNotice, players> incoming{}; // Only declarations against this town.
+  std::array<Treaty, players> treaties{}; // Last terms supplied to each rival.
   Resource reason = Resource::Count;
   int rival = -1;
   Kind site = Kind::Count;

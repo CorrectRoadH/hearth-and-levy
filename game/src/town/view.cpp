@@ -6,7 +6,7 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=18;
+constexpr int ledgerVersion=19;
 int bounded(Reader &r, int maximum) {
   auto x = r.integer();
   if (x > uint32_t(maximum))
@@ -194,7 +194,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   if(t.war.rival>=0&&(!opponent(t.war.rival)||
       (w.config.fog&&!w.sight[player].at(t.war.objective))))throw Error{};
   for(int seat=0;seat<players;++seat)
-    if(t.war.incoming[seat].tick&&!opponent(seat))throw Error{};
+    if((t.war.incoming[seat].tick||t.war.treaties[seat].until)&&!opponent(seat))throw Error{};
   for (auto *list : {&w.actors, &w.structures, &w.sources}) {
     for (int key : *list)
       w.objects[key].hp = 0;

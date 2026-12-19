@@ -17,10 +17,40 @@ void Council::smoke(HWND window,int frame){
     SendMessageW(window,WM_RBUTTONUP,0,at);
   };
   auto require=[](bool ok,const char* error){if(!ok)throw std::runtime_error(error);};
+  if((!frame&&playing()&&page==Page::Menu&&session.mode==Mode::Local)||smokeBefore==-16){
+    const float y=(g.height-740)*.5f;
+    if(!frame){
+      smokeBefore=-16;
+      smokeSave=std::filesystem::temp_directory_path()/
+        ("iso-battle-smoke-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())+".town");
+      require(!std::filesystem::exists(smokeSave),"Save test requires an empty slot");
+      smokeActor=world().tick;
+      click(201,344);return;
+    }
+    if(frame==1){
+      require(std::filesystem::exists(smokeSave),"Save from match menu");
+      click(200,345);return;
+    }
+    if(frame==2){require(confirmSave,"Confirm before overwriting");key(VK_ESCAPE);return;}
+    if(frame==3){
+      require(!confirmSave&&page==Page::Menu,"Cancel overwrite");
+      click(175,391);return;
+    }
+    if(frame==4){
+      require(!playing()&&hasSave,"Saved slot available in lobby");
+      click(515,y+88);return;
+    }
+    require(frame<600,"Restore timeout");
+    if(session.restoring())return;
+    require(playing()&&session.paused&&world().tick==smokeActor,"Restored the wrong town");
+    std::filesystem::remove(smokeSave);smokeSave.clear();
+    smokeComplete=true;return;
+  }
   if((!frame&&session.settings.muster&&!viewControl.active()&&
       (session.mode==Mode::Local||session.mode==Mode::Host))||smokeBefore==-15){
     auto& s=session.settings;
     if(!playing()){
+      if(session.mustering())return;
       const bool hosting=session.mode==Mode::Host;
       const float y=(g.height-740)*.5f,row=y+(hosting?527:465);
       if(!frame){smokeBefore=-15;click(443,row+42);return;}

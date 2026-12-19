@@ -61,6 +61,14 @@ struct Settlement {
       return;
     }
     check(!war.threatened(), "incoming declaration survived settlement");
+    const auto &terms = war.treaties[0];
+    check(terms.good == offer.good && terms.quantity == offer.quantity &&
+              terms.until == offer.tick + 2 * Community::day,
+          "guest received no receipt or the wrong truce");
+    if (terms.handover == Handover::Collected && !loaded)
+      loaded = w.tick;
+    check(terms.handover == (loaded ? Handover::Collected : Handover::Reserved),
+          "guest handover status regressed");
     if (!accepted) {
       int receipts = 0;
       for (const auto &entry : t.history)
@@ -155,6 +163,8 @@ struct Settlement {
       std::printf("Host demand %d, collected %d, delivered %d, amount %d.\n", offer.tick, loaded, returned,
                   offer.quantity);
     } else {
+      check(loaded > offer.tick && !s.ledger()->war.treaties[0].secondsLeft(s.world->tick),
+            "guest missed collection or expiry");
       check(s.verified == unsigned(s.world->tick + 1), "skipped a private treaty snapshot");
       std::printf("Guest reserved %d of %d at %d, %u private views.\n", offer.quantity, before, offer.tick,
                   s.verified);

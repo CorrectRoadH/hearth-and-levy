@@ -107,7 +107,7 @@ The heat map uses a scale per clip. It shows motion and changing occlusion, incl
 
 ## Town systems
 
-The [host](game/src/rts/session.cpp) controls time, visibility, construction, work, trade, meals, births and combat. Guests send orders over TCP. The host checks ownership before applying an order and limits what each guest can see. Each player receives their own household accounts. Town saves are still in development. The earlier skirmish rules and replay saves remain available through `Session::start(false)`.
+The [host](game/src/rts/session.cpp) controls time, visibility, construction, work, trade, meals, births and combat. Guests send orders over TCP. The host checks ownership before applying an order and limits what each guest can see. Each player receives their own household accounts. The earlier skirmish rules and replay saves remain available through `Session::start(false)`.
 
 Run one of these commands from the repository root. For a LAN game, run the first command on the host and the second on the guest, replacing the example address with the host's address. The third command starts a local town.
 
@@ -116,6 +116,18 @@ Run one of these commands from the repository root. For a LAN game, run the firs
 .\build\bin\Release\battle.exe --join 192.168.1.8:27770
 .\build\bin\Release\battle.exe --screen town
 ```
+
+### Continue a town
+
+Use **Escape** to close the current panel, then **Escape** to open Match. Choose **Save town** or **Save LAN town**. Click again to replace an existing save. The host has a separate file for each mode under `%LOCALAPPDATA%\iso-battle\saves`. Keep the hosted file on the host PC. It contains orders from every player.
+
+* For local play, choose **Resume** on the main menu.
+* For LAN play, choose **Host on LAN**. Players should join in the original order with the same names, factions, seats and teams. Have everyone ready up, then choose **Resume LAN**. The host verifies the lobby choices. As in a new LAN match, player names are self-reported. Play with people you trust.
+* **Escape** cancels the load. The host rebuilds the town from its starting rules and accepted orders, verifies the result, then sends each guest their private view. The restored game starts paused. The host presses **Space** to continue.
+
+Save before anyone disconnects and after all players have left first person. Let queued orders run for a turn first. The current build supports up to six hours of game time including the Muster opening, 500,000 orders and 8,388,608 selected unit IDs across the match. Saves require compatible game builds.
+
+### Town controls
 
 | Town control | What it opens |
 | --- | --- |
@@ -143,6 +155,8 @@ The smaller starts give you eight adults in four households. On Frontier you beg
 Houses have beds and limited storage. A delivery from town reserves goods until a resident collects them and enters the house. Recall cancels an errand and returns reserved goods. Residents also go indoors to sleep and change clothes. A day lasts 120 seconds. Children mature after three days. The host defaults to eight Life Skill ranks per resident, three per skill and a 35% chance per parent to pass on a rank. Inherited ranks count towards the same limits. Use `--skill-cap 8 --rank-cap 3 --inheritance 35` to adjust these settings.
 
 Farms grow wheat, barley and peas. Cooks reserve seed for another crop. Sheep supply wool for cloth. Prices and demand reflect stock, production, household needs and orders. Each garment keeps its fit, condition, pattern and dye. The inventory uses portraits rendered from the clothing models. TreeGen grows the plants around homes and in fields.
+
+The war council tracks a negotiated truce separately for each rival. The defending town can see the agreed quantity, time remaining and whether the goods are reserved, collected by envoys or returned to stores. A truce ends that raid. Manually issued attack orders stay in force.
 
 ### Households and the town watch
 
@@ -228,6 +242,7 @@ The input checks use a hidden game window. They exercise lobby and council contr
 .\build\bin\Release\battle.exe --screen town --time 145 --smoke --spp 2 --size 1460 900
 .\build\bin\Release\battle.exe --screen town --time 145 --panel family --smoke --size 1460 900
 .\build\bin\Release\battle.exe --screen town --panel projects --smoke --size 1460 900
+.\build\bin\Release\battle.exe --screen town --time 145 --panel menu --smoke --size 1460 900
 .\build\bin\Release\test_raid.exe
 .\build\bin\Release\battle.exe --screen architecture --model house --variants
 ```
