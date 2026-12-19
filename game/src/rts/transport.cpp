@@ -62,17 +62,21 @@ struct Peer {
     }
     output.clear();sent=0;
   }
-  void receive(int peer,std::vector<Transport::Packet>& events){
-    // Leave other sockets and rendering time even if this peer is flooding.
+  void receive(int peer,std::vector<Transport::Packet>& events,bool fromHost){
+    // A single 20 Hz town view can span several frames. Drain queued
+    // fragments together on a guest, bounded by the existing backlog.
+    // Keep the smaller per-peer command budget on a listening host.
     uint8_t buffer[16384];
-    for(int j=0;j<4;j++){
+    const int reads=fromHost?int(backlogLimit/sizeof(buffer)):4;
+    for(int j=0;j<reads;j++){
+      if(fromHost&&input.size()+sizeof(buffer)>backlogLimit)break;
       int n=recv(socket.fd,reinterpret_cast<char*>(buffer),sizeof(buffer),0);
       if(n<=0){
         if(n==0||WSAGetLastError()!=WSAEWOULDBLOCK)fail=true;
         break;
       }
       input.insert(input.end(),buffer,buffer+n);
-      if(n<int(sizeof(buffer)))break;
+      if(!fromHost&&n<int(sizeof(buffer)))break;
     }
     if(input.size()>backlogLimit){fail=true;return;}
     size_t parsed=0;
@@ -187,7 +191,7 @@ std::vector<Transport::Packet> Transport::poll(){
         events.push_back({idx,Status::Connected,{}});
         p.fresh=false;
       }
-      p.flush();p.receive(idx,events);
+      p.flush();p.receive(idx,events,!state->listener);
     }
     if(p.fail){
       events.push_back({idx,Status::Closed,{}});

@@ -17,6 +17,109 @@ void Council::smoke(HWND window,int frame){
     SendMessageW(window,WM_RBUTTONUP,0,at);
   };
   auto require=[](bool ok,const char* error){if(!ok)throw std::runtime_error(error);};
+  if((!frame&&session.settings.muster&&!viewControl.active()&&
+      (session.mode==Mode::Local||session.mode==Mode::Host))||smokeBefore==-15){
+    auto& s=session.settings;
+    if(!playing()){
+      const bool hosting=session.mode==Mode::Host;
+      const float y=(g.height-740)*.5f,row=y+(hosting?527:465);
+      if(!frame){smokeBefore=-15;click(443,row+42);return;}
+      if(frame==1){
+        require(s.map==Map::Frontier&&!s.muster,"Leave the muster preset");
+        click(529,row+42);return;
+      }
+      require(s.map==Map::Frontier&&s.muster,"Select Muster");
+      if(hosting){smokeComplete=true;return;}
+      require(localRivals==3,"Two teams of two");
+      click(297,y+655);return;
+    }
+    if(session.paused){key(VK_SPACE);smokeBefore=-15;return;}
+    if(smokeActor==0){
+      smokeBefore=-15;
+      require(world().config.muster&&world().tick>=Community::day*12,"Muster warm start");
+      require(!controlGroups[1].empty()&&!controlGroups[2].empty()&&
+              controlGroups[0].size()==controlGroups[1].size()+controlGroups[2].size(),
+              "Groups for infantry, archers and the whole army");
+      require(selected==controlGroups[0]&&formationVisible(),"Player can command deployed soldiers");
+      smokeActor=1;
+      SendMessageW(window,WM_SYSKEYDOWN,'3',1<<29);SendMessageW(window,WM_SYSKEYUP,'3',1<<29);return;
+    }
+    if(smokeActor==1){
+      require(selected==controlGroups[2],"Select deployed archers");
+      for(auto id:selected)require(world().objects[id].kind==Kind::Bowman,"Mixed archer group");
+      key(VK_F4);smokeActor=2;return;
+    }
+    if(smokeActor==2){
+      require(side().formation==Formation::Loose,"Set formation in the field");
+      SendMessageW(window,WM_SYSKEYDOWN,'1',1<<29);SendMessageW(window,WM_SYSKEYUP,'1',1<<29);smokeActor=3;return;
+    }
+    if(smokeActor==3){
+      require(selected==controlGroups[0],"Return to entire field army");
+      key(VK_HOME);smokeActor=4;return;
+    }
+    require(distance({float(screen.cam.target[0]),float(screen.cam.target[2])},side().capital)<2,
+            "Return to town after mobilisation");
+    smokeComplete=true;return;
+  }
+  if((!frame&&!playing()&&page==Page::War&&session.authority())||smokeBefore==-7){
+    const bool host=session.mode==Mode::Host;
+    const float y=(g.height-740)*.5f;
+    const float row=y+(host?527:465);
+    auto& s=session.settings;
+    if(!frame){smokeBefore=-7;click(443,row+42);return;}
+    if(frame==1){require(s.map==Map::Frontier,"Choose Frontier");click(265,row+91);return;}
+    if(frame==2){require(s.limit==80,"Small town limit");click(327,row+91);return;}
+    if(frame==3){require(s.limit==120,"Medium town limit");click(387,row+91);return;}
+    if(frame==4){require(s.limit==200,"Large town limit");click(498,row+91);return;}
+    if(frame==5){require(!s.fog,"Reveal map");click(498,row+91);return;}
+    if(frame==6){
+      require(s.fog,"Restore fog");
+      if(host){
+        for(int i=1;i<players;++i)require(s.slots[i].seat==Seat::Open,"Open LAN guest seat");
+        smokeComplete=true;return;
+      }
+      require(localRivals==s.count()-1,"Initial local rivals");
+      click(330,y+605);return;
+    }
+    if(frame==7){require(localRivals==2,"Two local rivals");click(269,y+605);return;}
+    if(frame==8){require(localRivals==1,"One local rival");click(392,y+605);return;}
+    if(frame==9){require(localRivals==3,"Three local rivals");click(290,y+660);return;}
+    require(playing()&&world().config.map==Map::Frontier&&world().config.limit==200&&
+            world().config.count()==players,"Four-town Frontier start");
+    for(int i=1;i<players;++i){
+      const auto& seat=world().config.slots[i];
+      require(seat.seat==Seat::Normal&&seat.team==(s.slots[0].team+i)%players,"Independent rival town");
+    }
+    smokeComplete=true;return;
+  }
+  if(playing()&&((!frame&&viewControl.active()&&smokeBefore==-11)||smokeBefore==-14)){
+    const auto& e=town().errand;
+    if(!frame){
+      require(hud&&e.kind==ErrandKind::Build&&e.stage==ErrandStage::Offered,"No early building request");
+      smokeBefore=-14;smokeActor=screen.subject;
+      const auto& u=world().objects[smokeActor];
+      require(interaction(world(),u,screen.lens.yaw,screen.lens.pitch)==e.site,"Look at the foundation first");
+      const auto& r=*town().find(smokeActor);
+      smokeHouse=r.earned;
+      key('J');return;
+    }
+    if(frame<6)return;
+    require(e.resident==smokeActor&&(e.active()||e.stage==ErrandStage::Paid),"Volunteer as the controlled worker");
+    if(frame==6){
+      require(e.active()&&e.reserved()&&errandTarget(),"Fund and mark a first-person request");
+      SendMessageW(window,WM_KEYDOWN,'E',0);return;
+    }
+    if(e.stage==ErrandStage::Paid){
+      SendMessageW(window,WM_KEYUP,'E',0);
+      require(e.progress==e.goal&&!e.reserved()&&town().find(smokeActor)->earned>=smokeHouse+e.reward,
+              "Complete construction and pay the family");
+      require(std::ranges::count_if(town().history,[&](const Statement& h){
+        return h.reason==Entry::BonusPaid&&h.resident==smokeActor&&h.coins==e.reward;
+      })==1,"Pay the direct worker once");
+      smokeComplete=true;return;
+    }
+    require(frame<250,"No first-person building progress");return;
+  }
   if(playing()&&((frame==0&&viewControl.active())||smokeBefore==-4)){
     // One displayed frame per 1/60 s, through the same host tick and the
     // same UI hit testing as a player. No changes to the simulated people.
@@ -83,6 +186,219 @@ void Council::smoke(HWND window,int frame){
         smokeComplete=true;break;
     }
     return;
+  }
+  if(playing()&&((!frame&&page==Page::Households&&showCivic)||smokeBefore==-13)){
+    if(!frame){
+      require(town().household(familyId)&&town().families.size()>1,"Read a family record");
+      smokeBefore=-13;smokeHouse=familyId;click(375,239);return;
+    }
+    if(frame==1){
+      require(showCivic&&town().household(familyId)&&familyId!=smokeHouse,"Next family record");
+      click(56,239);return;
+    }
+    if(frame==2){
+      require(familyId==smokeHouse,"Stable household ID");
+      click(107,193);return;
+    }
+    if(frame==3){
+      require(!showCivic&&familyId==smokeHouse,"Open this household");
+      click(334,444);return;
+    }
+    if(frame==4){
+      require(showCivic&&familyId==smokeHouse,"Trust opens the correct household");
+      click(303,193);return;
+    }
+    if(frame==5){
+      require(page==Page::Leader,"Return to town leader");
+      click(235,631);return;
+    }
+    require(showCivic&&page==Page::Households&&town().household(familyId),"Review town duties");
+    const auto& a=town().household(familyId)->civic;
+    if(town().leader.duties&&frame==6){
+      require(a.duty,"Review selects a household with duty");
+      smokeActor=a.pardoned;
+      click(121,752);return;
+    }
+    if(frame==7)require(!a.duty&&a.pardoned==smokeActor+1,"Pardon only the selected household");
+    smokeComplete=true;return;
+  }
+  if(playing()&&((!frame&&page==Page::Leader)||smokeBefore==-12)){
+    const auto& l=town().leader;
+    if(!frame){
+      require(!l.resident&&person(),"Leader candidate");
+      smokeBefore=-12;smokeActor=person()->id;
+      click(122,281);return;
+    }
+    switch(frame){
+      case 1:require(l.resident==smokeActor,"Appoint the selected resident");click(132,394);return;
+      case 2:require(l.goal==TownGoal::Food,"Choose food goal");click(173,502);return;
+      case 3:require(l.style==LeadershipStyle::Reward,"Reward completed shifts");click(194,570);return;
+      case 4:require(l.reward==3,"Raise reward");click(376,570);return;
+      case 5:require(l.tax==5,"Set earnings tax");click(261,502);return;
+      case 6:require(l.style==LeadershipStyle::Compel,"Compulsory shifts");click(215,670);return;
+      case 7:require(l.penalty==Penalty::Fine,"Household fine");click(330,670);return;
+      case 8:require(l.penalty==Penalty::Duty,"Extra duty");click(98,670);return;
+      case 9:require(l.penalty==Penalty::Warning,"Restore warnings");click(349,502);return;
+      case 10:require(l.entrusted()&&l.rate()<=5&&l.budget.reserve>0,"Delegate within limits");click(83,502);return;
+      case 11:require(l.style==LeadershipStyle::Persuade,"Persuade residents");click(125,193);return;
+      case 12:require(page==Page::Town,"Return to overview");click(304,193);return;
+      case 13:require(page==Page::Leader&&l.resident==smokeActor,"Find the named leader");click(307,282);return;
+      case 14:require(!l.resident,"Dismiss town leader");click(122,281);return;
+      default:require(l.resident==smokeActor,"Reappoint leader");smokeComplete=true;return;
+    }
+  }
+  if(playing()&&smokeBefore==-11){
+    const auto& e=town().errand;
+    if(!frame){
+      require(page==Page::Town&&e.stage==ErrandStage::Offered,"Start at a live town errand");
+      smokeHouse=e.serial;
+      require(errandTarget().has_value(),"Errand site in sight");
+      click(325,662);return;
+    }
+    if(frame==1){
+      require(e.serial==smokeHouse&&e.stage==ErrandStage::Offered,"Locate without accepting");
+      require(page==Page::Town&&hud&&!bag.menu.active(),"Town errand shortcut available");
+      key('J');
+      require(std::ranges::any_of(events,[](const Input& eKey){return eKey.event==WM_KEYDOWN&&eKey.key=='J';}),
+              "Win32 did not queue the errand key");
+      return;
+    }
+    if(frame==2){
+      if(e.serial!=smokeHouse||!e.active()||!town().find(e.resident)||e.reserved()<=0)
+        throw std::runtime_error(std::format("Fund town errand {} (stage {}, resident {}, held {}). {}",
+          e.serial,int(e.stage),e.resident,e.reserved(),session.notice>0?session.status:"No host notice"));
+      smokeActor=e.resident;
+      click(325,627);return;
+    }
+    if(frame==3){
+      require(e.active()&&e.resident==smokeActor&&page==Page::Town,"Track the assigned resident");
+      click(325,662);return;
+    }
+    require(!e.active()&&!e.reserved(),"Release the errand bonus");smokeComplete=true;return;
+  }
+  if(playing()&&((page==Page::Watch&&!roster&&!frame)||smokeBefore==-9)){
+    const auto& orders=town().watch;
+    if(!frame){smokeBefore=-9;SendMessageW(window,WM_KEYDOWN,VK_SHIFT,0);}
+    if(frame<8){require(orders.guards==frame*5,"Guard increments of five");click(376,339);return;}
+    if(frame<12){
+      require(orders.guards==40&&orders.archers==(frame-8)*5,"Archer increments of five");
+      click(376,390);return;
+    }
+    if(frame==12){require(orders.guards==40&&orders.archers==20,"Large watch order");click(276,339);return;}
+    if(frame==13){
+      require(orders.guards==35,"Lower watch minimum by five");
+      click(376,339);SendMessageW(window,WM_KEYUP,VK_SHIFT,0);return;
+    }
+    require(orders.guards==40&&orders.archers==20,"Restore watch order");
+    smokeComplete=true;return;
+  }
+  if(playing()&&((page==Page::Watch&&roster&&!frame)||smokeBefore==-8)){
+    const auto box=formationBox();
+    if(!frame){smokeBefore=-8;click(90,655);return;}
+    if(frame==1){
+      require(formationVisible(),"Formation selector");
+      for(int id:selected)require(canCommand(id),"Watch selection must exclude envoys and couriers");
+      click(box.x+165,box.y+53);return;
+    }
+    if(frame==2){require(side().formation==Formation::Column,"Column formation");key(VK_F3);return;}
+    if(frame==3){require(side().formation==Formation::Square,"Square shortcut");click(box.x+165,box.y+96);return;}
+    if(frame==4){require(side().formation==Formation::Loose,"Loose formation");key(VK_F1);return;}
+    auto save=[&](WPARAM digit){
+      SendMessageW(window,WM_KEYDOWN,VK_CONTROL,0);key(digit);SendMessageW(window,WM_KEYUP,VK_CONTROL,0);
+    };
+    auto clearSelection=[&]{
+      for(float z=148;z<g.height-170;z+=30)for(float x=455;x<g.width-275;x+=30){
+        Point p=g.ui({float(int(x*g.scale)),float(int(z*g.scale))});
+        if(!covered(p)&&!under(p)){click(x,z);return;}
+      }
+      throw std::runtime_error("No empty ground to deselect");
+    };
+    const auto groups=groupBox();
+    if(frame==5){
+      require(side().formation==Formation::Line,"Line shortcut");
+      if(selected.empty()){
+        for(const auto& r:town().adults)require(!canCommand(r.id),"Select available soldiers");
+        smokeComplete=true;return;
+      }
+      save('1');return;
+    }
+    if(frame==6){
+      require(controlGroups[0]==selected&&page==Page::Watch,"Save all soldiers without switching panels");
+      click(210,655);return;
+    }
+    if(frame==7){if(!selected.empty())save('2');return;}
+    if(frame==8){require(controlGroups[1]==selected,"Save guard group");click(330,655);return;}
+    if(frame==9){if(!selected.empty())save('3');return;}
+    if(frame==10){require(controlGroups[2]==selected,"Save archer group");key('1');return;}
+    if(frame==11){require(page==Page::Town,"Plain number opens town");clearSelection();return;}
+    if(frame==12){
+      require(selected.empty(),"Clear military selection");
+      SendMessageW(window,WM_SYSKEYDOWN,'1',1<<29);SendMessageW(window,WM_SYSKEYUP,'1',1<<29);
+      return;
+    }
+    if(frame==13){
+      require(!selected.empty()&&selected==controlGroups[0]&&page==Page::None,"Alt+1 selects soldiers");
+      click(groups.x+190,groups.y+48);return;
+    }
+    if(frame==14){
+      require(controlGroups[3]==selected,"Save with empty group button");
+      context(groups.x+190,groups.y+48);return;
+    }
+    if(frame==15){require(controlGroups[3].empty(),"Clear a group");clearSelection();return;}
+    if(frame==16){require(selected.empty(),"Deselect bound soldiers");click(groups.x+34,groups.y+48);return;}
+    if(frame==17){require(!selected.empty()&&selected==controlGroups[0],"Select with group button");key('G');return;}
+    if(frame==18){click(330,258);return;}
+    require(page==Page::Watch&&roster&&activeGroup==0,"Inspect selected group");
+    smokeComplete=true;return;
+  }
+  if(playing()&&((!frame&&page==Page::War&&offer.attacker>=0)||smokeBefore==-10)){
+    if(!frame){
+      smokeBefore=-10;smokeActor=offer.attacker;smokeHouse=offer.notice.tick;
+      click(126,475);return;
+    }
+    const auto& raid=town().war.incoming[smokeActor];
+    if(frame==1){
+      require(raid.tick==smokeHouse,"An initial offer must not pay the demand");
+      if(town().balance(side(),raid.good)<raid.quantity){
+        require(!offer.confirming,"Terms require town stock");smokeComplete=true;return;
+      }
+      require(offer.confirming,"Review the reservation");click(126,475);return;
+    }
+    if(frame==2){
+      require(!offer.confirming&&raid.tick==smokeHouse,"Cancel terms without payment");
+      click(126,475);return;
+    }
+    if(frame==3){
+      require(offer.confirming&&raid.tick==smokeHouse,"Confirm the same demand");
+      click(310,475);return;
+    }
+    require(!raid.tick&&!offer.confirming,"Settle this raid");smokeComplete=true;return;
+  }
+  if(playing()&&((page==Page::War&&frame==0)||smokeBefore==-5||smokeBefore==-6)){
+    auto& war=town().war;
+    if(!frame)smokeBefore=-5;
+    if(!frame&&needsWarConsent()){
+      smokeBefore=-6;click(123,730);return;
+    }
+    if(smokeBefore==-6){
+      if(frame==1){require(war.approved,"Approve household petition");click(123,730);return;}
+      if(frame==2)require(war.outcome==WarOutcome::Recalled&&!war.approved,"Recall expedition");
+      frame-=2;
+    }
+    if(!frame){click(220,650);return;}
+    if(frame==1){require(war.policy==WarPolicy::Delegate,"Delegate war decisions");click(335,650);return;}
+    if(frame==2){require(war.policy==WarPolicy::Defend,"Defend the town");click(95,650);return;}
+    if(frame==3){require(war.policy==WarPolicy::Consult,"Restore consultation");click(335,258);return;}
+    if(frame==4){require(page==Page::Watch&&roster,"War council to roster");click(216,258);return;}
+    if(frame==5){require(page==Page::War,"Roster to war council");key('G');return;}
+    if(frame==6){
+      require(page==Page::Watch&&!roster,"Return to watch orders");
+      SendMessageW(window,WM_KEYDOWN,VK_SHIFT,0);key('G');SendMessageW(window,WM_KEYUP,VK_SHIFT,0);
+      return;
+    }
+    if(frame==7){require(page==Page::War,"War council shortcut");click(285,390);return;}
+    require(page==Page::Market&&good==Resource::Ore,"Trade scarce ore");
+    smokeComplete=true;return;
   }
   if(playing()&&page==Page::Trader&&(frame==0||smokeBefore<0)){
     auto& m=town().market;
@@ -172,7 +488,7 @@ void Council::smoke(HWND window,int frame){
     return;
   }
   switch(frame){
-    case 0:if(!playing())click(290,g.height*.5f+274);break;
+    case 0:if(!playing())click(290,g.height*.5f+290);break;
     case 1:require(playing(),"Failed to start a town from the lobby");key('3');break;
     case 2:require(page==Page::Contracts,"Contracts panel");click(209,229);break;
     case 3:require(town().charter==Charter::Wages,"Charter input");click(376,475);break;

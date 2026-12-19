@@ -71,10 +71,11 @@ std::string_view name(Resource r){return std::array{"Food"sv,"Wood"sv,"Stone"sv,
  "Wool"sv,"Cloth"sv,"Hide"sv,"Leather"sv,"Dye"sv,"Wheat"sv,"Barley"sv,"Peas"sv,"Hat"sv,"Shirt"sv,"Legwear"sv,"Boots"sv}[int(r)];}
 std::string_view name(Task task){return std::array{"Idle"sv,"Moving"sv,"Advancing"sv,"Patrolling"sv,"Holding"sv,
  "Gathering"sv,"Returning goods"sv,"Building"sv,"Trading"sv,"Attacking"sv,"Taking shelter"sv,"Shearing"sv,"Sowing"sv}[int(task)];}
-std::string_view name(Map map){return std::array{"Plains"sv,"Ridge"sv,"Crossroads"sv}[int(map)];}
+std::string_view name(Map map){return std::array{"Plains"sv,"Ridge"sv,"Crossroads"sv,"Frontier"sv}[int(map)];}
 std::string_view objective(Map map){
   return std::array{"Open grasslands and two trading posts."sv,"Rocky passes guard the richest veins."sv,
-   "Four trading posts flank a wooded centre."sv}[int(map)];
+   "Four trading posts flank a wooded centre."sv,
+   "Established towns compete over scarce timber and ore."sv}[int(map)];
 }
 bool needsCharter(Kind k){return k==Champion||k==Workshop||k==Ram;}
 bool trains(Kind b,Kind u){
@@ -91,7 +92,7 @@ std::string price(const Stock& cost){
 }
 int Settings::count() const {return int(std::ranges::count_if(slots,&Slot::active));}
 bool Settings::valid()const{
-  if(!skills.valid()||map>=Map::Count||(limit!=80 && limit!=120 && limit!=200)||slots[0].seat!=Seat::Human)return false;
+  if((muster&&map!=Map::Frontier)||!skills.valid()||map>=Map::Count||(limit!=80 && limit!=120 && limit!=200)||slots[0].seat!=Seat::Human)return false;
   bool rival=false;
   for(auto& seat:slots){
     if(seat.seat>=Seat::Count||seat.faction>=Faction::Count||seat.team<0||seat.team>=players||seat.name.size()>18)return false;

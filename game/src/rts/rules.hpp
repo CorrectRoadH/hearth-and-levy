@@ -12,7 +12,7 @@ constexpr float tickSeconds = 1.f/tickRate, edge = 80.f;
 constexpr int maxObjects=65000;
 enum class Faction : uint8_t { Medieval, Rome, Greek, Count };
 enum class Seat : uint8_t { Open, Human, Easy, Normal, Hard, Closed, Count };
-enum class Map : uint8_t { Plains, Ridge, Crossroads, Count };
+enum class Map : uint8_t { Plains, Ridge, Crossroads, Frontier, Count };
 // Stock retains the four original skirmish slots. Town ore and equipment are
 // physical goods. Neither is a currency or a legal index into Stock.
 enum class Resource : uint8_t { Food, Wood, Stone, Gold, Ore, Kit, Wool, Cloth, Hide, Leather, Dye, Wheat, Barley, Peas, Hat, Shirt, Legwear, Boots, Count };
@@ -27,7 +27,7 @@ enum class Task : uint8_t { Idle, Move, AttackMove, Patrol, Guard, Gather, Depos
 enum class Verb : uint8_t { Go, AttackMove, Patrol, Hold, Stop, Target, Build, Train, Research, Cancel, Rally,
   Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation, Project, Pledge, Assign, Release,
   Reserve, Charter, TimeOff, TradePolicy, Plan, CancelPlan, Offer, Withdraw, TakeOffer, Commission, ClearCommission,
-  CropPlan, Allocate, SwapGarment, Household, WatchPlan, WallLine, TradeOffice, Possess, Direct, Relinquish };
+  CropPlan, Allocate, SwapGarment, Household, WatchPlan, WallLine, TradeOffice, Possess, Direct, Relinquish, War, Errand, Leadership };
 enum class Formation : uint8_t { Line, Column, Square, Loose };
 struct Slot {
   Seat seat=Seat::Open;
@@ -54,9 +54,13 @@ struct Settings {
   int limit=120;
   bool fog=true;
   bool rich=false;
+  bool muster=false; // Frontier start with a trained watch in the field.
   SkillRules skills;
   bool valid() const;
   int count() const;
+  // The public map layout supplies scouting routes. No owner, building
+  // or information about occupancy is attached to a starting region.
+  std::array<Point,players> startingRegions() const;
 };
 struct Spec {
   std::string_view name;

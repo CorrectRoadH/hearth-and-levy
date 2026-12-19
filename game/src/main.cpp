@@ -42,6 +42,17 @@ LRESULT CALLBACK onEvent(HWND window, UINT message, WPARAM w, LPARAM l) {
       }
       break;
     }
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+    case WM_SYSCHAR:
+      // Only the town's Alt+number shortcuts. Other system keys, including
+      // Alt+F4, still go to the default window procedure.
+      if (w >= '1' && w <= '4' && (l & (1 << 29))) {
+        if (message == WM_SYSKEYDOWN && !(l & (1 << 30)))
+          events.push_back({message, w, {}});
+        return 0;
+      }
+      break;
     case WM_KEYDOWN:
       if (!(l & (1 << 30))) events.push_back({message, w, {}});
       return 0;

@@ -82,24 +82,36 @@ void Council::market(){
       [this,market]{command({Verb::Sell,int(good),amount,{},{market}});},false,
       "Send goods to the trading post. The buyer's payment travels back.",market>0);
   }
+  const bool frontier=world().config.map==Map::Frontier;
   auto own=m.listings[session.local];
   button({42,619,349,36},own.serial?format("Withdraw {} {} at {} each",own.quantity,name(own.good),own.price):
     format("List {} {} at {} each",amount,name(good),ask),
     [this,market,own]{
       if(own.serial)command({Verb::Withdraw,0,own.serial,{},{market}});
       else command({Verb::Offer,int(good),amount,{},{market},false,ask});
-    },false,"Reserve public goods for players who have discovered this market",market>0);
-  g.label(42,682,"OTHER TOWNS");
+    },false,own.serial?"Return the listed goods to town stores.":
+            frontier?"Post a public offer. Towns at war cannot trade with each other.":
+                     "Reserve public goods for players who have discovered this market",market>0);
+  g.label(42,682,frontier?"EXCHANGE BOARD":"OTHER TOWNS");
+  const bool atWar=t.war.declared()||t.war.threatened();
+  if(frontier||atWar)g.text(42,702,atWar?"Trade with towns at war with us is suspended.":
+    "Public offers reveal no troop positions.",atWar?gold:muted,Font::Tiny);
   std::vector<int> slots;
   for(int i=0;i<players;i++)if(i!=session.local&&m.listings[i].serial)slots.push_back(i);
   if(slots.empty()){
-    g.text(42,716,"No offers from discovered markets.",muted);
-    g.text(42,753,market?"Scout to meet more trading partners.":"Complete a market to send traders.",gold);
+    g.text(42,frontier||atWar?729.f:716.f,frontier?"No offers available.":"No offers from discovered markets.",muted);
+    g.text(42,753,!market?"Complete a market to send traders.":
+      frontier?"List goods or buy from the trading post.":"Scout to meet more trading partners.",gold);
   }else{
     int i=slots[partner%slots.size()];
     auto lot=m.listings[i];
     auto text=world().config.slots[i].name;
-    g.text(42,717,format("{}   /   {} {}",text,lot.quantity,name(lot.good)),cream,Font::Bold);
+    if(text.empty())text=name(world().config.slots[i].faction);
+    const auto units=format("   /   {} {}",lot.quantity,name(lot.good));
+    const auto seller=fit(text,349-g.length(units,Font::Bold));
+    const float y=frontier||atWar?724.f:717.f;
+    g.text(42,y,seller+units,cream,Font::Bold);
+    if(seller!=text)hit({42,y-11,349,22},{},text);
     button({42,741,109,33},"Next offer",[this]{++partner;},false,{},slots.size()>1);
     button({160,741,231,33},format("Collect for {} coins",lot.quantity*lot.price),
       [this,i,market,lot]{command({Verb::TakeOffer,i,lot.serial,{},{market}});},true,
@@ -182,18 +194,26 @@ void Council::accounts(){
     auto& h=t.history[i];
     float y=370+n*50.f;
     auto title=h.resident?residentName(h.resident):"Town";
-    g.text(42,y,format("{}   /   {}",title,name(h.reason)),cream,Font::Bold);
-    if(h.coins)g.text(390,y,format("{} coins",h.coins),gold,Font::Bold,Aln::Right);
+    const auto coinsText=h.coins?format("{} coin{}",h.coins,h.coins==1?"":"s"):std::string{};
+    auto activity=h.reason==Entry::CivicDuty?(h.quantity?"Extra shift owed":"Extra shift served"):name(h.reason);
+    g.text(42,y,fit(format("{}   /   {}",title,activity),338-g.length(coinsText,Font::Bold)),cream,Font::Bold);
+    if(h.coins)g.text(390,y,coinsText,gold,Font::Bold,Aln::Right);
     std::string detail=h.family?format("House {}",h.family):"Town";
     if(h.otherFamily)detail+=format(" to {}",h.otherFamily);
     if(h.ticket)detail+=format("   #{}",h.ticket);
-    if(h.quantity){
+    // Errand progress can be seconds, work ticks, health or goods. Its
+    // bonus is a coin movement, never a second inventory transaction.
+    const bool payment=h.reason==Entry::PostedPay||h.reason==Entry::ReturnedPay||h.reason==Entry::BonusPaid||
+                       h.reason==Entry::TreasuryTax||h.reason==Entry::CivicFine||h.reason==Entry::CivicReward||
+                       h.reason==Entry::CivicDuty;
+    if(h.quantity&&!payment){
       auto action=h.reason==Entry::Built||h.reason==Entry::Repaired;
       if(action)detail+=format("   {:.1f}s on site",h.quantity*tickSeconds);
       else if(h.reason!=Entry::Wages)detail+=format("   {} {}",h.quantity,name(h.good));
     }
-    g.text(42,y+20,detail,muted,Font::Tiny);
-    g.text(390,y+20,format("{}s ago",(world().tick-h.tick)/tickRate),dim,Font::Tiny,Aln::Right);
+    const auto ago=format("{}s ago",(world().tick-h.tick)/tickRate);
+    g.text(42,y+20,fit(detail,338-g.length(ago,Font::Tiny),Font::Tiny),muted,Font::Tiny);
+    g.text(390,y+20,ago,dim,Font::Tiny,Aln::Right);
     if(h.resident&&world().valid(h.resident))
       hit({42,y-11,350,44},[this,id=h.resident]{pick(id);},"Inspect this resident");
   }

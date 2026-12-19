@@ -165,7 +165,11 @@ void Community::shoot(Object &u, int held) {
   seconds = ticks * tickSeconds;
   const float eye = heightAt(u.p.x, u.p.z) + eyeHeight(u) - .065f;
   const float end = eye + speed * std::sin(u.lookPitch) * seconds - 4.905f * seconds * seconds;
-  w.missiles.push_back({u.owner, u.id, 0, w.tick, w.tick + ticks, 0, u.p,
-                        clampToMap(u.p + dir * (flatSpeed * seconds)), false, draw, eye, end});
+  Missile shot{u.owner, u.id, 0, w.tick, w.tick + ticks, 0, u.p,
+               clampToMap(u.p + dir * (flatSpeed * seconds)), false};
+  shot.draw = draw;
+  shot.startHeight = eye;
+  shot.endHeight = end;
+  w.missiles.push_back(shot);
 }
 } // namespace battle::rts

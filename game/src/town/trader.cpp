@@ -27,28 +27,12 @@ std::string Community::tradeOffice(int player, const Command &c) {
   return {};
 }
 
-// Only the host knows the common post's balances. Offers from other towns
-// must first be discovered, and a funded lot can be claimed by just one cart.
 TradeRequest Community::guidedTrade(int player, const TownView &t, int purse) const {
   const auto &m = t.market;
   const auto &side = w.sides[player];
   const bool defence = m.office.abroad(TradePolicy::Defence);
   auto buy = [&](Resource good, int need) -> TradeRequest {
-    if (need <= 0 || purse <= 0)
-      return {};
-    const int postPrice = post.quote(good, true);
-    int units = std::min({need, 18, post.stock[good], purse / postPrice});
-    TradeRequest pick{good, units, true};
-    int best = units ? postPrice : 26;
-    for (int i = 0; i < players; i++) {
-      const auto &lot = m.listings[i];
-      if (i == player || !lot.serial || lot.good != good || lot.price > best || lot.quantity > need ||
-          !w.valid(lot.market) || lot.price * lot.quantity > purse)
-        continue;
-      pick = {good, lot.quantity, true, i, lot.serial};
-      best = lot.price;
-    }
-    return pick;
+    return purchase(player, t, good, need, purse);
   };
   // An immediate food shortfall takes precedence under all three policies.
   if (side.stock[0] < int(t.adults.size())) {

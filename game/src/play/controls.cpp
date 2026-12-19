@@ -1,7 +1,74 @@
 #include "council.hpp"
 
 namespace battle::rts {
+// Bindings are local selection shortcuts. They contain only resident IDs,
+// never snapshot pointers, and issue no orders to the host on their own.
+bool Council::ownSoldier(int id)const{
+  const auto& w=world();
+  return w.valid(id)&&w.objects[id].owner==session.local&&military(w.objects[id].kind);
+}
+bool Council::onDelivery(const Resident& r)const{
+  return r.post.spoils||(r.post.duty==Duty::Expedition&&envoysOut());
+}
+bool Council::canCommand(int id)const{
+  if(!ownSoldier(id))return false;
+  const auto& u=world().objects[id];
+  auto* r=town().find(id);
+  const auto& e=town().errand;
+  if(e.active()&&e.kind==ErrandKind::Escort&&e.resident==id)return false;
+  return r&&u.active()&&!u.controlled()&&town().control.resident!=id&&!u.load&&
+         !r->visit.active()&&!onDelivery(*r);
+}
+void Council::refreshGroups(){
+  for(auto& group:controlGroups)
+    std::erase_if(group,[this](int id){return !ownSoldier(id);});
+  // Temporary duties keep the binding but cannot block the entire squad's order.
+  if(activeGroup>=0){
+    std::erase_if(selected,[this](int id){return !canCommand(id);});
+    if(selected.empty())activeGroup=-1;
+  }
+}
+void Council::saveGroup(int slot){
+  if(world().finished()||side().defeated>=0)return;
+  std::vector<int> members;
+  for(int id:selected)
+    if(canCommand(id)&&members.size()<maxSelection)members.push_back(id);
+  if(members.empty()){
+    session.message("Select available soldiers to save a group.");
+    return;
+  }
+  controlGroups[slot]=std::move(members);
+  activeGroup=selected==controlGroups[slot]?slot:-1;
+}
+void Council::recallGroup(int slot){
+  if(world().finished()||side().defeated>=0)return;
+  const auto& group=controlGroups[slot];
+  if(group.empty()){
+    session.message(std::format("Select soldiers and press Ctrl + {} to save this group.",slot+1));
+    return;
+  }
+  std::vector<int> available;
+  Point sum{};
+  for(int id:group)if(canCommand(id)){
+    available.push_back(id);
+    sum=sum+world().objects[id].p;
+  }
+  if(available.empty()){
+    session.message("No soldiers in this group are available for orders.");
+    return;
+  }
+  if(activeGroup==slot&&selected==available)centre(sum*(1.f/float(available.size())));
+  selected=std::move(available);
+  site=selected.front();
+  activeGroup=slot;
+  follow=drag=mapDrag=pan=false;
+  if(page!=Page::Watch||!roster)setPage(Page::None);
+  else manoeuvre=Verb::Go;
+}
+
 void Council::setPage(Page next){
+  if(next!=Page::War)offer={};
+  if(page!=next)showTip=false;
   manoeuvre=Verb::Go;
   if(next!=Page::Inventory){bag.menu={};bag.building=0;}
   if(next!=Page::Projects)plan=Kind::Count;
@@ -11,6 +78,7 @@ void Council::setPage(Page next){
 }
 void Council::pick(int id,bool extend){
   if(!world().valid(id))return;
+  activeGroup=-1;
   site=id;
   const auto* r=town().find(id);
   if(!r){if(!extend)selected.clear();follow=false;return;}
@@ -89,6 +157,7 @@ void Council::select(Point p,bool extend){
     if(!extend)plan=Kind::Count;
     return;
   }
+  activeGroup=-1;
   if(distance(p,down)<6){
     if(int id=under(p)){
       pick(id,extend);
@@ -112,6 +181,7 @@ void Council::select(Point p,bool extend){
   Box b{std::min(p.x,down.x),std::min(p.z,down.z),std::abs(p.x-down.x),std::abs(p.z-down.z)};
   for(auto& r:town().adults){
     const auto& o=world().objects[r.id];
+    if(onDelivery(r))continue;
     if(o.active()&&b.has(project(o.p,.8f))&&std::ranges::find(selected,r.id)==selected.end()&&selected.size()<maxSelection)
       selected.push_back(r.id);
   }
@@ -149,6 +219,7 @@ void Council::rightClick(Point p){
 }
 void Council::key(int v){
   if(v==VK_ESCAPE){
+    if(offer.confirming){offer.confirming=false;return;}
     if(manoeuvre!=Verb::Go){manoeuvre=Verb::Go;return;}
     if(bag.menu.active()){bag.menu={};return;}
     if(focus!=Field::None){focus=Field::None;return;}
@@ -161,6 +232,14 @@ void Council::key(int v){
     return;
   }
   if(!playing())return;
+  if(v>='1'&&v<='4'&&keys[VK_CONTROL]){
+    if(hud)saveGroup(v-'1');
+    return;
+  }
+  if(v>=VK_F1&&v<=VK_F4&&formationVisible()){
+    command({Verb::Formation,v-VK_F1});
+    return;
+  }
   if(v==VK_TAB){hud=!hud;plan=Kind::Count;bag.menu={};}
   if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
   if(v>='1'&&v<='9')setPage(Page(v-'0'));
@@ -168,8 +247,12 @@ void Council::key(int v){
   if(v=='L')setPage(Page::Skills);
   if(v=='U')openFamily(0);
   if(v=='T')setPage(Page::Trader);
-  if(v=='V'&&person())viewControl.request(person()->id);
-  if(v=='G'){roster=false;setPage(Page::Watch);}
+  if(v=='J'&&hud&&page!=Page::Menu&&!bag.menu.active())errandKey();
+  if(v=='V'&&person()){
+    if(onDelivery(*person()))session.message("Wait for this soldier to finish the delivery.");
+    else viewControl.request(person()->id);
+  }
+  if(v=='G'){roster=false;setPage(keys[VK_SHIFT]?Page::War:Page::Watch);}
   if(v=='P'&&!selected.empty()){setPage(Page::None);manoeuvre=Verb::Patrol;follow=false;}
   if(v==VK_HOME){follow=false;centre(side().capital);}
   if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
@@ -179,11 +262,19 @@ void Council::key(int v){
   if(v=='R'&&!selected.empty())command({Verb::Release,0,0,{},selected});
 }
 void Council::input(const Input& e){
+  if(e.event==WM_KEYDOWN&&e.key=='J'&&hud&&viewControl.active()&&playing()){
+    errandKey();
+    return;
+  }
   if(viewControl.input(e)){
     drag=mapDrag=pan=false;keys.fill(false);
     return;
   }
-  if(e.event==WM_KILLFOCUS){drag=mapDrag=pan=false;keys.fill(false);return;}
+  if(e.event==WM_KILLFOCUS){drag=mapDrag=pan=false;keys.fill(false);offer={};return;}
+  if(e.event==WM_SYSKEYDOWN){
+    if(playing()&&hud&&e.key>='1'&&e.key<='4')recallGroup(int(e.key-'1'));
+    return;
+  }
   if(e.event==WM_CHAR&&focus!=Field::None&&!playing()){
     auto& str=focus==Field::Address?address:nickname;
     if(e.key==VK_BACK){
@@ -220,6 +311,7 @@ void Council::input(const Input& e){
     return;
   }
   if(e.event==WM_CHAR)return;
+  if(e.event==WM_MOUSEMOVE)showTip=true;
   mouse=g.ui(e.at);
   if(e.event==WM_LBUTTONDOWN){
     focus=Field::None;
@@ -261,10 +353,18 @@ void Council::input(const Input& e){
 }
 void Council::move(float dt){
   if(!playing())return;
-  std::erase_if(selected,[this](int id){return !world().valid(id)||!town().find(id);});
+  refreshGroups();
+  // A selected party can agree to terms or collect supplies between
+  // frames. A single courier remains inspectable while on the road.
+  const bool multi=selected.size()>1;
+  std::erase_if(selected,[this,multi](int id){
+    const auto* r=town().find(id);
+    return !world().valid(id)||!r||(multi&&onDelivery(*r));
+  });
   int before=screen.subject;
   if(viewControl.update(dt)){
     if(!before){
+      activeGroup=-1;
       selected={screen.subject};
       keys.fill(false);drag=mapDrag=pan=follow=false;
       manoeuvre=Verb::Go;plan=Kind::Count;bag.menu={};

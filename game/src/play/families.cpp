@@ -4,23 +4,28 @@ namespace battle::rts {
 using namespace ink;
 using std::format;
 namespace {
-std::string needs(const Family &f, const HouseholdStock &stock) {
+struct HouseholdNotice {
+  std::string_view text;
+  Colour colour;
+};
+HouseholdNotice needs(const Family &f, const HouseholdStock &stock) {
   if (!f.house)
-    return "Needs a home";
+    return {"Needs a home", gold};
   if (f.hunger)
-    return "Missing meals";
+    return {"Missing meals", red};
   if (f.cold)
-    return "Needs heat";
+    return {"Needs heat", red};
   if (stock.meals.incoming || stock.fuel.incoming)
-    return "On the way";
+    return {"On the way", muted};
   if (stock.meals.stored < stock.people)
-    return "Low on food";
+    return {"Low on food", gold};
   if (f.memory > 25)
-    return "Fears a raid";
-  return "Settled";
+    return {"Fears a raid", gold};
+  return {"Settled", green};
 }
 } // namespace
-void Council::openFamily(int id) {
+void Council::openFamily(int id, bool civic) {
+  showCivic = civic;
   familyId = id;
   setPage(Page::Households);
 }
@@ -28,13 +33,19 @@ void Council::households() {
   const auto &w = world();
   const auto &t = town();
   auto stocks = t.provisions(w);
-  if (familyId == -1 && !t.families.empty())
-    familyId = t.families.front().id;
+  if (familyId == -1 && !t.families.empty()) {
+    const auto it = std::ranges::find_if(t.families, [](const Family &f) { return f.civic.duty; });
+    familyId = showCivic && it != t.families.end() ? it->id : t.families.front().id;
+  }
   if (auto *f = t.household(familyId)) {
-    familyDetail(*f, stocks[f - t.families.data()]);
+    if (showCivic)
+      civicRecord(*f, stocks[f - t.families.data()]);
+    else
+      familyDetail(*f, stocks[f - t.families.data()]);
     return;
   }
   familyId = 0;
+  showCivic = false;
   heading("Households", Mark::House, 703);
   int housed = 0, hungry = 0, cold = 0;
   for (auto &f : t.families) {
@@ -45,7 +56,16 @@ void Council::households() {
   g.label(42, 191, format("{} OF {} HOUSED", housed, t.families.size()));
   g.text(391, 191, format("{} hungry   {} cold", hungry, cold), hungry || cold ? red : green, Font::Bold,
          Aln::Right);
-  g.text(42, 217, "Choose a family to manage its pantry and spending.", muted, Font::Tiny);
+  const int issue = warIssue();
+  const bool voting = issue >= 0 && t.war.demand[issue].shortage() &&
+                      (t.war.demand[issue].pressure || t.war.demand[issue].support);
+  if (voting) {
+    g.text(42, 217,
+           format("{}   /   Families back war at {}% pressure.", name(warGoods[issue]), warSupport), gold,
+           Font::Tiny);
+    hit({42, 204, 349, 26}, [this] { setPage(Page::War); }, "Review the petition in the war council");
+  } else
+    g.text(42, 217, "Choose a family to manage its pantry and spending.", muted, Font::Tiny);
   int n = int(t.families.size());
   int pages = std::max(1, (n + 4) / 5);
   familyPage = std::clamp(familyPage, 0, pages - 1);
@@ -61,12 +81,25 @@ void Council::households() {
     g.border(card, card.has(mouse) ? gold : line, .54f);
     g.mark(Mark::House, {63, y + 20}, 22, home ? gold : dim);
     auto title = home ? objectName(w.objects[f.house].kind) : "Family";
-    g.text(83, y + 19, format("{} {}", title, f.id), cream, Font::Bold);
-    g.text(380, y + 19, needs(f, state),
-           f.hunger || f.cold ? red
-           : home             ? green
-                              : gold,
-           Font::Tiny, Aln::Right);
+    const auto titleText = format("{} {}", title, f.id);
+    const bool civic = t.leader.serial || f.civic.duty;
+    const float room = voting || civic ? 131.f : 195.f;
+    const auto font = g.length(titleText, Font::Bold) > room ? Font::Tiny : Font::Bold;
+    g.text(83, y + 19, fit(titleText, room, font), cream, font);
+    if (voting && !f.civic.duty) {
+      const int pressure = f.grievance[issue];
+      const bool backs = pressure >= warSupport;
+      g.mark(backs ? Mark::Swords : Mark::Flag, {228, y + 20}, 18, backs ? red : dim);
+      g.text(241, y + 19, format("{}%", pressure), backs ? red : muted, Font::Tiny);
+    } else if (civic) {
+      g.text(218, y + 19, f.civic.duty ? "Duty owed" : format("Trust {}%", f.civic.trust),
+             f.civic.duty         ? red
+             : f.civic.trust < 50 ? gold
+                                  : muted,
+             Font::Tiny);
+    }
+    const auto notice = needs(f, state);
+    g.text(380, y + 19, notice.text, notice.colour, Font::Tiny, Aln::Right);
     g.mark(Mark::Person, {62, y + 55}, 19, muted);
     g.text(78, y + 55, std::to_string(state.people), cream, Font::Bold);
     auto item = [&](float x, Resource resource, int stored, int incoming) {
@@ -101,6 +134,115 @@ void Council::households() {
   button({222, 734, 169, 39}, "Manage fields", [this] { setPage(Page::Fields); });
 }
 
+void Council::civicRecord(const Family &f, const HouseholdStock &stock) {
+  const auto &t = town();
+  const auto &l = t.leader;
+  const auto &a = f.civic;
+  const int n = int(t.families.size()), at = int(&f - t.families.data());
+  auto move = [&t, at, n](int direction, bool owing) {
+    for (int d = 1; d < n; ++d) {
+      const auto &next = t.families[(at + d * direction + n) % n];
+      if (!owing || next.civic.duty)
+        return next.id;
+    }
+    return 0;
+  };
+  heading("Family record", Mark::Laurel, 703);
+  button(
+      {42, 177, 164, 33}, "Household", [this, id = f.id] { openFamily(id); }, false,
+      "Return to food, heating and savings");
+  button(
+      {216, 177, 175, 33}, "Town leader", [this] { setPage(Page::Leader); }, false,
+      "Review the town's policy");
+
+  int before = move(-1, false), after = move(1, false);
+  button(
+      {42, 223, 32, 34}, "<", [this, before] { openFamily(before, true); }, false, "Previous family",
+      before != 0);
+  button(
+      {359, 223, 32, 34}, ">", [this, after] { openFamily(after, true); }, false, "Next family",
+      after != 0);
+  auto home = world().valid(f.house) ? objectName(world().objects[f.house].kind) : "Family";
+  g.text(216, 240, format("{} {}", home, f.id), cream, Font::Button, Aln::Middle);
+  auto colour = a.unhappy() ? red : a.trust >= 50 ? green : gold;
+  g.label(42, 281, "TRUST");
+  g.text(391, 281,
+         format("{}    /    {}%",
+                a.unhappy()     ? "Discontented"
+                : a.trust >= 50 ? "Supportive"
+                                : "Doubtful",
+                a.trust),
+         colour, Font::Bold, Aln::Right);
+  g.rect({42, 294, 349, 5}, blue);
+  g.rect({42, 294, 349.f * a.trust / 100, 5}, colour);
+  g.text(42, 318,
+         a.unhappy() ? "They favour more time for their own household."
+                     : "Below 40% they take more time for personal work.",
+         muted, Font::Tiny);
+
+  divider(337);
+  g.mark(Mark::Coin, {53, 360}, 21, gold);
+  g.label(72, 360, "HOUSEHOLD MONEY");
+  g.text(391, 360, format("{} in purse", f.coins), gold, Font::Bold, Aln::Right);
+  auto coins = [](int value) { return format("{} coin{}", value, value == 1 ? "" : "s"); };
+  label(391, "Goal rewards earned", coins(a.rewards), green);
+  label(420, "Income tax paid", coins(a.taxes));
+  label(449, "Fines paid", coins(a.fines), a.fines ? red : cream);
+  const int tax = a.levy / 100;
+  const int due = std::min(tax, f.spareCoins(stock.people, t.foodPrice));
+  label(478, "Tax if collected now", coins(due), gold);
+  hit({42, 462, 349, 31}, {},
+      format("Accrued {}.{:02} coins. The next meal and household savings are protected.", tax,
+             a.levy % 100));
+  const int ticks = Community::day - world().tick % Community::day;
+  g.text(42, 504,
+         a.waived ? format("Collection in {} s. {} waived so far.", (ticks + tickRate - 1) / tickRate,
+                           coins(a.waived))
+                  : format("Collection in {} s. Savings and food come first.",
+                           (ticks + tickRate - 1) / tickRate),
+         muted, Font::Tiny);
+
+  divider(525);
+  g.label(42, 550, "COMPULSORY WORK");
+  const bool working = std::ranges::any_of(
+      t.adults, [&](const Resident &r) { return r.family == at && r.agreement.conscripted; });
+  g.text(391, 550,
+         working  ? "Serving now"
+         : a.duty ? "One shift owed"
+                  : "No duty owed",
+         a.duty ? gold : green, Font::Bold, Aln::Right);
+  label(582, "Refusals", std::to_string(a.refusals));
+  label(611, "Extra shifts served", std::to_string(a.served));
+  label(640, "Pardons", std::to_string(a.pardoned));
+  const int wait = std::max(0, (a.nextCall - world().tick + tickRate - 1) / tickRate);
+  g.text(42, 675,
+         wait ? format("No further summons for {} s.", wait) : "One summons per family each day at most.",
+         muted, Font::Tiny);
+  if (a.duty)
+    g.text(42, 699,
+           working ? "A pardon leaves this shift paid and voluntary."
+                   : "A pardon cancels this family's extra shift.",
+           cream, Font::Tiny);
+  else if (f.hunger || f.cold || !f.house)
+    g.text(42, 699, "Meeting basic needs helps restore trust.", gold, Font::Tiny);
+  int owing = move(1, true);
+  button(
+      {42, 730, 170, 40}, "Pardon family",
+      [this, id = f.id, serial = l.serial] {
+        if (!playing() || page != Page::Households || familyId != id || !showCivic)
+          return;
+        Command cmd{Verb::Leadership, int(LeadershipOrder::Pardon), id};
+        cmd.serial = serial;
+        command(cmd);
+      },
+      bool(a.duty), "Pardon this household only",
+      a.duty && l.resident && !world().finished() && side().defeated < 0);
+  button(
+      {221, 730, 170, 40}, owing ? "Next duty" : "All families",
+      [this, owing] { openFamily(owing, owing != 0); }, false,
+      owing ? "Another family with a duty" : "Return to all households");
+}
+
 void Council::familyDetail(const Family &f, const HouseholdStock &stock) {
   const auto &w = world();
   const auto &t = town();
@@ -108,7 +250,19 @@ void Council::familyDetail(const Family &f, const HouseholdStock &stock) {
   auto house = housed ? objectName(w.objects[f.house].kind) : "Family";
   heading(format("{} {}", house, f.id), Mark::House, 703);
   button({42, 177, 98, 33}, "Families", [this] { openFamily(0); }, false, "Return to all households");
-  g.text(391, 194, needs(f, stock), f.hunger || f.cold ? red : gold, Font::Bold, Aln::Right);
+  const int issue = warIssue();
+  if (issue >= 0 && t.war.demand[issue].shortage() && f.grievance[issue]) {
+    const bool backs = f.grievance[issue] >= warSupport;
+    g.mark(backs ? Mark::Swords : Mark::Flag, {164, 194}, 22, backs ? red : gold);
+    g.text(183, 194, format("{}   {}%", name(warGoods[issue]), f.grievance[issue]), backs ? red : gold,
+           Font::Tiny);
+    hit(
+        {146, 177, 118, 33}, [this] { setPage(Page::War); },
+        format("Pressure {}%. {} Open the war council.", f.grievance[issue],
+               backs ? "This family backs a campaign." : "This family has yet to back a campaign."));
+  }
+  const auto notice = needs(f, stock);
+  g.text(391, 194, notice.text, notice.colour, Font::Bold, Aln::Right);
   std::string adults;
   int first = 0;
   for (auto &r : t.adults)
@@ -149,7 +303,15 @@ void Council::familyDetail(const Family &f, const HouseholdStock &stock) {
   g.portrait(int(Resource::Gold), {63, 430}, 41);
   g.text(96, 423, "Family purse", cream, Font::Bold);
   g.text(391, 423, format("{} coins", f.coins), gold, Font::Bold, Aln::Right);
-  g.text(96, 445, format("{} coins held for orders", stock.held), muted, Font::Tiny);
+  if (t.leader.serial || f.civic.duty || f.civic.levy) {
+    g.text(96, 445, format("{} held for orders", stock.held), muted, Font::Tiny);
+    const auto trust = format("{}    {}%   >", f.civic.duty ? "Duty owed" : "Trust", f.civic.trust);
+    g.text(391, 445, trust, f.civic.duty ? red : f.civic.trust < 50 ? gold : green, Font::Tiny, Aln::Right);
+    hit(
+        {230, 432, 161, 29}, [this, id = f.id] { openFamily(id, true); },
+        "Open this family's tax, reward and duty record.");
+  } else
+    g.text(96, 445, format("{} coins held for orders", stock.held), muted, Font::Tiny);
   divider(467);
   if (housed) {
     auto adjust = [this, id = f.id, home = f.house](HouseRule key, int value) {

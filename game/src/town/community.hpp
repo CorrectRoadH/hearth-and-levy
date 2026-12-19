@@ -9,7 +9,9 @@ public:
   static constexpr int day=120*tickRate;
   static int hour(int tick){return (6+24*(tick%day)/day)%24;}
   static void found(World&);
+  static bool errandEligible(const Resident&,const Object&,const Errand&);
   explicit Community(World&);
+  void openMuster();
   std::string request(int player,const Command&);
   void step();
   void disconnect(int player);
@@ -42,11 +44,21 @@ private:
   void returnLoad(Resident&,Object&);
   void cancel(Resident&,Object&,bool lost=false);
   void settle(Resident&,Object&,bool success);
-  bool accept(Resident&,Object&,Job,int site,bool personal=false,int customer=0);
+  // Scratch storage for a single town's scheduling pass. Already carried
+  // goods and other towns' contracts are never counted as uncut claims.
+  struct HarvestClaims {
+    explicit HarvestClaims(size_t count):uncut(count){}
+    std::vector<int> uncut;
+    int available(const Object& site)const{return std::max(0,site.amount-uncut[site.id]);}
+    void record(const Resident&,const Object&,int sign=1);
+  };
+  bool accept(Resident&,Object&,Job,int site,bool personal=false,int customer=0,const HarvestClaims* claims=nullptr);
   void finishStation(Resident&,Object&);
   void demobilise(Resident&,Object&);
   void leave(Object&);
   void removeDead(int,TownView&);
+  void settleLosses(int player);
+  void clearPost(TownView&,Resident&);
 
   void schedule(int,TownView&);
   void watch(int,TownView&);
@@ -67,8 +79,8 @@ private:
   std::string fortify(int player,const Command&);
   Kind nextProject(int,const TownView&)const;
   int plannedSite(int,TownView&,Kind);
-  bool outing(Resident&,Object&,bool roam);
-  int wildSource(int player,Point,Job,int maxRange)const;
+  bool outing(Resident&,Object&,bool roam,HarvestClaims&);
+  int wildSource(int player,Point,Job,int maxRange,const HarvestClaims* claims=nullptr)const;
 
   void equip(TownView&,Resident&,Object&);
   void clothingNeeds(int,TownView&);
@@ -78,19 +90,88 @@ private:
   void shear(Resident&,Object&);
   void flock();
   Resource seedFor(const TownView&,const Field&)const;
-  Resource cookFrom(const TownView&)const;
+  int fieldReserve(int player,const TownView&)const;
+  Resource cookFrom(const TownView&,bool timber)const;
   bool prepareFood(Object&,Job,int,Agreement&);
   void sow(Resident&,Object&);
   void endFood(Resident&,Object&,bool);
+  void paySower(Object&);
   void growCrops();
+  struct Stool {
+    int tree, mature;
+    static bool overlaps(const Object& stand,Point centre,float radius){
+      return (stand.p-centre).sq()<sq(stand.radius()+radius+.36f);
+    }
+  };
+  std::vector<Stool> coppice;
+  void growTimber();
   void breed(int,Point,int age);
-  void prices(int,TownView&,Kind);
+  Inventory prices(int,TownView&,Kind);
+  TradeRequest relief(int player,const TownView&,int cash=-1)const;
+  TradeRequest grainRelief(int player,const TownView&,int purse)const;
+  TradeRequest purchase(int player,const TownView&,Resource,int need,int purse,int minimum=1)const;
+  void deliberate(int player,TownView&,Kind project,const Inventory& arriving);
+  void campaign(int player,TownView&);
+  std::string warOrder(int player,const Command&);
+  void recall(int player, WarOutcome);
+  void endWar(int player);
+  std::string settleTerms(int defender,int attacker,int tick);
+  void considerTerms(int player);
+  void collectTerms(int player,const std::vector<int>& party);
+  void releaseTerms(int player);
+
+  void govern(int player);
+  void reviewBudget(int player,bool setRate);
+  void appoint(int player,int resident);
+  void setGoal(int player);
+  void pollFamilies(TownView&);
+  void levy(int player);
+  void countGoal(int player,TownGoal,int quantity);
+  int influence(const Resident&,const Object&,Job) const;
+  bool callForWork(Resident&,Object&);
+  void releasePremium(Resident&,Object&,bool success);
+  std::string leaderOrder(int player,const Command&);
+  void postErrand(int player);
+  std::string errandOrder(int player,const Command&);
+  void maintainErrand(int player);
+  void finishErrand(int player,bool paid);
+  void creditWork(const Resident&, const Object&, bool repair, int amount);
+  void creditDelivery(const Resident&, const Object&);
+  bool errandSite(int player, const Errand&) const;
+  void escort(Resident&,Object&,const Object&);
+  struct Assignment {
+    int cartTicket=0, nearTicks=0, nextOffer=0;
+    ErrandKind last=ErrandKind::None;
+  };
+  std::array<Assignment,players> assignments{};
+
+  int visibleForces(int observer,int defendingTeam,Point centre,float radius) const;
+  void observeStores(int player);
+  void muster(int player,const std::vector<int>&,Point);
+  static bool atStore(const Object&,const Object&);
+  const Object* observedStore(const WarCouncil&) const;
+  void takeStores(int player,const std::vector<int>&);
+  void bringHome(int player);
+  struct Report { Point p{}; Kind kind=Kind::Count; int owner=-1, seen=0, defenders=0; };
+  struct Intelligence {
+    std::vector<Report> stores;
+    struct EmptyStore { Point last{}; int until=0, listing=0; };
+    std::array<std::array<EmptyStore,warGoods.size()>,players> depleted{};
+    int quoteAtDeparture=0;
+    std::array<int,players> truceUntil{};
+    int lostRival=-1, lostUntil=0, regroup=0;
+    int route=0, nextScout=0, tradeSince=0, quietSince=0, holdingSince=0;
+  };
+  std::array<Intelligence,players> reports;
   void marketDay(int,TownView&);
   std::string houseRule(int,const Command&);
   void beginVisit(Resident&,Object&,Visit);
   void feed(int,TownView&);
-  bool commission(Resident&,Object&);
+  bool commission(Resident&,Object&,HarvestClaims&);
   void listings();
+  void offerSurplus(int player,TownView&);
+  std::array<int,players> automaticOffer{};
+  std::array<std::array<int,warGoods.size()>,players> stalledSince{};
   void withdraw(int player);
   void unlock(const Agreement&);
   std::string marketOrder(int,const Command&);
@@ -98,6 +179,7 @@ private:
   TradeRequest guidedTrade(int player,const TownView&,int purse)const;
   bool dispatch(Resident&,Object&,int market);
   bool launchCart(Resident&,Object&,int market);
-  TradeRequest shipment(int,const TownView&)const;
+  int tradePremium(int player,const Resident&)const;
+  TradeRequest shipment(int,const TownView&,const Resident&,int premium=0)const;
 };
 } // namespace battle::rts

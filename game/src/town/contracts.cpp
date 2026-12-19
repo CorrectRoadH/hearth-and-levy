@@ -39,7 +39,19 @@ void Community::demobilise(Resident& r,Object& u){
   r.job=Job::Auto;
   w.issue(u,{});
 }
-bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int customer){
+// Quote from spendable balances. A group order can price each consecutive
+// shift before interrupting anybody, and a cart can budget its own wage.
+ShiftPay TownView::shiftPay(const Resident& r,Job job,int gold,int meals)const{
+  int duty=charter==Charter::Wages?0:charter==Charter::Reciprocal?1:3;
+  int pay=(job==Job::Build?1:job==Job::Trade?3:2)+bonus[int(job)];
+  bool volunteer=r.services<duty&&!bonus[int(job)]&&meals>8;
+  if(volunteer||(gold<pay&&duty&&meals>0))return {0,1};
+  if(gold>=pay)return {pay};
+  // An emergency share is earned only out of successful production.
+  if(duty&&(job==Job::Food||job==Job::Cook||job==Job::Sow))return {0,0,true};
+  return {};
+}
+bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int customer,const HarvestClaims* claims){
   if(r.visit.active()||!jobAllowed(job,w.personSeed(u.id))||!w.valid(u.id)||u.load||r.agreement.active()||u.kind!=Worker||u.inside)return false;
   auto& t=towns[u.owner];
   auto& side=w.sides[u.owner];
@@ -61,7 +73,11 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
       }
       a.good=b.kind==Farm?b.field.planted:material(b.kind);
       if(gathering(a.good)!=job)return false;
-      a.quota=std::min(b.amount,personal?7:14);
+      // Set the actual quantity before locking either the customer's
+      // payment or a public wage. Direct orders retain their chosen site.
+      int available=claims&&b.kind!=Farm?claims->available(b):b.amount;
+      if(!available)return false;
+      a.quota=std::min(available,personal?7:14);
     }else{
       if(personal||b.owner!=u.owner||!building(b.kind))return false;
       if(job==Job::Build){
@@ -108,18 +124,12 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
   }else{
     // The charter pays an agreed shift in provisions or coin. Never
     // change the beneficiary or price once the resident has accepted it.
-    int duty=t.charter==Charter::Wages?0:t.charter==Charter::Reciprocal?1:3;
-    int pay=(job==Job::Build?1:job==Job::Trade?3:2)+t.bonus[int(job)];
-    bool volunteer=r.services<duty && !t.bonus[int(job)] && side.stock[0]>8;
-    if(volunteer||(side.stock[3]<pay&&duty&&side.stock[0]>0)){
-      a.pact=Pact::Service;
-      a.meals=1;
-      --side.stock[0];++t.heldMeals;
-    }else{
-      if(side.stock[3]<pay)return false;
-      a.pact=Pact::Wage;a.coins=pay;
-      side.stock[3]-=pay;t.heldCoins+=pay;
-    }
+    auto pay=t.shiftPay(r,job,side.stock[3],side.stock[0]);
+    if(!pay.funded())return false;
+    a.pact=pay.coins?Pact::Wage:Pact::Service;
+    a.coins=pay.coins;a.meals=pay.meals;a.share=pay.share;
+    side.stock[3]-=a.coins;t.heldCoins+=a.coins;
+    side.stock[0]-=a.meals;t.heldMeals+=a.meals;
   }
   side.stock[1]-=a.wood;side.ore-=a.ore;
   if(a.kit){
@@ -132,7 +142,7 @@ bool Community::accept(Resident& r,Object& u,Job job,int site,bool personal,int 
   r.agreement=a;r.job=job;r.workplace=site;r.since=w.tick;
   if(production(job))startCraft(r,u);
   if(job==Job::Sow)w.objects[site].field.sower=r.id;
-  t.log(w.tick,r,customer?Entry::Commissioned:personal?Entry::Personal:a.meals?Entry::Service:Entry::Hired,a.good,
+  t.log(w.tick,r,customer?Entry::Commissioned:personal?Entry::Personal:a.pact==Pact::Service?Entry::Service:Entry::Hired,a.good,
         harvest(job)?a.quota:a.meals,a.coins,customer);
   if(job!=Job::Explore){
     Task action=job==Job::Sow?Task::Sow:job==Job::Shepherd?Task::Tend:harvest(job)?Task::Gather:job==Job::Build?Task::Build:Task::Garrison;
@@ -153,7 +163,7 @@ void Community::settle(Resident& r,Object& u,bool success){
     if(it!=t.families.end()&&it->id==a.client){
       int earned=success?a.price*std::min(a.progress,a.quota):0;
       it->held-=a.coins;
-      it->coins+=a.coins-earned;f.coins+=earned;r.earned+=earned;
+      it->coins+=a.coins-earned;t.pay(r,earned);
       if(earned){
         if(a.good==Resource::Food)it->pantry+=a.progress;else it->firewood+=a.progress;
         t.log(w.tick,r,Entry::Supplied,a.good,a.progress,earned,it->id);
@@ -181,8 +191,9 @@ void Community::settle(Resident& r,Object& u,bool success){
       r.credit=value%units;
     }
     int meals=success?a.meals:0;
+    if(success&&a.share)++r.services;
     if(coins){
-      f.coins+=coins;r.earned+=coins;
+      t.pay(r,coins);
       t.log(w.tick,r,Entry::Wages,a.good,a.progress,coins);
     }
     if(meals){
@@ -195,6 +206,7 @@ void Community::settle(Resident& r,Object& u,bool success){
       t.log(w.tick,r,Entry::Refunded,Resource::Food,a.meals-meals,a.coins-coins);
     }
   }
+  if(a.publicWork())releasePremium(r,u,success);
   if(success&&u.alive()){
     // Partial loads earn proportionate practice. Recalling empty
     // hands, failed deliveries and cancelled fittings teach nothing.
@@ -208,6 +220,7 @@ void Community::settle(Resident& r,Object& u,bool success){
   r.agreement={};r.workplace=0;r.since=w.tick;
   if(!u.alive())return;
   leave(u);
+  u.tradePartner=-1;
   if(u.kind==Trader)demobilise(r,u);
   if(!military(u.kind))r.job=Job::Auto;
   w.issue(u,{});
@@ -230,6 +243,7 @@ void Community::returnLoad(Resident& r,Object& u){
   auto& t=towns[u.owner];
   if(a.stage==Delivery::Import||a.stage==Delivery::Export){
     // Aborted before the exchange. Unlock the other side's escrow.
+    u.tradePartner=-1;
     unlock(a);
     a.progress=0;
   }
@@ -262,7 +276,7 @@ void Community::deliver(Resident& r,Object& u){
   auto& b=w.objects[recipient];
   if(residence(b.kind)){
     if(u.controlled()){
-      if(distance(u.p,homeDoor(b,w.config.slots[u.owner].faction))>2.15f)return;
+      if(distance(u.p,homeDoor(b,w.config.slots[u.owner].faction))>drive::doorReach)return;
     }else if(!u.inside){
       if(!w.walkToDoor(u,b))return;
       u.inside=b.id;b.sheltered.push_back(u.id);
@@ -271,7 +285,7 @@ void Community::deliver(Resident& r,Object& u){
       return;
     }
     if(!u.controlled()&&w.tick-r.deliverySince<tickRate)return;
-  }else if(!w.approach(u,b,1.18f))return;
+  }else if(!w.approach(u,b,drive::storeReach))return;
   const bool trip=r.job==Job::Trade;
   if(a.pact==Pact::Household){
     // Commit both halves in settle() after physical delivery.
@@ -280,7 +294,17 @@ void Community::deliver(Resident& r,Object& u){
     r.possessions[u.cargo]+=u.load;
     t.log(w.tick,r,Entry::Gathered,u.cargo,u.load);
   }else{
+    if(a.share&&r.job==Job::Food){
+      --u.load;
+      ++r.possessions[u.cargo];
+      t.log(w.tick,r,Entry::Gathered,u.cargo,1);
+    }
     t.balance(side,u.cargo)+=u.load;
+    creditDelivery(r,u);
+    if(!trip||a.progress){
+      if(u.cargo==Resource::Food)countGoal(u.owner,TownGoal::Food,u.load);
+      if(u.cargo==Resource::Wood||u.cargo==Resource::Stone)countGoal(u.owner,TownGoal::Housing,u.load);
+    }
     if(trip&&a.progress){
       ++side.trips;
       if(u.cargo==Resource::Gold)t.market.office.receipts+=u.load;
@@ -290,7 +314,7 @@ void Community::deliver(Resident& r,Object& u){
       w.effect(Effect::Profit,u,u.cargo==Resource::Gold?u.load:0);
     }else{
       if(!trip&&u.cargo<=Resource::Stone)side.collected[int(u.cargo)]+=u.load;
-      t.log(w.tick,r,Entry::Stored,u.cargo,u.load);
+      if(u.load)t.log(w.tick,r,Entry::Stored,u.cargo,u.load);
     }
   }
   u.load=0;

@@ -7,7 +7,7 @@ target_include_directories(tactics PUBLIC src)
 target_link_libraries(tactics PUBLIC motion)
 
 add_library(strategy STATIC
-  src/town/community.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
+  src/town/community.cpp src/town/grievances.cpp src/town/conflict.cpp src/town/expedition.cpp src/town/terms.cpp src/town/errands.cpp src/town/leadership.cpp src/town/frontier.cpp src/town/muster.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
   src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/trader.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
   src/rts/direct.cpp src/town/control.cpp src/town/duel.cpp
   src/town/orders.cpp src/town/schedule.cpp src/town/watch.cpp src/town/walls.cpp
@@ -24,7 +24,7 @@ add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woo
 target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
 add_executable(battle src/main.cpp
   src/play/town_app.cpp src/play/first_person.cpp src/play/eye_hud.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
-  src/play/households.cpp src/play/watch.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
+  src/play/households.cpp src/play/errands.cpp src/play/leadership.cpp src/play/watch.cpp src/play/war.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
   src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
 add_custom_target(battle_assets
@@ -112,6 +112,50 @@ if(BUILD_TESTING)
     set_tests_properties(encounter_${scenario} PROPERTIES TIMEOUT 90)
   endforeach()
 
+  add_executable(test_frontier_sweep tests/test_frontier_sweep.cpp)
+  target_link_libraries(test_frontier_sweep PRIVATE multiplayer)
+  add_test(NAME frontier_sweep COMMAND test_frontier_sweep)
+  add_executable(test_field_armies tests/test_field_armies.cpp tests/field_views.cpp)
+  target_link_libraries(test_field_armies PRIVATE multiplayer battle_art)
+  add_test(NAME field_armies COMMAND test_field_armies)
+  add_executable(test_frontier tests/test_frontier.cpp)
+  target_link_libraries(test_frontier PRIVATE multiplayer)
+  add_test(NAME frontier COMMAND test_frontier)
+  add_executable(test_recovery tests/test_recovery.cpp)
+  target_link_libraries(test_recovery PRIVATE multiplayer)
+  add_test(NAME recovery COMMAND test_recovery)
+  add_executable(test_war_network tests/test_war_network.cpp)
+  target_link_libraries(test_war_network PRIVATE multiplayer)
+  add_test(NAME war_network COMMAND test_war_network)
+  add_test(NAME treaty_network COMMAND test_war_network --settle)
+  add_executable(test_conflict_lifecycle tests/test_conflict_lifecycle.cpp)
+  target_link_libraries(test_conflict_lifecycle PRIVATE multiplayer)
+  add_test(NAME conflict_lifecycle COMMAND test_conflict_lifecycle)
+  foreach(civic IN ITEMS leadership errands civic_network civic_policies trade_reward survival muster)
+    add_executable(test_${civic} tests/test_${civic}.cpp)
+    target_link_libraries(test_${civic} PRIVATE multiplayer)
+    add_test(NAME ${civic} COMMAND test_${civic})
+  endforeach()
+  add_executable(test_battle_tactics tests/test_battle_tactics.cpp)
+  target_link_libraries(test_battle_tactics PRIVATE multiplayer)
+  add_test(NAME battle_tactics COMMAND test_battle_tactics)
+  add_executable(test_campaign tests/test_campaign.cpp)
+  target_link_libraries(test_campaign PRIVATE multiplayer)
+  add_test(NAME campaign COMMAND test_campaign)
+  add_executable(test_grievances tests/test_grievances.cpp)
+  target_link_libraries(test_grievances PRIVATE multiplayer)
+  add_test(NAME grievances COMMAND test_grievances)
+  add_executable(test_crowd_overview tests/test_crowd_overview.cpp)
+  target_link_libraries(test_crowd_overview PRIVATE battle_art)
+  add_dependencies(test_crowd_overview battle_assets)
+  add_test(NAME crowd_overview COMMAND test_crowd_overview "$<TARGET_FILE_DIR:test_crowd_overview>/art")
+  add_executable(test_clash tests/test_clash.cpp)
+  target_link_libraries(test_clash PRIVATE multiplayer)
+  add_test(NAME clash COMMAND test_clash)
+  add_executable(test_battle_scale tests/test_battle_scale.cpp)
+  target_link_libraries(test_battle_scale PRIVATE multiplayer)
+  add_test(NAME battle_scale COMMAND test_battle_scale)
+  add_test(NAME battle_loopback COMMAND test_battle_scale --loopback)
   add_executable(test_raid tests/test_raid.cpp)
   target_link_libraries(test_raid PRIVATE multiplayer)
   add_test(NAME raid COMMAND test_raid)

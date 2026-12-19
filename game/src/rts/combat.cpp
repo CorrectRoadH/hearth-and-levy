@@ -35,15 +35,42 @@ int World::damage(const Object& u,const Object& v)const{
   if((u.kind==Guard||u.kind==Spear||u.kind==Champion) && side.has(Tech::Blades))d+=4;
   return std::max(1,d-armour(v));
 }
+namespace {
+// Merchants and workers can cross neighbouring districts. An automatic
+// sentry protects the town without starting a feud over a shared woodlot.
+// Explicit target orders, player attack-moves and expeditions still engage.
+bool standDown(const Object& u,const Object& v){
+  if(!u.order.sentry && !building(u.kind) && u.order.task!=Task::Idle && u.order.task!=Task::Guard)
+    return false;
+  if(v.order.sentry)return true;
+  if(v.controlled()||v.order.task==Task::Attack||v.order.task==Task::AttackMove)return false;
+  return v.kind==Worker||v.kind==Trader||building(v.kind);
+}
+// Only an advancing melee formation can switch to a breach. Focus fire,
+// ordinary moves and defensive patrols keep the player's original intent.
+bool behindWall(const Navigation& nav,const Object& u,const Object& target){
+  return u.order.task==Task::AttackMove&&!u.order.sentry&&u.kind!=Bowman&&
+         target.kind!=Wall&&nav.separated(u.p,target.p);
+}
+}
 int World::acquire(const Object& u,float radius)const{
   int best=0;
   float score=1.e7f;
   space.around(u.p,radius+4.5f,[&](int id){
     const auto& v=objects[id];
     if(!v.active() || !enemy(u.owner,v.owner) || !visible(u.owner,v))return;
+    if((managed&&standDown(u,v))||safeConduct(u.owner,v))return;
+    if(u.order.raid&&!military(v.kind)&&v.kind!=Wall&&v.kind!=Tower&&v.order.task!=Task::Attack&&
+       !(v.controlled()&&striking(v.stance)))return;
     if((building(u.kind)&&building(v.kind))||(u.kind==Ram&&!building(v.kind)))return;
     float d=distance(v.p,u.p)-v.radius();
     if(d>radius)return;
+    if(managed&&hasWalls&&behindWall(nav,u,v))return;
+    if(managed&&hasWalls&&u.order.task==Task::Guard&&u.kind!=Bowman&&wallCover(u.p,v.p))return;
+    // Marching units spread along the line. Direct target orders have
+    // priority over this preference, including player focus fire.
+    if(managed&&mobile(v.kind)&&u.order.task==Task::AttackMove)
+      d+=std::min(5,v.pursuers)*1.28f;
     float preference=d+(!military(v.kind)?3.f:0)+(building(v.kind)&&u.kind!=Ram?10.f:0)+(v.kind==Wall?5.f:0);
     if(preference<score){score=preference;best=id;}
   });
@@ -56,7 +83,8 @@ bool World::attack(Object& u){
   if(fixed && u.delay>0)--u.delay;
   if(u.order.task==Task::Move || u.order.task==Task::Garrison)return false;
   if(u.order.task==Task::Attack){
-    if(!valid(u.order.target)||!objects[u.order.target].active()){
+    if(!valid(u.order.target)||!objects[u.order.target].active()||
+       (u.order.response&&safeConduct(u.owner,objects[u.order.target]))){
       u.swing=-1;u.enemy=0;next(u);return false;
     }
     if(!visible(u.owner,objects[u.order.target])){
@@ -65,11 +93,25 @@ bool World::attack(Object& u){
     u.enemy=u.order.target;u.order.p=objects[u.enemy].p;
   }
   float scan=fixed||u.order.task==Task::Guard?reach:std::max(reach+1, u.order.task==Task::Idle?7.f:10.f);
+  if(u.enemy && u.order.task!=Task::Attack && valid(u.enemy)){
+    const auto& v=objects[u.enemy];
+    if((managed&&(standDown(u,v)||(hasWalls&&behindWall(nav,u,v))))||safeConduct(u.owner,v)){
+      u.enemy=0;u.swing=-1;
+    }
+  }
   if(u.enemy && (!valid(u.enemy)||!objects[u.enemy].active()||!visible(u.owner,objects[u.enemy])||
     (u.order.task!=Task::Attack && distance(u.p,objects[u.enemy].p)>scan+objects[u.enemy].radius()+2.f))){
     u.enemy=0;u.swing=-1;
   }
-  if(!u.enemy && (tick+u.id)%5==0)u.enemy=acquire(u,scan);
+  if(u.order.raid&&u.enemy&&u.swing<0&&(tick+u.id)%15==0){
+    auto& foe=objects[u.enemy];
+    if(mobile(foe.kind)&&foe.pursuers>=3&&distance(u.p,foe.p)>reach+foe.radius()+1.f)
+      u.enemy=0;
+  }
+  if(!u.enemy && (tick+u.id)%5==0){
+    u.enemy=acquire(u,scan);
+    if(managed&&u.enemy&&mobile(objects[u.enemy].kind))++objects[u.enemy].pursuers;
+  }
   if(!u.enemy)return false;
   auto& v=objects[u.enemy];
   Point delta=v.p-u.p;
@@ -79,6 +121,17 @@ bool World::attack(Object& u){
     if(u.order.task==Task::Idle && distance(u.p,u.anchor)>9.f){u.enemy=0;return false;}
     return !approach(u,v,reach);
   }
+  // A spear's numerical reach can exceed the thickness of a wall. Try
+  // the actual route around it, preserving a player's focused target.
+  if(!ranged&&managed&&hasWalls){
+    int wall=wallCover(u.p,v.p);
+    if(wall&&wall!=v.id){
+      u.swing=-1;
+      if(u.order.task==Task::Guard){u.enemy=0;return false;}
+      walk(u,v.p,.32f);
+      return true;
+    }
+  }
   if(!fixed)u.angle=std::atan2(delta.x,delta.z);
   int duration=spec(u.kind).cooldown;
   if(u.swing>=0 && tick-u.swing>=duration)u.swing=-1;
@@ -87,6 +140,24 @@ bool World::attack(Object& u){
     uint32_t dice=hash(config.seed+uint32_t(u.id)*537u+tick*179u);
     u.checked=false;
     u.strike=u.kind==Spear||u.kind==Ram?Strike::thrust:Strike(dice%4);
+    if(managed&&u.kind==Bowman){
+      // The draw animation and the release must agree. A formation can
+      // loft a volley over its own ranks. Direct focus orders shoot flat.
+      u.strike=Strike::thrust;
+      const float length=distance(v.p,u.p);
+      if((u.order.task!=Task::Attack||u.order.response)&&mobile(v.kind)&&length>=3.f){
+        const auto direction=delta.unit();
+        space.around(u.p+delta*.5f,length*.5f+.6f,[&](int id){
+          if(u.strike==Strike::overhead||id==u.id)return;
+          const auto& other=objects[id];
+          if(!other.active()||!allied(u.owner,other.owner)||!military(other.kind))return;
+          const auto offset=other.p-u.p;
+          const float along=dot(direction,offset);
+          if(along>0&&along<length&&std::abs(dot(right(direction),offset))<other.radius()+.12f)
+            u.strike=Strike::overhead;
+        });
+      }
+    }
     if(!v.controlled()&&!ranged&&u.kind!=Ram&&(v.kind==Guard||v.kind==Champion||v.kind==Spear)&&
        dot(delta.unit(),{std::sin(v.angle),std::cos(v.angle)})<-.48f && dice%100<21){
       v.parrying=tick+int(duration*contact);
@@ -95,8 +166,22 @@ bool World::attack(Object& u){
   if(u.swing>=0 && tick-u.swing==int(duration*contact)){
     if(dist>reach+(ranged?1.5f:.29f))return true;
     if(ranged){
-      int flight=std::max(3,int(distance(v.p,u.p)*tickRate/24));
-      missiles.push_back({u.owner,u.id,v.id,tick,tick+flight,damage(u,v),u.p,v.p+v.velocity*(flight*tickSeconds*.75f),fixed});
+      const float length=distance(v.p,u.p);
+      int flight=std::max(3,int(length*tickRate/24));
+      const bool archer=managed&&!fixed;
+      auto impact=v.p+v.velocity*(flight*tickSeconds*(archer?1.f:.75f));
+      if(archer&&u.strike==Strike::overhead){
+        // At 45 degrees, horizontal range is g*t^2/2. Aim through the
+        // far shoulder and lead only the next few steps of a melee.
+        flight=std::max(3,int(std::ceil(tickRate*std::sqrt(2.f*length/Missile::gravity))));
+        impact=v.p+v.velocity*.15f+delta.unit()*(.75f*v.radius());
+      }
+      bool focused=u.order.task==Task::Attack&&!u.order.response;
+      Missile shot{u.owner,u.id,v.id,tick,tick+flight,damage(u,v),u.p,
+                   archer?clampToMap(impact):impact,fixed};
+      shot.focused=focused;
+      shot.low=archer&&v.lowTarget();
+      missiles.push_back(shot);
     }else if(!v.controlled()&&v.parrying==tick&&u.kind!=Ram){
       effect(Effect::Parry,v);u.checked=true;
     }else hits.push_back({u.id,v.id,damage(u,v),u.strike!=Strike::thrust && u.kind!=Worker});
@@ -232,9 +317,32 @@ void World::advance(Community* host){
   rebuild();
   if(tick%4==0)vision();
   updateStock();
+  if(managed){
+    for(int id:actors)objects[id].pursuers=0;
+    for(int id:actors){
+      const auto& u=objects[id];
+      if(u.active()&&valid(u.enemy)&&mobile(objects[u.enemy].kind))++objects[u.enemy].pursuers;
+    }
+  }
   for(int id:actors)if(objects[id].active())unit(objects[id],host);
   motion();
   hurt(host);
+  // Settle all casualties in this volley before choosing a winning team.
+  // A child can move to a vacant home and grow up there. A foundation
+  // alone cannot be completed without a surviving adult.
+  if(host&&householdVictory){
+    for(int player=0;player<players;++player){
+      if(sides[player].defeated>=0||!valid(sides[player].base))continue;
+      const auto& town=host->view(player);
+      if(std::ranges::any_of(town.adults,[&](const Resident& r){return valid(r.id);}))continue;
+      const bool heirs=std::ranges::any_of(town.families,[](const Family& f){return !f.children.empty();});
+      if(heirs&&objects.size()<maxObjects&&std::ranges::any_of(structures,[&](int id){
+           const auto& b=objects[id];
+           return b.owner==player&&residence(b.kind)&&b.alive()&&b.complete();
+         }))continue;
+      lose(player);
+    }
+  }
   victory();
 }
 } // namespace battle::rts

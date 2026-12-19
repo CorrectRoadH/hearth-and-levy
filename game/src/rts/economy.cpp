@@ -78,7 +78,7 @@ void World::complete(Object& b){
 void World::construct(Object& u,int bonus){
   if(!valid(u.order.target)){next(u);return;}
   auto& b=objects[u.order.target];
-  if(!approach(u,b,1.15f))return;
+  if(!approach(u,b,drive::buildReach))return;
   auto& side=sides[u.owner];
   if(!b.complete()){
     float before=b.progress();
@@ -117,7 +117,7 @@ void World::gather(Object& u){
   if(u.order.task==Task::Deposit){
     if(!valid(u.order.target))u.order.target=nearestStore(u.owner,u.p);
     if(!u.order.target){next(u);return;}
-    if(!approach(u,objects[u.order.target],1.18f))return;
+    if(!approach(u,objects[u.order.target],drive::storeReach))return;
     int r=int(u.cargo);
     side.stock[r]+=u.load;
     side.collected[r]+=u.load;
@@ -177,7 +177,7 @@ void World::trade(Object& u){
   auto& home=objects[u.home];
   auto& end=objects[u.order.target];
   if(!end.complete()){next(u);return;}
-  if(!approach(u,u.load?home:end,1.4f))return;
+  if(!approach(u,u.load?home:end,drive::tradeReach))return;
   if(u.load){
     auto& side=sides[u.owner];
     side.stock[3]+=u.load;side.earned+=u.load;++side.trips;

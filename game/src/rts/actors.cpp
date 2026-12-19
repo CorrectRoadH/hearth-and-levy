@@ -1,7 +1,9 @@
 #include "actors.hpp"
+#include "combat_visibility.hpp"
 #include "loadouts.hpp"
 #include "people/combat_pose.hpp"
 #include <cstring>
+#include <execution>
 namespace battle::rts {
 using enum Kind;
 namespace {
@@ -58,7 +60,8 @@ void Actors::add(uint32_t part,Basis b,V colour){
   p.tint[0]=colour.x;p.tint[1]=colour.y;p.tint[2]=colour.z;
   writePose(p.transform,b);
 }
-void Actors::human(const World& w,const Object& o,float a,float time,Basis root,const Screen& screen,bool own){
+void Actors::human(const World& w,const Object& o,float a,float time,Basis root,const Screen& screen,bool own,
+                   iso_crowd_instance& pose,std::vector<iso_crowd_piece>& parts){
   auto& saved=rigs[o.id];
   auto& u=saved.u;
   if(saved.tick<0)saved.person=people::Person::generate(w.personSeed(o.id));
@@ -124,6 +127,21 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   u.burden=kit.burden();
   u.drawLimit=o.stance==Stance::Loose?(contact-.028f)*o.preparation/drive::drawTicks:1.f;
   u.aimPitch=o.controlled()?o.lookPitch:0.f;
+  if(w.managed&&o.kind==Bowman&&!o.controlled()&&o.swing>=0){
+    if(o.strike==Strike::overhead)u.aimPitch=pi*.25f;
+    else if(o.order.task==Task::Attack&&w.valid(o.order.target)&&w.objects[o.order.target].lowTarget()){
+      // Only a visible focus order provides a target during the draw.
+      Missile path{};
+      path.a=o.p;
+      path.b=w.objects[o.order.target].p;
+      path.low=true;
+      path.aimAtGroundPoint();
+      float length=distance(path.a,path.b);
+      float duration=std::max(3,int(length*tickRate/24))*tickSeconds;
+      float vertical=path.endHeight-path.startHeight+Missile::arc(duration);
+      u.aimPitch=std::clamp(std::atan2(vertical,length),-.8f,.22f);
+    }
+  }
   u.highGuard=o.stance==Stance::Quick&&o.kind!=Spear&&o.preparation
       ? 1.f-ease((animTick-o.swing)/(.82f*contactTick(o))) : 0.f;
   if(sow&&!working)u.phase=0.f;
@@ -163,10 +181,10 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   u.p=o.p;u.previous=o.prev;u.facing=o.angle;u.lastFacing=o.lastAngle;
   V dye=colours[o.owner]*(.794f+.321f*u.seed);
   bool rider=o.id==screen.subject;
-  if(rider)subject={poses.size(),pieces.size()};
-  characters.compose(saved.person,kit,u,root,a,time,o.id,dye,poses.emplace_back(),pieces);
+  if(rider)subject={poses.size()-1,parts.size()};
+  characters.compose(saved.person,kit,u,root,a,time,o.id,dye,pose,parts);
   if(rider){
-    subject.hands=pieces.size();
+    subject.hands=parts.size();
     const auto& eye=screen.lens;
     people::ViewArms view;
     view.skin=&skin;
@@ -181,8 +199,8 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
     root=shift(root.p)*yaw(eye.yaw);
     Motion arms=u;
     arms.gait=o.gait-(1-a)*distance(o.p,o.prev)*4.31f;
-    characters.compose(saved.person,kit,arms,root,a,time,o.id,dye,poses.emplace_back(),pieces,&view);
-    subject.last=pieces.size();
+    characters.compose(saved.person,kit,arms,root,a,time,o.id,dye,poses.emplace_back(),parts,&view);
+    subject.last=parts.size();
   }
 
 }
@@ -197,7 +215,7 @@ void Actors::flight(Basis launch,V end,float duration,float progress,float statu
     start=launch.at(tip);
   }
   V offset=end-start;
-  float arc=Missile::arc(std::sqrt(offset.dot(offset)),duration);
+  float arc=Missile::arc(duration);
   V position=start+offset*progress;
   position.y+=arc*progress*(1-progress);
   V tangent=offset+V{0,arc*(1-2*progress),0};
@@ -208,15 +226,20 @@ void Actors::flight(Basis launch,V end,float duration,float progress,float statu
 
 void Actors::effects(const World& w,int local,float now,const Screen& screen){
   float ppm=screen.h/screen.cam.view_height;
+  const CombatVisibility combat{w,local};
   for(const auto& shot:w.missiles){
-    if(now*tickRate<shot.start)continue;
+    if(now*tickRate<shot.start||!combat.visible(shot))continue;
     float t=std::clamp((now*tickRate-shot.start)/(shot.arrive-shot.start),0.f,1.f);
     Point delta=shot.b-shot.a;
     if(!inFrame(screen,shot.a+delta*t,6))continue;
-    if(shot.draw>0){
-      const float vertical=shot.endHeight-shot.startHeight+shot.bowArc()*(1-2*t);
+    if(w.managed||shot.draw>0){
+      auto path=shot;
+      // The guest receives the release and destination, never the victim.
+      // Reconstruct the same trajectory used for swept cover on the host.
+      if(!shot.draw)path.aimAtGroundPoint();
+      const float vertical=path.endHeight-path.startHeight+path.bowArc()*(1-2*t);
       Point p=shot.a+delta*t;
-      auto at=shift({p.x,shot.bowHeight(t),p.z})*yaw(std::atan2(delta.x,delta.z))*
+      auto at=shift({p.x,path.bowHeight(t),p.z})*yaw(std::atan2(delta.x,delta.z))*
         pitch(std::atan2(std::sqrt(delta.sq()),vertical));
       add(art.id("arrow"),at);
       continue;
@@ -228,8 +251,7 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
     flight(launch,end,(shot.arrive-shot.start)*tickSeconds,t,m.scale(),shot.tower);
   }
   for(const auto& a:w.shafts){
-    if(w.tick-a.tick>EmbeddedArrow::life||!inFrame(screen,a.p,1.3f)||
-       (a.surface&&!w.valid(a.surface))||(w.config.fog&&w.sight[local].at(a.p)!=2))continue;
+    if(!combat.visible(a)||!inFrame(screen,a.p,1.3f))continue;
     const float age=now-a.tick*tickSeconds;
     if(age<0)continue;
     // Rotate around the lodged point. The tail flexes briefly on impact.
@@ -239,7 +261,7 @@ void Actors::effects(const World& w,int local,float now,const Screen& screen){
     add(art.id("arrow"),m*shift({0,penetration,0}));
   }
   for(auto& fx:w.effects){
-    if(!inFrame(screen,fx.p,5)||(!w.finished()&&!w.sight[local].at(fx.p)))continue;
+    if(!combat.visible(fx)||!inFrame(screen,fx.p,5))continue;
     float age=now-fx.tick*tickSeconds;
     if(age<0)continue;
     bool dead=fx.type==Effect::Fatal;
@@ -275,14 +297,45 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
   rigs.resize(w.objects.size());selected.assign(w.objects.size(),0);
   for(int id:selection)if(w.valid(id))selected[id]=1;
   const float time=std::max(0.f,(w.tick-1+alpha)*tickSeconds);
-  auto submit=[&](int id){
+  visible.clear();
+  auto gather=[&](int id){
     const auto& o=w.objects[id];
-    if(!mobile(o.kind)||o.kind==Ram||!inFrame(screen,o.p,5.f)||!w.visible(local,o))return;
-    auto frame=ground(o.prev+(o.p-o.prev)*alpha,o.lastAngle+wrap(o.angle-o.lastAngle)*alpha);
-    human(w,o,alpha,time,frame,screen,o.owner==local);
+    if(mobile(o.kind)&&o.kind!=Ram&&w.visible(local,o)&&inFrame(screen,o.p,5.f))visible.push_back(id);
   };
-  for(int id:w.actors)if(w.valid(id))submit(id);
-  for(int id:w.remains)submit(id);
+  for(int id:w.actors)if(w.valid(id))gather(id);
+  for(int id:w.remains)gather(id);
+  auto submit=[&](int id,iso_crowd_instance& pose,std::vector<iso_crowd_piece>& parts){
+    const auto& o=w.objects[id];
+    auto frame=ground(o.prev+(o.p-o.prev)*alpha,o.lastAngle+wrap(o.angle-o.lastAngle)*alpha);
+    human(w,o,alpha,time,frame,screen,o.owner==local,pose,parts);
+  };
+  // Live actors and remains have distinct IDs. Each worker updates only its
+  // own rigs and output slots. Merge attachments in the original draw order.
+  // The eye-level rig adds an extra pose and uses a single wrist skin.
+  constexpr size_t group=32;
+  if(screen.subject||visible.size()<3*group){
+    for(int id:visible)submit(id,poses.emplace_back(),pieces);
+  }else{
+    poses.resize(visible.size());
+    const auto count=(visible.size()+group-1)/group;
+    if(batches.size()<count)batches.resize(count);
+    std::span work(batches.data(),count);
+    std::for_each(std::execution::par,work.begin(),work.end(),[&](Batch& batch){
+      batch.parts.clear();
+      batch.failure=nullptr;
+      const auto first=(&batch-work.data())*group;
+      const auto end=std::min(first+group,visible.size());
+      try{
+        for(size_t i=first;i<end;++i)submit(visible[i],poses[i],batch.parts);
+      }catch(...){
+        batch.failure=std::current_exception();
+      }
+    });
+    for(auto& batch:work){
+      if(batch.failure)std::rethrow_exception(batch.failure);
+      pieces.append_range(batch.parts);
+    }
+  }
   effects(w,local,time,screen);
   return finish();
 }

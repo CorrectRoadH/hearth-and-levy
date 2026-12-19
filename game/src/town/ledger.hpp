@@ -1,6 +1,9 @@
 #pragma once
 #include "rts/world.hpp"
 #include "life.hpp"
+#include "conflict.hpp"
+#include "errand.hpp"
+#include "leadership.hpp"
 #include <deque>
 
 namespace battle::rts {
@@ -11,7 +14,7 @@ enum class Charter : uint8_t { Reciprocal, Wages, Commons, Count };
 enum class Delivery : uint8_t { Work, Returning, Export, Import, Count };
 enum class Entry : uint8_t {
   Hired, Service, Personal, Gathered, Stored, Wages, Rations, Refunded, Purchased, Sold, Barter,
-  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, MarketTax, Count
+  Built, Repaired, Forged, Equipped, Returned, Exported, Imported, Lost, Inherited, Scouted, Commissioned, Supplied, Listed, Withdrawn, Dispatched, Consumed, Materials, Sheared, Woven, Dyed, Tanned, Tailored, Ordered, Lamb, HideCured, Reused, Sown, Ripened, Cooked, Allocated, StoredAtHome, WithdrawnAtHome, Swapped, Salvaged, MarketTax, MarchSupplies, Plundered, Recovered, PeaceTerms, TermsRefund, PostedPay, ReturnedPay, BonusPaid, TreasuryTax, CivicFine, CivicReward, CivicDuty, CivicRefusal, CivicPardon, Count
 };
 std::string_view name(Job);
 std::string_view name(Pact);
@@ -133,6 +136,13 @@ struct Family {
   int id=0; // Stable across family compaction and house destruction.
   int firewood=0, held=0, clothingHeld=0, cold=0;
   HousePolicy policy;
+  Allegiance civic;
+  // Escrow is already outside the purse. Protect savings and the next
+  // meal before a fine or wage tax is collected.
+  int spareCoins(int people,int mealPrice)const{
+    return std::max(0,coins-policy.savings-std::max(0,people-pantry)*mealPrice);
+  }
+  std::array<uint8_t,warGoods.size()> grievance{};
   // Keep a spare of each fit and kind. A shirt cannot occupy another
   // fit's bin or become a different cut by moving between households.
   std::array<Item,people::garmentCount*2> spares{};
@@ -154,6 +164,9 @@ struct Agreement {
   int coins=0, meals=0; // Locked at acceptance and removed from spendable stock.
   Resource good=Resource::Food;
   int wood=0,ore=0;
+  int premium=0; // Promised leadership reward, reserved alongside normal wages.
+  bool conscripted=false;
+  bool share=false; // Payment from a successful emergency harvest, planting or cooked batch.
   bool kit=false,ownKit=false; // Held while training and returned on cancellation.
   int price=0; // Fixed at dispatch for either direction of foreign trade.
   Fabrication craft;
@@ -164,7 +177,7 @@ struct Agreement {
   bool publicWork()const{return pact==Pact::Wage||pact==Pact::Service;}
   bool operator==(const Agreement&)const=default;
 };
-enum class Duty : uint8_t { None, Patrol, Respond, Shelter, Field, Count };
+enum class Duty : uint8_t { None, Patrol, Respond, Shelter, Field, Expedition, Count };
 enum class WatchRule : uint8_t { Guards, Archers, Protect, Count };
 struct WatchOrders {
   int guards=0,archers=0,focus=0;
@@ -189,6 +202,7 @@ std::string_view name(Duty);
 struct Posting {
   Duty duty=Duty::None;
   int site=0,until=0;
+  int spoils=0; // Public cargo carried by this soldier until reaching a friendly store.
   bool operator==(const Posting&)const=default;
 };
 struct Resident {
@@ -277,6 +291,11 @@ struct Proposal {
   int stone()const{return spec(kind).cost[2]*sections;}
   bool operator==(const Proposal&)const=default;
 };
+struct ShiftPay {
+  int coins=0,meals=0;
+  bool share=false;
+  bool funded()const{return coins||meals||share;}
+};
 struct TownView {
   Control control;
   std::vector<Proposal> plans;
@@ -295,7 +314,14 @@ struct TownView {
   int heldCoins=0,heldMeals=0;
   int nextFamily=1,nextTicket=1;
   Charter charter=Charter::Reciprocal;
+  ShiftPay shiftPay(const Resident&,Job,int gold,int meals)const;
   WatchOrders watch;
+  WarCouncil war;
+  Errand errand;
+  Leadership leader;
+  bool committed(const Resident& r) const {
+    return r.post.spoils || (war.stage==WarStage::Collect && r.post.duty==Duty::Expedition);
+  }
   WatchReport watchReport(const World&,int player)const;
   MarketBook market;
   Tailoring textiles;
@@ -308,6 +334,7 @@ struct TownView {
   const Resident* find(int id)const;
   Resident* find(int id){return const_cast<Resident*>(static_cast<const TownView&>(*this).find(id));}
   const Family* household(int id)const;
+  void pay(Resident&,int coins);
   void log(int tick,const Resident&,Entry,Resource,int quantity,int coins=0,int otherFamily=0);
   void record(int tick,Entry reason,Resource good,int quantity,int coins=0);
 };

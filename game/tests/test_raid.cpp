@@ -100,7 +100,8 @@ struct Commander {
 // objects in sight. Give a trained archer ordinary mouse/button orders.
 // The guest never chooses a victim or sends a damage value.
 struct GuestArcher {
-  int id = 0, building = 0, requested = 0, first = -1, releases = 0, last = -1;
+  int id = 0, requested = 0, first = -1, releases = 0, last = -1;
+  battle::Point aimPoint{};
   int lastRelease = -1;
   bool sawFlight = false, spent = false, landed = false, returned = false;
   void update(Session &s, const std::vector<int> &force) {
@@ -120,7 +121,9 @@ struct GuestArcher {
               distance(archer.p, b.p) - b.radius() > w.range(archer) + .12f)
             continue;
           id = i;
-          building = k;
+          // The wall or house may leave the guest's sight during the draw.
+          // Aim at its last visible position without tracking a hidden ID.
+          aimPoint = b.p;
           requested = last;
           s.command({Verb::Possess, 0, id});
           return;
@@ -132,7 +135,7 @@ struct GuestArcher {
       if (landed) {
         check(w.valid(id) && !w.objects[id].controlled(), "release did not restore the archer");
         returned = true;
-        s.command({Verb::AttackMove, 0, 0, w.objects[building].p, {id}});
+        s.command({Verb::AttackMove, 0, 0, aimPoint, {id}});
         return;
       }
       check(last - requested < 60, "takeover lost or denied");
@@ -158,8 +161,7 @@ struct GuestArcher {
       return;
     }
     check(last - first < 220, "free-aim arrows failed to connect");
-    check(w.valid(building), "target destroyed before the test shot");
-    auto to = w.objects[building].p - u.p;
+    auto to = aimPoint - u.p;
     battle::Point aim{std::atan2(to.x, to.z), .046f};
     // Break contact with a friendly troop if the first shot hits cover.
     int keys = 0;

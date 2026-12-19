@@ -1,0 +1,401 @@
+#include "community.hpp"
+
+namespace battle::rts {
+namespace {
+using enum WarStage;
+bool accepts(Kind site, Resource g) {
+  return store(site) || (site == Kind::Market && (g == Resource::Food || g == Resource::Wood));
+}
+bool canServe(const Resident &r, const Object &u) {
+  return military(u.kind) && u.active() && !u.controlled() && !u.enemy && !u.load && u.hp * 2 >= u.maxHp &&
+         !r.unpaidSince && !r.visit.active() && !r.agreement.active() && !r.fitting && !r.manualUntil &&
+         (r.post.duty == Duty::Patrol || r.post.duty == Duty::None);
+}
+void change(WarCouncil &c, WarStage stage, int tick, int duration = 0) {
+  c.stage = stage;
+  c.since = tick;
+  c.until = duration ? tick + duration : 0;
+  c.block = WarBlock::None;
+}
+void clearMotion(WarCouncil &c) {
+  c.approved = false;
+  c.pledged = 0;
+  c.reason = Resource::Count;
+  c.rival = -1;
+  c.observed = -1;
+  c.minimum = WarCouncil::minimumForce;
+  c.site = Kind::Count;
+  c.objective = {};
+  c.serial = c.sent = c.away = c.carried = c.delivered = 0;
+  c.outcome = WarOutcome::None;
+}
+} // namespace
+
+std::string Community::warOrder(int player, const Command &cmd) {
+  auto &c = towns[player].war;
+  if (!cmd.ids.empty() || cmd.value >= int(WarOrder::Count) || cmd.p != Point{} || cmd.rate)
+    return "Choose a war council order.";
+  auto action = WarOrder(cmd.value);
+  if (action == WarOrder::Settle)
+    return settleTerms(player, cmd.target, cmd.serial);
+  if (cmd.target)
+    return "Choose a war council order.";
+  if (action == WarOrder::Approve || action == WarOrder::Recall) {
+    if (!c.serial || cmd.serial != c.serial)
+      return "That petition has changed.";
+    if (action == WarOrder::Approve) {
+      if (towns[player].watch.alert(w.tick) || c.threatened())
+        return "Defend the town before sending the watch away.";
+      if (c.policy != WarPolicy::Consult || c.stage != Petition || c.approved)
+        return "No petition awaits approval.";
+      c.approved = true;
+    } else {
+      if (!(c.stage == Scout || c.declared() || (c.stage == Petition && c.approved)))
+        return "No expedition to recall.";
+      recall(player, WarOutcome::Recalled);
+    }
+    return {};
+  }
+  if (cmd.serial)
+    return "Choose a standing order.";
+  c.policy = action == WarOrder::Defend     ? WarPolicy::Defend
+             : action == WarOrder::Delegate ? WarPolicy::Delegate
+                                            : WarPolicy::Consult;
+  if (c.stage == Petition)
+    c.approved = false;
+  if (c.policy == WarPolicy::Defend && (c.stage == Scout || c.declared()))
+    recall(player, WarOutcome::Recalled);
+  return {};
+}
+
+int Community::visibleForces(int observer, int defendingTeam, Point centre, float radius) const {
+  int total = 0;
+  w.space.around(centre, radius, [&](int id) {
+    const auto &actor = w.objects[id];
+    if (actor.active() && military(actor.kind) && w.enemy(observer, actor.owner) &&
+        (defendingTeam < 0 || w.allied(defendingTeam, actor.owner)) && w.visible(observer, actor) &&
+        (actor.p - centre).sq() <= radius * radius)
+      ++total;
+  });
+  return total;
+}
+
+// Observe a store only while the building is visible. Last sightings are
+// observations of places, never handles into an unseen town's current ledger.
+void Community::observeStores(int player) {
+  auto &sites = reports[player].stores;
+  std::erase_if(sites, [&](const Report &s) {
+    return w.tick - s.seen >= 2 * day || w.sight[player].at(s.p) == 2 || !w.enemy(player, s.owner);
+  });
+  for (int id : w.structures) {
+    const auto &b = w.objects[id];
+    if ((!store(b.kind) && b.kind != Kind::Market) || !w.enemy(player, b.owner) || !w.visible(player, b) ||
+        !b.alive() || !b.complete())
+      continue;
+    const int defenders = visibleForces(player, b.owner, b.p, 16.f);
+    sites.push_back({b.p, b.kind, b.owner, w.tick, defenders});
+  }
+}
+
+void Community::campaign(int player, TownView &t) {
+  auto &c = t.war;
+  auto &side = w.sides[player];
+  auto &intel = reports[player];
+  observeStores(player);
+  if (c.threatened() && w.config.slots[player].bot())
+    considerTerms(player);
+  std::vector<int> available, party;
+  bool overdue = false;
+  for (const auto &r : t.adults) {
+    const auto &u = w.objects[r.id];
+    if (r.post.duty == Duty::Expedition) {
+      party.push_back(r.id);
+      overdue |= r.unpaidSince != 0;
+    } else if (canServe(r, u) && w.nearTown(player, u.p))
+      available.push_back(r.id);
+  }
+  c.ready = int(available.size());
+  // A depleted watch keeps a minimum garrison even when only a handful
+  // of adults remain fit for service. Player-issued field orders still work.
+  const int garrison = std::max(1, int(t.adults.size()) / 14);
+  c.reserve = std::min(c.ready, std::max(garrison, (c.ready + 3) / 4));
+  c.away = int(party.size());
+  if (c.stage == Collect) {
+    collectTerms(player, party);
+    return;
+  }
+  if (c.stage == Return) {
+    bringHome(player);
+    return;
+  }
+  if (c.stage == Recover) {
+    if (w.tick < c.until)
+      return;
+    clearMotion(c);
+    change(c, Peace, w.tick);
+  }
+  const int families = int(t.families.size());
+  bool alarm = t.watch.alert(w.tick) || c.threatened();
+  if (c.active()) {
+    if (alarm) {
+      recall(player, WarOutcome::Alarm);
+      return;
+    }
+    if (overdue || party.empty() || 2 * c.away <= c.sent) {
+      recall(player, WarOutcome::Losses);
+      return;
+    }
+    if (!c.cause()->shortage()) {
+      if (!intel.quietSince)
+        intel.quietSince = w.tick;
+      if (w.tick - intel.quietSince >= tickRate * 4) {
+        recall(player, WarOutcome::Relieved);
+        return;
+      }
+    } else
+      intel.quietSince = 0;
+    if (c.declared() && (!w.enemy(player, c.rival) || w.sides[c.rival].defeated >= 0)) {
+      recall(player, WarOutcome::Empty);
+      return;
+    }
+    if (c.stage == Muster) {
+      if (w.tick < c.until)
+        return;
+      change(c, March, w.tick, day);
+      w.apply(player, {Verb::AttackMove, 0, 0, c.objective, party});
+      for (int id : party)
+        w.objects[id].order.raid = true;
+      return;
+    }
+    if (c.stage == March) {
+      // Approaching the town often reveals reinforcements hidden from the
+      // scout. Use only contacts visible now, never the opposing payroll.
+      c.observed = std::max(c.observed, visibleForces(player, c.rival, c.objective, 28.f));
+      if (4 * c.observed > 5 * c.sent && !intel.holdingSince)
+        recall(player, WarOutcome::Outnumbered);
+      else if (w.tick >= c.until)
+        recall(player, WarOutcome::Timeout);
+      else if (!intel.quietSince)
+        takeStores(player, party);
+      return;
+    }
+  }
+
+  // Keep a petition on one good. A previous authorisation must never carry
+  // over to another shortage, even if both get a majority in the same vote.
+  if (c.stage != Scout) {
+    if (c.stage != Petition || !c.cause()->majority(families)) {
+      int best = -1;
+      for (int i = 0; i < int(c.demand.size()); i++) {
+        auto &d = c.demand[i];
+        if (!d.shortage() || !d.pressure)
+          continue;
+        auto score = [](const WarDemand &need) { return 101 * need.support + need.pressure; };
+        if (best < 0 || score(d) > score(c.demand[best]))
+          best = i;
+      }
+      auto reason = best < 0 ? Resource::Count : warGoods[best];
+      auto stage = best < 0 ? Peace : c.demand[best].majority(families) ? Petition : Shortage;
+      if (reason != c.reason || stage != c.stage) {
+        clearMotion(c);
+        c.reason = reason;
+        change(c, stage, w.tick);
+        intel.tradeSince = intel.quietSince = 0;
+        if (stage == Petition) {
+          c.serial = w.tick;
+          w.notify(player, "Households demand action over " + std::string(name(reason)) + ".",
+                   side.capital);
+        }
+      }
+    }
+    if (c.stage != Petition)
+      return;
+  }
+  // An empty public store is evidence about this good, not about every
+  // town. A fresh offer in the same good is a reason to reconsider sooner.
+  const int item = warIndex(c.reason);
+  for (int owner = 0; owner < players; ++owner) {
+    auto &empty = intel.depleted[owner][item];
+    const auto &lot = t.market.listings[owner];
+    if (lot.good == c.reason && lot.serial && lot.serial != empty.listing)
+      empty = {};
+  }
+  const Report *target = nullptr;
+  float bestScore = -1e6f;
+  for (const auto &s : intel.stores) {
+    if (!accepts(s.kind, c.reason) || w.sides[s.owner].defeated >= 0 ||
+        intel.depleted[s.owner][item].until > w.tick || intel.truceUntil[s.owner] > w.tick)
+      continue;
+    // A storehouse on the near frontier is preferable to the defended hall.
+    // An observed market handling this particular good is a stronger lead.
+    const auto &listing = t.market.listings[s.owner];
+    bool quote = s.kind == Kind::Market && listing.serial && listing.good == c.reason;
+    float score = (s.kind == Kind::Town ? 0.f : 32.f) + (quote ? 18.f : 0.f) - distance(s.p, side.capital) -
+                  float(w.tick - s.seen) / day * 15.f - 3.f * s.defenders;
+    if (s.owner == intel.lostRival && w.tick < intel.lostUntil)
+      score -= 20.f;
+    if (score > bestScore) {
+      target = &s;
+      bestScore = score;
+    }
+  }
+  const int previous = c.rival;
+  c.rival = target ? target->owner : -1;
+  c.site = target ? target->kind : Kind::Count;
+  c.observed = target ? target->defenders : -1;
+  // An estimate from a sighting is a floor, never a peek at today's roster.
+  c.minimum = std::max(WarCouncil::minimumForce, (4 * c.observed + 4) / 5);
+  if (target && intel.lostRival == c.rival && w.tick < intel.lostUntil)
+    c.minimum = std::max(c.minimum, intel.regroup);
+  c.minimum = std::min(c.minimum, w.config.limit);
+  c.objective = target ? target->p : Point{};
+  if (c.stage == Scout) {
+    auto &scout = w.objects[party.front()];
+    auto &r = *t.find(scout.id);
+    if (!r.post.site) {
+      const bool unsafe = visibleForces(player, -1, scout.p, 17.f) >= 3;
+      if (!target && !unsafe && w.tick < c.until && scout.order.task == Task::Move)
+        return;
+      // Returning under a move order keeps reconnaissance separate from
+      // fighting. A patrol order out here could start an unapproved attack.
+      r.post.site = side.base;
+      w.issue(scout, {Task::Move, side.base, side.capital, true});
+      c.until = w.tick + day / 2;
+      return;
+    }
+    if (distance(scout.p, side.capital) > 12.f && w.tick < c.until)
+      return;
+    r.post = {};
+    w.issue(scout, {});
+    intel.nextScout = w.tick + tickRate * 30;
+    change(c, Petition, w.tick);
+    c.sent = c.away = 0;
+    c.serial = w.tick;
+    c.approved = false;
+    if (!c.cause()->majority(families)) {
+      recall(player, WarOutcome::Relieved);
+      return;
+    }
+  } else if (previous != c.rival) {
+    // A scout mandate is not permission to attack a newly identified town.
+    c.serial = w.tick;
+    c.approved = false;
+  }
+  c.block = WarBlock::None;
+  if (c.policy == WarPolicy::Defend) {
+    c.block = WarBlock::DefenceOnly;
+    return;
+  }
+  if (alarm) {
+    c.block = WarBlock::HomeThreat;
+    return;
+  }
+  if (c.policy == WarPolicy::Consult && !c.approved) {
+    c.block = WarBlock::Consent;
+    return;
+  }
+  // Give a funded relief shipment time to finish before breaking the route.
+  bool enRoute = std::ranges::any_of(t.adults, [&](const Resident &r) {
+    const auto &a = r.agreement;
+    return r.job == Job::Trade && a.active() && a.good == c.reason &&
+           (a.stage == Delivery::Import ||
+            (a.stage == Delivery::Returning && w.objects[r.id].cargo == c.reason));
+  });
+  if (enRoute && w.tick - c.serial < day / 2) {
+    c.block = WarBlock::Trade;
+    return;
+  }
+  auto order = t.market.request.quantity ? t.market.request : relief(player, t);
+  if (order.buy && order.good == c.reason && order.quantity) {
+    if (!intel.tradeSince)
+      intel.tradeSince = w.tick;
+    if (w.tick - intel.tradeSince < day / 4) {
+      c.block = WarBlock::Trade;
+      return;
+    }
+  }
+  if (!w.valid(side.base) || !w.objects[side.base].complete() || c.ready <= c.reserve) {
+    c.block = WarBlock::Troops;
+    return;
+  }
+  if (!target) {
+    if (intel.nextScout > w.tick) {
+      c.block = WarBlock::NoTarget;
+      return;
+    }
+    const auto regions = w.config.startingRegions();
+    Point goal{};
+    bool found = false;
+    for (int n = 0; n < w.config.count(); n++) {
+      Point region = regions[(intel.route++) % w.config.count()];
+      if (distance(region, side.capital) < 24 || w.sight[player].at(region) == 2)
+        continue;
+      // Route around the location we actually inspected. The starting
+      // regions themselves reveal neither settlement identity nor stock.
+      if (std::ranges::any_of(intel.depleted, [&](const auto &goods) {
+            const auto &empty = goods[item];
+            return empty.until > w.tick && distance(region, empty.last) < 29.f;
+          }))
+        continue;
+      goal = region + (side.capital - region).unit() * 6.f;
+      found = true;
+      break;
+    }
+    if (!found) {
+      c.block = WarBlock::NoTarget;
+      return;
+    }
+    auto &u = w.objects[available.front()];
+    t.find(u.id)->post = {Duty::Expedition};
+    w.issue(u, {Task::Move, 0, goal});
+    change(c, Scout, w.tick, day / 2);
+    c.away = c.sent = 1;
+    --c.ready;
+    return;
+  }
+  if (c.ready - c.reserve < c.minimum) {
+    c.block = WarBlock::Troops;
+    return;
+  }
+  // Keep an infantry front even when there are many archers on the roster.
+  auto front = std::ranges::find_if(available, [&](int id) { return w.objects[id].kind != Kind::Bowman; });
+  if (front == available.end()) {
+    c.block = WarBlock::Troops;
+    return;
+  }
+  std::iter_swap(available.begin(), front);
+  int funding = side.stock[0] + side.stock[3] / WarCouncil::marchPay;
+  if (funding < c.minimum) {
+    c.block = WarBlock::Funds;
+    return;
+  }
+  available.resize(std::min({funding, c.ready - c.reserve, maxSelection}));
+  intel.holdingSince = 0;
+  change(c, Muster, w.tick, 8 * tickRate);
+  ++c.declarations;
+  c.ready -= int(available.size());
+  c.sent = c.away = int(available.size());
+  intel.quoteAtDeparture = t.market.listings[c.rival].serial;
+  towns[c.rival].war.incoming[player] = {c.reason, w.tick,
+                                         std::min(c.cause()->shortage(), WarCouncil::termsLimit)};
+  // Close new offers and return any undelivered payment. A completed
+  // exchange remains binding, even when its cart has yet to get home.
+  for (int seat : {player, c.rival}) {
+    int other = seat == player ? c.rival : player;
+    for (auto &r : towns[seat].adults) {
+      auto &u = w.objects[r.id];
+      if (u.tradePartner != other)
+        continue;
+      u.tradePartner = -1;
+      if (r.agreement.stage == Delivery::Import)
+        returnLoad(r, u);
+    }
+  }
+  listings();
+  auto notice = w.config.slots[player].name + " declared war on " + w.config.slots[c.rival].name +
+                " over " + std::string(name(c.reason)) + ".";
+  w.notify(player, notice, c.objective);
+  w.notify(c.rival, notice, c.objective);
+  muster(player, available, side.capital + (c.objective - side.capital).unit() * 12.f);
+}
+} // namespace battle::rts

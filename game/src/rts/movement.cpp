@@ -150,7 +150,18 @@ void World::unit(Object& u,Community* host){
       break;
     }
     case Task::Move:case Task::AttackMove:case Task::Patrol:{
+      if(managed&&hasWalls&&u.order.task==Task::AttackMove&&!u.order.sentry&&nav.separated(u.p,u.order.p)){
+        // Reach sight of the perimeter even when the order came from the
+        // far side of the map. A breach restores the original destination.
+        walk(u,nav.stagingPoint(u.p,u.order.p),.32f);
+        break;
+      }
+      if(u.order.raid&&valid(u.order.target)&&visible(u.owner,objects[u.order.target])){
+        approach(u,objects[u.order.target],1.45f);
+        break;
+      }
       if(walk(u,u.order.p,.32f)||(u.stuck>25&&distance(u.order.p,u.p)<3.5f)){
+        if(u.order.raid)break; // Hold the ranks until the host redirects the party.
         if(u.order.task==Task::Patrol&&u.pending.empty()){
           std::swap(u.anchor,u.order.p);u.route.clear();
         }else next(u);
@@ -159,7 +170,27 @@ void World::unit(Object& u,Community* host){
     }
   }
 }
+namespace {
+// At 20 Hz this leaves room for a running step and a short sidestep.
+constexpr float stride=.27f, opposing=.47f, shoulder=.29f;
+struct RankContact{
+  Object *a,*b;
+  float gap,weight;
+};
+bool infantry(const Object& u){
+  return military(u.kind)&&u.kind!=Ram&&!u.doorway&&!u.controlled();
+}
+bool inRanks(const Object& u){
+  return u.enemy||u.order.task==Task::AttackMove||u.order.task==Task::Attack;
+}
+// A braced defender and a soldier in mid-swing give less ground.
+float mobility(const Object& u){
+  if(u.order.task==Task::Guard)return 0.04f;
+  return u.swing>=0?0.16f:1.f;
+}
+}
 void World::motion(){
+  std::vector<RankContact> ranks;
   // Resolve neighbourhoods against the previous positions to keep both sides
   // of a collision symmetric. Static geometry stays in the navigation grid.
   for(int id:actors){
@@ -167,7 +198,10 @@ void World::motion(){
     if(!u.active())continue;
     Point push{};
     float speed=std::sqrt(u.velocity.sq());
-    if(!u.doorway)space.around(u.prev,5.8f,[&](int other){
+    const bool soldier=managed&&infantry(u);
+    // Include pairs that could close the gap in this tick. Ordinary
+    // movement needs only the widest passing margin (.072 + .51).
+    if(!u.doorway)space.contacts(u.prev,u.radius()+(soldier?opposing+2*stride:.59f),[&](int other){
       if(other==id)return;
       auto& v=objects[other];
       if(!v.active())return;
@@ -177,6 +211,17 @@ void World::motion(){
       Point delta=u.prev-(fixed?v.p:v.prev);
       float gap=u.radius()+v.radius()+(fixed?.03f:enemy(u.owner,v.owner)?.39f:.072f);
       float d=delta.sq();
+      if(soldier&&infantry(v)&&(inRanks(u)||inRanks(v))){
+        float clearance=u.radius()+v.radius()+(enemy(u.owner,v.owner)?opposing:shoulder);
+        if(id<other&&d<sq(clearance+2*stride))
+          ranks.push_back({&u,&v,clearance,mobility(u)/(mobility(u)+mobility(v))});
+        // Brake into the rank ahead while preserving lateral movement.
+        if(d>.00001f&&d<sq(clearance+stride)&&dot(delta,u.velocity)<0){
+          float dist=std::sqrt(d),closing=-dot(delta,u.velocity)*(tickSeconds/dist);
+          float excess=closing-std::max(0.f,dist-clearance);
+          if(excess>0)push=push+delta*(excess*.8f/dist);
+        }
+      }
       if(d<.00001f){delta={u.id%2?.04f:-.04f,.016f};d=delta.sq();}
       if(d<gap*gap)push=push+delta*((gap/std::sqrt(d)-1)*(fixed?.84f:.37f));
       if(!fixed && speed>1 && d<sq(gap+.51f) && dot(delta,u.velocity)<0 && allied(u.owner,v.owner)){
@@ -196,7 +241,31 @@ void World::motion(){
       else p=u.p;
     }
     u.p=p;
-    if((u.p-u.prev).sq()<sq(.027f)&&speed>.5f){
+  }
+  // Solve the remaining overlaps pairwise. Alternating sweep direction
+  // keeps dense ranks stable without favouring the first side deployed.
+  auto adjust=[&](Object& u,Point amount){
+    Point p=clampToMap(u.p+amount,1.1f);
+    if((p-u.prev).sq()>sq(stride))p=u.prev+(p-u.prev).unit()*stride;
+    if(nav.clear(p))u.p=p;
+  };
+  for(int pass=0;pass<4&&!ranks.empty();++pass){
+    for(size_t index=0;index<ranks.size();++index){
+      auto [a,b,gap,weight]=ranks[pass%2?ranks.size()-index-1:index];
+      Point delta=a->p-b->p;
+      float d=delta.sq();
+      if(d>=sq(gap))continue;
+      if(d<.00001f){delta={.01f,0};d=delta.sq();}
+      float dist=std::sqrt(d);
+      Point move=delta*(std::min(.16f,gap-dist)/dist);
+      adjust(*a,move*weight);
+      adjust(*b,move*(weight-1));
+    }
+  }
+  for(int id:actors){
+    auto& u=objects[id];
+    if(!u.active())continue;
+    if((u.p-u.prev).sq()<sq(.027f)&&u.velocity.sq()>sq(.5f)){
       if(++u.stuck%19==0)u.route.clear();
     }else u.stuck=0;
     float turn=std::clamp(wrap(u.angle-u.lastAngle),-.41f,.41f);

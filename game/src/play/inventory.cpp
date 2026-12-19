@@ -76,6 +76,7 @@ void Council::inventory() {
     if (!r || t.families[r->family].house != bag.building) {
       r = &*owner;
       index = int(r - t.adults.data());
+      activeGroup = -1;
       selected = {r->id};
       bag.menu = {};
     }

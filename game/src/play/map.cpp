@@ -5,10 +5,25 @@ using namespace ink;
 using std::format;
 namespace {
 constexpr Colour sides[]{0x8bcafa,0xf48562,0x65daa1,0xebaf54};
+Box miniMap(const Canvas& g){return {g.width-237,g.height-237,207,207};}
+}
+std::optional<Point> Council::expeditionCentre() const {
+  if(!town().war.active())return {};
+  Point sum{};
+  int count=0;
+  for(const auto& r:town().adults){
+    if(r.post.duty!=Duty::Expedition||!world().valid(r.id))continue;
+    const auto& soldier=world().objects[r.id];
+    if(!soldier.active())continue;
+    sum=sum+soldier.p;
+    ++count;
+  }
+  if(!count)return {};
+  return sum*(1.f/count);
 }
 void Council::mapView(){
   auto& w=world();
-  map={g.width-237,g.height-237,207,207};
+  map=miniMap(g);
   panel(map.inset(-10));
   g.rect(map,0x0a161b);
   auto& sight=w.sight[session.local];
@@ -42,6 +57,25 @@ void Council::mapView(){
   for(int id:w.sources)plotItem(id);
   for(int id:w.structures)plotItem(id);
   for(int id:w.actors)plotItem(id);
+  if(town().errand.active()||page==Page::Town){
+    if(auto target=errandTarget()){
+      auto p=point(*target);
+      g.disc(p,9,dark,.93f,false);
+      g.mark(Mark::Diamond,p,16,green);
+    }
+  }
+  const auto& war=town().war;
+  if(war.declared()||war.stage==WarStage::Collect||(page==Page::War&&war.rival>=0&&(war.stage==WarStage::Petition||war.stage==WarStage::Scout))){
+    // The objective is a remembered location. Never follow a hidden rival.
+    auto p=point(war.objective);
+    g.ring(p,10,10,gold);
+    g.mark(Mark::Flag,p+Point{0,-8},17,gold);
+  }
+  if(auto party=expeditionCentre()){
+    auto p=point(*party);
+    g.disc(p,11,dark,.91f,false);
+    g.mark(war.stage==WarStage::Scout?Mark::Eye:envoysOut()?Mark::Laurel:Mark::Helmet,p,17,cream);
+  }
   if(town().watch.alert(w.tick)){
     auto p=point(town().watch.lastSeen);
     g.ring(p,10,10,red,.91f);
@@ -57,6 +91,7 @@ void Council::mapView(){
 }
 void Council::markers(){
   const auto& w=world();
+  const auto mapPanel=miniMap(g).inset(-10);
   const float factor=g.height/screen.cam.view_height;
   if(Community::hour(w.tick)<6||Community::hour(w.tick)>20)
     g.rect({0,0,g.width,g.height},0x102445,.23f);
@@ -64,7 +99,8 @@ void Council::markers(){
     auto& o=w.objects[id];
     if(!o.alive()||o.owner!=session.local||o.complete())continue;
     auto p=project(o.p,o.radius()+.84f);
-    if(p.x<0||p.z<0||p.x>g.width||p.z>g.height)continue;
+    if(p.x<58||p.z<15||p.x>g.width-58||p.z>g.height-16)continue;
+    if(p.x+58>mapPanel.x&&p.z+16>mapPanel.y)continue;
     Box b{p.x-58,p.z-14,116,31};
     g.rect(b,dark,.86f);
     g.text(p.x,p.z-1,objectName(o.kind),cream,Font::Tiny,Aln::Middle);
@@ -74,6 +110,28 @@ void Council::markers(){
   auto ring=[&](Point p,float radius,Colour colour){
     g.ring(project(p,.04f),radius*factor,radius*factor*.577f,colour,.86f);
   };
+  if(page==Page::Town||town().errand.active()){
+    if(auto target=errandTarget()){
+      float radius=1.f,height=1.2f;
+      const auto& request=town().errand;
+      if(w.valid(request.site)){
+        const auto& goal=w.objects[request.site];
+        if(building(goal.kind)){
+          radius=goal.radius()+.55f;
+          // Leave enough room over the progress label at maximum zoom-out.
+          height=goal.radius()+.84f+(goal.complete()?0.f:40.f/factor);
+        }else if(goal.kind==Kind::Trader)height=2.3f;
+      }
+      ring(*target,radius,green);
+      g.mark(Mark::Diamond,project(*target,height),21,green);
+    }
+  }
+  const auto& war=town().war;
+  if(page==Page::War&&war.rival>=0&&war.stage>=WarStage::Petition&&war.stage<=WarStage::Collect){
+    float radius=spec(war.site).radius;
+    ring(war.objective,radius+.6f,gold);
+    g.mark(Mark::Flag,project(war.objective,radius+1.6f),29,gold);
+  }
   if(page==Page::Watch&&w.valid(town().watch.focus)){
     auto& post=w.objects[town().watch.focus];
     ring(post.p,post.radius()+.6f,gold);
@@ -129,8 +187,9 @@ void Council::markers(){
     auto& a=r->agreement;
     auto tint=a.personal()||a.client||(!a.active()&&r->visit.active())?green:gold;
     g.mark(Mark::Down,p,18,tint);
-    if(o.load&&selected.size()==1){
-      auto detail=format("{} {}   /   {}",o.load,name(o.cargo),goodsOwner(*r));
+    if((o.load||r->post.spoils)&&selected.size()==1){
+      auto detail=r->post.spoils?format("{} {}   /   Town stores",r->post.spoils,name(war.reason)):
+        format("{} {}   /   {}",o.load,name(o.cargo),goodsOwner(*r));
       float wide=g.length(detail,Font::Tiny)+21;
       g.rect({p.x-wide*.5f,p.z-37,wide,26},dark,.89f);
       g.text(p.x,p.z-24,detail,tint,Font::Tiny,Aln::Middle);

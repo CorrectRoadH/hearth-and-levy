@@ -98,15 +98,26 @@ void Community::finishVisit(Resident &r, Object &u, bool success) {
     int &stock = t.balance(side, g);
     using enum Allocation;
     switch (v.action) {
-    case Restock:
+    case Restock: {
+      const auto *buyer = v.buyer ? t.household(v.buyer) : &f;
+      if (!buyer)
+        throw std::logic_error("Missing household for a market delivery");
+      auto &recipient = t.families[buyer - t.families.data()];
       if (success) {
-        (g == Resource::Food ? f.pantry : f.firewood) += n;
+        (g == Resource::Food ? recipient.pantry : recipient.firewood) += n;
+        if (v.buyer) {
+          // The delivery fee is part of the money put aside by the buyer.
+          --v.payment;
+          t.pay(r, 1);
+          t.log(w.tick, r, Entry::Wages, g, n, 1, v.buyer);
+        }
         side.stock[3] += v.payment;
       } else {
         stock += n;
-        f.coins += v.payment;
+        recipient.coins += v.payment;
       }
       break;
+    }
     case Neighbour: {
       auto it = std::ranges::lower_bound(t.families, v.buyer, {}, &Family::id);
       if (it == t.families.end() || it->id != v.buyer)

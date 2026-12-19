@@ -25,6 +25,10 @@ struct Order {
   Task task=Task::Idle;
   int target=0;
   Point p{};
+  bool raid=false; // Host order. An expedition advances on stores, engaging defenders along the way.
+  bool sentry=false; // Assigned by the town watch. A patrol route is not a declaration of war.
+  int8_t passage=-1; // Only for a host-authorised trip to collect agreed supplies.
+  bool response=false; // A watch assignment can be withdrawn when peace terms are signed.
 };
 struct Product {
   Kind unit=Kind::Count;
@@ -36,6 +40,7 @@ struct Product {
 struct Field {
   Resource planted=Resource::Count,plan=Resource::Count;
   int sower=0,sown=0,ready=0,harvests=0;
+  int shareResident=0,shareFamily=0; // Host-only claim on one crop unit at the first cut.
   bool empty()const{return planted==Resource::Count;}
   bool mature(int tick)const{return !empty()&&tick>=ready;}
   float growth(int tick)const{
@@ -66,8 +71,10 @@ struct Object {
   people::Outfit outfit; // Public appearance, without prices, wear or household information.
   Resource cargo=Resource::Food;
   int load=0;
+  int tradePartner=-1; // Host-only safe conduct while on a contracted trade route.
   int travelBonus=0; // Host-only percent, set for scouting and trade.
   int enemy=0,swing=-1,delay=0,stagger=-100,parrying=-100;
+  int pursuers=0; // Rebuilt from active targets before each managed combat tick.
   Strike strike=Strike::right;
   Stance stance=Stance::Auto;
   float lookPitch=0;
@@ -92,6 +99,10 @@ struct Object {
   float radius()const{return spec(kind).radius;}
   bool active() const{return alive()&&!inside;}
   bool raisedWall()const{return kind==Kind::Wall&&progress()>.41f;}
+  // Fields and bare foundations have no standing wall at shoulder height.
+  bool lowTarget()const{
+    return kind==Kind::Farm||kind==Kind::Pasture||(building(kind)&&!complete()&&progress()<=.41f);
+  }
   bool idleWorker() const{return active()&&kind==Kind::Worker&&order.task==Task::Idle&&!enemy;}
 };
 struct Sheep {
@@ -120,17 +131,22 @@ struct Realm {
 };
 struct Missile {
   // Both the renderer and the host use the same vertical drop coefficient.
-  static float arc(float length,float duration){return std::min(length*.12f,4.905f*duration*duration);}
+  static constexpr float gravity=9.81f;
+  static float arc(float duration){return .5f*gravity*sq(duration);}
   static constexpr float towerHeight=4.87f;
   int owner,from,target,start,arrive,damage;
   Point a,b;
   bool tower;
-  float draw=0, startHeight=0, endHeight=0; // A released, freely aimed arrow.
-  float bowArc()const{return 4.905f*sq((arrive-start)*tickSeconds);}
+  bool focused=false; // A deliberate target order, fixed at release on the host.
+  bool low=false; // The visible launch path, independent of private target IDs.
+  float draw=0, startHeight=0, endHeight=0; // A positive draw is a freely aimed arrow.
+  void aimAtGroundPoint();
+  float bowArc()const{return arc((arrive-start)*tickSeconds);}
   float bowHeight(float t)const{return startHeight+(endHeight-startHeight)*t+bowArc()*t*(1.f-t);}
 };
 struct EmbeddedArrow {
   static constexpr int life=12*tickRate;
+  static constexpr int limit=512; // Shared with the guest's snapshot limit.
   int tick=0,surface=0;
   Point p{};
   float height=0,yaw=0,pitch=0;
@@ -177,6 +193,10 @@ class World {
   }
   bool valid(int id)const{return id>0 && id<int(objects.size()) && objects[id].id==id && objects[id].alive();}
   bool enemy(int a,int b)const{return a>=0 && b>=0 && !allied(a,b);}
+  bool safeConduct(int player,const Object& u)const{
+    return (managed&&allied(player,u.order.passage))||
+           (u.kind==Kind::Trader&&!u.controlled()&&allied(player,u.tradePartner));
+  }
   bool canPlace(int player,Kind k,Point p,bool ai=false)const;
   int exchange(int resource,bool buying) const;
   int count(int player,Kind k,bool ready=true)const;
@@ -205,9 +225,11 @@ class World {
   friend class Community;
   Neighbours space;
   bool changed=true,hasWalls=false;
+  bool householdVictory=false; // Only founded settlements depend on surviving households.
   struct Hit{int from,to,amount;bool sever;bool projectile=false;Point release{};};
   std::vector<Hit> hits;
   void generate();
+  void frontier(int player);
   void vision();
   void updateStock();
   void ai(int player);
@@ -222,7 +244,8 @@ class World {
   void trade(Object& u);
   void construct(Object& u,int bonus=0);
   bool attack(Object& u);
-  int intercept(const Missile&,float begin,float end,float* firstHit=nullptr)const;
+  int wallCover(Point a,Point b,const Missile* arrow=nullptr,float begin=0,float end=1,
+                float* firstHit=nullptr)const;
   void impacts(Community*);
   void hurt(Community* host=nullptr);
   bool arrowImpact(Missile&,float begin,float end,Community*);

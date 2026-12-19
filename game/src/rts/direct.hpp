@@ -18,6 +18,9 @@ enum Button : int {
   Mask = 511
 };
 constexpr float pitchLimit = 1.39f;
+// A resident who was already in position must be able to continue
+// working immediately after a player takes over.
+constexpr float buildReach = 1.15f, storeReach = 1.18f, tradeReach = 1.4f, doorReach = 2.15f;
 constexpr int full = 1000, heavyTicks = 9, drawTicks = 16, minDraw = 4, lowerTicks = 7;
 constexpr int stale = 8, releaseAfter = 3 * tickRate;
 inline Point forward(float yaw) {

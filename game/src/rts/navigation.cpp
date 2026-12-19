@@ -8,7 +8,10 @@ int Navigation::cell(Point p){
 Point Navigation::centre(int key){return {key%side+.5f-edge,key/side+.5f-edge};}
 void Navigation::rebuild(){
   ++version;
-  for(int i=0;i<int(grid.size());i++) grid[i].blocked=i<side||i>=side*(side-1)||i%side==0||i%side==side-1;
+  for(int i=0;i<int(grid.size());i++){
+    grid[i].blocked=i<side||i>=side*(side-1)||i%side==0||i%side==side-1;
+    grid[i].region=0;
+  }
 }
 void Navigation::obstacle(Point p,float radius){
   int r=int(std::ceil(radius+1)),c=cell(p);
@@ -41,6 +44,28 @@ int Navigation::nearest(Point p)const{
   }
   return best;
 }
+// Only a completed, unsuccessful search proves disconnection. Until then,
+// or after the next layout change, allow the ordinary route to a gate.
+bool Navigation::separated(Point from,Point goal)const{
+  int a=cell(from),b=cell(goal);
+  if(!grid[a].region&&!grid[b].region)return false;
+  if(grid[a].blocked)a=nearest(from);
+  if(grid[b].blocked)b=nearest(goal);
+  return a>=0&&b>=0&&grid[a].region!=grid[b].region;
+}
+Point Navigation::stagingPoint(Point from,Point goal)const{
+  // Trace back from the destination to a reachable tile. This reveals no
+  // entity behind the fog. The watch still needs sight to attack a wall.
+  const int src=nearest(from);
+  if(src<0)return from;
+  auto delta=from-goal;
+  const int steps=1+int(std::max(std::abs(delta.x),std::abs(delta.z))*2.f);
+  for(int i=0;i<steps;++i){
+    int key=cell(goal+delta*(float(i)/steps));
+    if(!grid[key].blocked&&grid[key].region==grid[src].region)return centre(key);
+  }
+  return from;
+}
 bool Navigation::find(Point start,Point goal,Route& route){
   ++searches;
   route.corners.clear();
@@ -53,6 +78,7 @@ bool Navigation::find(Point start,Point goal,Route& route){
     route.corners.push_back(end);
     return true;
   }
+  if(grid[src].region!=grid[dst].region)return false;
   if(++stamp==0x7fffffff){for(auto& c:grid)c.tag=0;stamp=1;}
   auto heuristic=[&](int q){
     int x=std::abs(q%side-dst%side),z=std::abs(q/side-dst/side);
@@ -95,6 +121,9 @@ bool Navigation::find(Point start,Point goal,Route& route){
       if(neighbour.tag!=stamp || cost<neighbour.g)push(r,cost,q);
     }
   }
+  // An exhausted search visited the entire reachable region. Reuse that
+  // proof for the rest of the formation until a wall or terrain change.
+  for(auto& c:grid)if(c.tag==-stamp)c.region=uint16_t(src+1);
   return false;
 }
 } // namespace battle::rts

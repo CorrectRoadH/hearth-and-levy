@@ -118,7 +118,12 @@ int interaction(const World &w, const Object &u, float yaw, float pitch) {
     Point focus = door ? homeDoor(o, w.config.slots[o.owner].faction) : o.p;
     Point delta = focus - u.p;
     float gap = std::sqrt(delta.sq()) - (door ? 0.f : o.radius());
-    float reach = door ? 2.15f : deposit ? 1.15f : o.kind == Farm ? 0.f : 1.06f;
+    const bool construction = building(o.kind) && (!o.complete() || o.hp < o.maxHp);
+    float reach = door ? drive::doorReach
+                  : u.order.task == Task::Trade ? drive::tradeReach
+                  : deposit ? drive::storeReach
+                  : construction ? drive::buildReach
+                  : o.kind == Farm ? 0.f : 1.06f;
     if (gap > reach)
       return;
     const float alignment = dot(ahead, delta.unit());

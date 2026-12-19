@@ -5,9 +5,12 @@
 #include "ui/canvas.hpp"
 #include <functional>
 #include <format>
+#include <optional>
 
 namespace battle::rts {
-enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households, Trader };
+void configureLocalRivals(Settings&,int rivals);
+
+enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households, Trader, War, Leader };
 
 class Council {
  public:
@@ -16,6 +19,7 @@ class Council {
   void input(const Input&);
   void move(float seconds);
   void enter(bool match);
+  std::optional<Point> fieldOpening(bool focusArmy);
   iso_overlay draw();
   std::vector<int> selected;
   bool hud=true;
@@ -39,10 +43,19 @@ class Council {
     ItemMenu menu;
     Box popover{};
   } bag;
+  struct RaidOffer {
+    int attacker=-1;
+    WarNotice notice{};
+    bool confirming=false;
+  } offer;
   int projectGroup=0,workGroup=0,plot=0;
   int fittingResident=0;
-  bool roster=false;
+  bool roster=false,limitChosen=false;
+  int localRivals=1;
+  std::array<std::vector<int>,4> controlGroups;
+  int activeGroup=-1;
   int rosterPage=0,familyPage=0,familyId=0;
+  bool showCivic=false;
   Verb manoeuvre=Verb::Go;
   Point planStart{};
   Request draft;
@@ -57,7 +70,7 @@ class Council {
   int smokeHouse=0,smokeActor=0,smokeBefore=0;
   bool smokeEntered=false,smokeCollected=false;
   Point mouse{},down{},origin{};
-  bool drag=false,pan=false,mapDrag=false,follow=false;
+  bool drag=false,pan=false,mapDrag=false,follow=false,showTip=false;
   int index=0,inspected=0,site=0,ledgerPage=0,partner=0;
   Job job=Job::Timber;
   Resource good=Resource::Wood;
@@ -77,6 +90,7 @@ class Council {
   std::string residentName(int id)const;
   std::string goodsOwner(const Resident&)const;
   std::string objectName(Kind k)const;
+  std::string fit(std::string text, float width, Font font=Font::Bold) const;
   void command(Command c){session.command(std::move(c));}
   void setPage(Page);
   void pick(int id,bool extend=false);
@@ -91,22 +105,55 @@ class Council {
   bool covered(Point)const;
   void panel(Box,bool raised=false);
   void hit(Box,Action,std::string_view hint={},Action context={});
-  void button(Box,std::string_view,Action,bool active=false,std::string_view hint={},bool enabled=true);
+  void button(Box,std::string_view,Action,bool active=false,std::string_view hint={},bool enabled=true,
+              Action context={});
   void label(float y,std::string_view what,std::string_view value,Colour colour=ink::cream);
   void divider(float y);
   void heading(std::string_view title,Mark,float height);
   void stepper(Box,std::string_view,Action minus,Action plus);
   void lobby();
+  void matchRules(float y);
   void top();
   void bar();
   void mapView();
+  bool ownSoldier(int id) const;
+  bool onDelivery(const Resident&) const;
+  bool canCommand(int id) const;
+  void saveGroup(int slot);
+  void recallGroup(int slot);
+  void refreshGroups();
+  Box groupBox() const;
+  void groupButtons();
+  bool formationVisible() const;
+  Box formationBox() const;
+  void formations();
   void markers();
   void overview();
+  void leadership();
+  void errandCard();
+  void errandHud(const Resident&,const Object&);
+  void errandKey();
+  void errandOrder(int serial,int resident,bool cancel=false);
+  void locateErrand(int serial);
+  std::optional<Point> errandTarget() const;
+  std::string errandTitle() const;
+  std::string errandHint() const;
   void watch();
+  void war(const WatchReport&);
+  void warBanner();
+  bool raidTerms();
+  bool envoysOut() const;
+  void householdVotes(int issue);
+  void warOrders(int issue,const WatchReport&);
+  bool needsWarConsent() const;
+  int warIssue() const;
+  std::string warNotice() const;
+  std::optional<Point> expeditionCentre() const;
   void households();
   void familyDetail(const Family&,const HouseholdStock&);
   void direct(Point);
-  void openFamily(int id);
+  void openFamily(int id,bool civic=false);
+  void civicRecord(const Family&,const HouseholdStock&);
   void muster(Job filter);
   void residents();
   void work();

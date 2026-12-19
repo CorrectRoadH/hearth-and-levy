@@ -20,11 +20,14 @@ class Navigation {
   int revision() const{return version;}
   bool clear(Point p)const;
   bool straight(Point a,Point b)const;
+  bool separated(Point from,Point goal)const;
+  Point stagingPoint(Point from,Point goal)const;
   bool find(Point start, Point goal, Route& result);
   uint64_t searches=0, visits=0;
  private:
   static constexpr int side=int(edge*2);
-  struct Cell {int tag=0,prev=0,g=0; bool blocked=false;};
+  static_assert(side*side<=65535);
+  struct Cell {int tag=0,prev=0,g=0; bool blocked=false; uint16_t region=0;};
   struct Visit {int key,score,cost; bool operator<(const Visit& b) const{
     return score!=b.score?score>b.score:cost<b.cost;
   }};
@@ -39,20 +42,62 @@ class Navigation {
 class Neighbours {
  public:
   static constexpr int side=40;
-  void reset(size_t n){head.fill(-1);next.resize(n);}
-  void add(int id,Point p){
-    auto& h=head[x(p.x)+side*x(p.z)];
-    next[id]=h;
-    h=id;
+  // Static resources and moving objects never share an ID. Give each
+  // bucket two independent chains without changing the contact radius.
+  void reset(size_t n,bool terrainChanged=true){
+    if(terrainChanged)buckets.fill({});
+    else for(auto& b:buckets){b.head=0;b.radius=0;}
+    next.resize(n);
+    extent=0;
+  }
+  void addTerrain(int id,Point p){
+    auto& head=buckets[x(p.x)+side*x(p.z)].terrain;
+    next[id]=head;
+    head=uint16_t(id);
+  }
+  void add(int id,Point p,float radius){
+    auto& bucket=buckets[x(p.x)+side*x(p.z)];
+    next[id]=bucket.head;
+    bucket.head=uint16_t(id);
+    bucket.radius=std::max(bucket.radius,radius);
+    extent=std::max(extent,radius);
   }
   template<class F>void around(Point p,float radius,F f)const{
-    const int x0=x(p.x-radius),x1=x(p.x+radius),z0=x(p.z-radius),z1=x(p.z+radius);
-    for(int j=z0;j<=z1;j++)for(int i=x0;i<=x1;i++)
-      for(int id=head[i+j*side];id>=0;id=next[id])f(id);
+    scan(p,radius,&Bucket::head,f);
+  }
+  template<class F>void terrainAround(Point p,float radius,F f)const{
+    scan(p,radius,&Bucket::terrain,f);
   }
  private:
-  static int x(float v){return std::clamp(int((v+edge)*.25f),0,side-1);}
-  std::array<int,side*side> head{};
+  static_assert(maxObjects<=65535);
+  struct Bucket {uint16_t head=0,terrain=0;float radius=0;};
+  template<class F>void scan(Point p,float radius,uint16_t Bucket::*head,F f)const{
+    const int x0=x(p.x-radius),x1=x(p.x+radius),z0=x(p.z-radius),z1=x(p.z+radius);
+    for(int j=z0;j<=z1;j++)for(int i=x0;i<=x1;i++)
+      for(int id=buckets[i+j*side].*head;id;id=next[id])f(id);
+  }
+ public:
+  // A town centre is much wider than a soldier. Reject whole buckets that
+  // contain only small, distant neighbours, preserving the iteration order
+  // of every potential collision for deterministic separation.
+  template<class F>void contacts(Point p,float reach,F f)const{
+    float radius=reach+extent;
+    const int x0=x(p.x-radius),x1=x(p.x+radius),z0=x(p.z-radius),z1=x(p.z+radius);
+    auto gap=[](float v,int cell){return std::max(0.f,std::abs((cell+.5f)*width-edge-v)-width*.5f);};
+    for(int j=z0;j<=z1;j++){
+      float dz=gap(p.z,j);
+      for(int i=x0;i<=x1;i++){
+        const auto& bucket=buckets[i+j*side];
+        if(!bucket.head||sq(dz)+sq(gap(p.x,i))>sq(reach+bucket.radius))continue;
+        for(int id=bucket.head;id;id=next[id])f(id);
+      }
+    }
+  }
+ private:
+  static constexpr float width=2.f*edge/side;
+  static int x(float v){return std::clamp(int((v+edge)/width),0,side-1);}
+  std::array<Bucket,side*side> buckets{};
   std::vector<int> next;
+  float extent=0;
 };
 } // namespace battle::rts

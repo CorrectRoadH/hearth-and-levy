@@ -6,7 +6,7 @@ A native isometric RTS in development for Windows. The game, Vulkan renderer and
 
 ## Play
 
-Run `battle.exe` to open the multiplayer lobby. Host a town, join by address or play locally. See [Town systems](#town-systems) for controls and LAN setup. The battle sandbox, motion viewer and Wardrobe remain available separately. Town residents and the original fighters share the [character system](game/src/people).
+Run `battle.exe` to open the multiplayer lobby. Host a town, join by address or play locally. See [Town systems](#town-systems) for controls and LAN setup. Choose [Frontier](docs/frontier.md) to govern an established settlement, answer petitions or send a trained watch to a rival store. Choose **Muster** for a Frontier match with the first twelve days of work and training already played by the host. The battle sandbox, motion viewer and Wardrobe remain available separately. Town residents and the original fighters share the [character system](game/src/people).
 
 | Folder | Responsibility |
 | --- | --- |
@@ -119,13 +119,17 @@ Run one of these commands from the repository root. For a LAN game, run the firs
 
 | Town control | What it opens |
 | --- | --- |
-| 1, 2, 3 | Town, Residents, Contracts |
+| 1, 2, 3 | Town, Residents, Contracts. Use Town to appoint a leader and choose goals, pay, taxes and penalties. |
+| J | Volunteer for a town errand. In command view, press again to locate it. |
 | 4, 5, 6 | Market, Projects, Accounts |
 | I or 7 | Inventory. Choose town stores, personal items or a family chest. Right-click a stack to set a quantity and destination. |
 | 8 | Clothing. Choose a garment, cut, pattern and dye for a resident. |
 | L | Life Skills, including inherited ranks and remaining capacity |
 | U or the population counter | Household supplies, shopping preferences and savings |
-| G or the armour counter | Watch orders, patrol priorities and the roster |
+| G or the armour counter | Watch orders, patrol priorities and the roster. Hold Shift to change a minimum by five. |
+| Shift + G | War council, household petitions and incoming demands |
+| Ctrl + 1–4, Alt + 1–4 | Save or recall a group. Recall again to centre the camera. |
+| F1, F2, F3, F4 | Line, column, square or loose formation when available |
 | T | Trade office, appointments and trade policies |
 | V | Take control of the selected resident or return to town |
 | Ctrl + right click | Advance and engage, including from the minimap |
@@ -134,7 +138,7 @@ Run one of these commands from the repository root. For a LAN game, run the firs
 | Click a house or farm | The house chest or the farm's next planting |
 | 9 or Escape | Help or cancel the current action |
 
-Eight adults in four households start a town. Open Projects to fund homes, workshops and defences. Offer better pay to attract workers or assign someone directly. Contract terms determine who receives goods and wages. Residents can gather for themselves in their own time. An attack raises demand for protection. A forge needs ore, and residents need a kit and training to join the guard.
+The smaller starts give you eight adults in four households. On Frontier you begin with 64 adults in 32 households. Open Projects to fund homes, workshops and defences. Offer better pay to attract workers or assign someone directly. Contract terms determine who receives goods and wages. Residents can gather for themselves in their own time. An attack raises demand for protection. A forge needs ore, and residents need a kit and training to join the guard.
 
 Houses have beds and limited storage. A delivery from town reserves goods until a resident collects them and enters the house. Recall cancels an errand and returns reserved goods. Residents also go indoors to sleep and change clothes. A day lasts 120 seconds. Children mature after three days. The host defaults to eight Life Skill ranks per resident, three per skill and a 35% chance per parent to pass on a rank. Inherited ranks count towards the same limits. Use `--skill-cap 8 --rank-cap 3 --inheritance 35` to adjust these settings.
 
@@ -144,7 +148,7 @@ Farms grow wheat, barley and peas. Cooks reserve seed for another crop. Sheep su
 
 Open Households to see food and firewood already at home. Green additions are deliveries on the way. Choose a family to set its target meals per person, nights of fuel, savings and permission to trade. A family can use savings for an urgent meal. Family purses, town funds, public supplies, carried goods and private chests are accounted for separately.
 
-Open Town watch and set a minimum for guards or archers. Auto lets residents respond to danger and pay. A watch shift costs two coins plus the council bonus every 30 seconds. Shared duty can supply a meal when the treasury runs short. An unpaid volunteer can stand down after a day in safety. Trained residents still belong to a household. They eat and leave a civilian job vacant. A guard needs a barracks and a kit. An archer needs a range, a kit and six wood. Each town starts with four men and four women. Use Work & pay to adjust bonuses or Residents to assign a particular person.
+Open Town watch and set a minimum for guards or archers. Auto lets residents respond to danger and pay. A watch shift costs two coins plus the council bonus every 30 seconds. Shared duty can supply a meal when the treasury runs short. An unpaid volunteer can stand down after a day in safety. Trained residents still belong to a household. They eat and leave a civilian job vacant. A guard needs a barracks and a kit. An archer needs a range, a kit and six wood. Use Work & pay to adjust bonuses or Residents to assign a particular person.
 
 Patrols favour busy or exposed workplaces. Right-click a completed building in Watch orders to give it priority. Sentries respond to visible attackers and can check the last sighting. Civilians carrying goods seek shelter and retain their original delivery terms. In Roster, select the watch, guards or archers and choose Advance, Patrol or Hold.
 

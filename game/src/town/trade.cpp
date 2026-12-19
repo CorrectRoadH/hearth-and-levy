@@ -2,32 +2,158 @@
 
 namespace battle::rts {
 using enum Resource;
-TradeRequest Community::shipment(int player,const TownView& t)const{
+namespace {
+int afterHire(const TownView &t, const Realm &side, const Resident &r) {
+  // On reaching the market, this cart's pay has already left the treasury.
+  if (r.job == Job::Trade && r.agreement.active())
+    return side.stock[3];
+  auto pay = t.shiftPay(r, Job::Trade, side.stock[3], side.stock[0]);
+  return pay.funded() ? side.stock[3] - pay.coins : -1;
+}
+} // namespace
+
+// The host's common post and the discovered lots are the only suppliers.
+// A listing is indivisible and the seller is paid only on the cart's arrival.
+TradeRequest Community::purchase(int player, const TownView &t, Resource good, int need, int purse,
+                                 int minimum) const {
+  if (need < minimum || purse <= 0)
+    return {};
+  const int quote = post.quote(good, true);
+  int units = std::min({need, 18, post.stock[good], purse / quote});
+  if (units < minimum || !w.nearest(-1, w.sides[player].capital, Kind::Post))
+    units = 0;
+  TradeRequest pick{good, units, true};
+  int best = units ? quote : 26;
+  for (int i = 0; i < players; ++i) {
+    const auto &lot = t.market.listings[i];
+    if (i == player || !lot.serial || lot.good != good || lot.price > best ||
+        lot.quantity < minimum || lot.quantity > need ||
+        !w.valid(lot.market) || lot.price * lot.quantity > purse)
+      continue;
+    pick = {good, lot.quantity, true, i, lot.serial};
+    best = lot.price;
+  }
+  return pick;
+}
+
+TradeRequest Community::relief(int player, const TownView &t, int cash) const {
+  const auto &m = t.market;
+  if (!m.open || !m.automatic || m.request.quantity)
+    return {};
+
+  // The emergency purse can spend the regular trading cushion but cannot
+  // draw on a council's gold reserve, private purses or wages in escrow.
+  if (cash < 0) {
+    // A council has no named applicant yet. Find a feasible shift before
+    // delaying a decision for a purchase nobody could afford to carry.
+    const auto &side = w.sides[player];
+    for (const auto &r : t.adults) {
+      const auto &u = w.objects[r.id];
+      if (u.kind != Kind::Worker || u.controlled() || r.manualUntil > w.tick || r.freeUntil > w.tick ||
+          (m.office.resident && m.office.resident != r.id) ||
+          (r.choice != Job::Auto && r.choice != Job::Trade))
+        continue;
+      cash = std::max(cash, afterHire(t, side, r));
+      if (cash == side.stock[3])
+        break;
+    }
+  }
+  int purse = cash - m.goal[Gold];
+  if (purse <= 0)
+    return {};
+  int priority = 0;
+  TradeRequest order;
+  for (size_t i = 0; i < warGoods.size(); ++i) {
+    auto good = warGoods[i];
+    const auto &d = t.war.demand[i];
+    if (d.pressure < 12 || d.shortage() <= 0 || (good != Food && m.office.abroad(TradePolicy::Tax)))
+      continue;
+    int score = d.pressure + (good == Food ? 100 : 0);
+    if (score <= priority)
+      continue;
+    // A scarce good may still have a small delivery coming. Let that
+    // contract settle before sending another cart for the same reason.
+    if (std::ranges::any_of(t.adults, [&](const Resident &r) {
+          return r.job == Job::Trade && r.agreement.active() && r.agreement.good == good;
+        }))
+      continue;
+    auto offer = purchase(player, t, good, d.shortage(), purse);
+    if (offer.quantity) {
+      priority = score;
+      order = offer;
+    }
+  }
+  return order;
+}
+
+// A bonus is optional. It must not displace the requested lot, reduce a
+// relief shipment or leave a trader stuck in a hire/refund loop. Ask the
+// dispatch code for the same quote with the proposed bonus held back.
+int Community::tradePremium(int player, const Resident &trader) const {
+  const auto &t = towns[player];
+  const int cash = afterHire(t, w.sides[player], trader);
+  const int extra = t.leader.extraPay(cash);
+  if (!extra)
+    return 0;
+  const auto order = shipment(player, t, trader, extra);
+  if (!order.quantity || (!t.market.request.quantity && order != shipment(player, t, trader)))
+    return 0;
+  if (order.buy && t.leader.entrusted()) {
+    const int price = order.partner < 0 ? post.quote(order.good, true)
+                                        : t.market.listings[order.partner].price;
+    return t.leader.extraPay(cash - order.quantity * price);
+  }
+  return extra;
+}
+
+TradeRequest Community::shipment(int player,const TownView& t,const Resident& trader,int premium)const{
   auto& side=w.sides[player];
   auto& m=t.market;
   if(!m.open)return {};
+  const int cash=afterHire(t,side,trader)-premium;
+  if(cash<0)return {};
   if(m.request.quantity){
     auto q=m.request;
     if(q.partner>=0){
       auto& o=m.listings[q.partner];
-      if(!o.serial||o.serial!=q.serial||!w.valid(o.market)||side.stock[3]<q.quantity*o.price)return {};
+      if(!o.serial||o.serial!=q.serial||!w.valid(o.market)||cash<q.quantity*o.price)return {};
       return q;
     }
     int price=post.quote(q.good,q.buy);
     if(q.buy){
-      if(post.stock[q.good]<q.quantity||side.stock[3]<q.quantity*price)return {};
+      if(post.stock[q.good]<q.quantity||cash<q.quantity*price)return {};
     }else if(t.balance(side,q.good)<q.quantity||post.stock[Gold]<q.quantity*price)return {};
     return q;
   }
   if(!m.automatic)return {};
+  if(auto urgent=relief(player,t,cash);urgent.quantity)return urgent;
+  if(auto grain=grainRelief(player,t,cash-m.goal[Gold]);grain.quantity)return grain;
   // A stalled project can draw on the trading post, subject to the
   // town's own reserve and the post's real inventory. Do not buy and
   // resell the same shipment or send two carts for one shortfall.
-  int purse=std::max(0,side.stock[3]-m.goal[Gold]-18);
+  int purse=std::max(0,cash-m.goal[Gold]-18);
   if(m.office.resident){
     auto chosen=guidedTrade(player,t,purse);
     if(chosen.quantity)return chosen;
     if(m.office.abroad(TradePolicy::Tax))return {};
+  }
+  if(w.config.slots[player].bot() && purse>0){
+    // Ordinary purchases can also fill real orders from neighbouring
+    // markets. A bot only knows the listings exposed by its own traders.
+    for(auto good:warGoods){
+      if(!m.wanted[good] || (good==Ore&&!w.count(player,Kind::Forge)))continue;
+      auto order=purchase(player,t,good,m.wanted[good],purse);
+      if(order.partner>=0)return order;
+    }
+  }
+  // A town with a forge can still lose its supply of fuel or ore. Fill
+  // actual watch vacancies from finite, paid equipment before asking the
+  // same smith to work with empty hands.
+  if((side.stock[1]<2 || side.ore<4) && m.wanted[Kit] && w.count(player,Kind::Forge) &&
+      (t.war.mobilising() || t.war.declarations || t.raidTick>=0 || t.leader.defenceOrder())){
+    auto watch=t.watchReport(w,player);
+    int need=std::min({3,watch.eligible,watch.vacancies()-t.armour,m.wanted[Kit]});
+    if(auto kits=purchase(player,t,Kit,need,purse);kits.quantity)return kits;
   }
   // A trader can bring emergency equipment before the ore chain is
   // operational. The same post stock, cart journey and treasury apply.
@@ -83,7 +209,7 @@ bool Community::dispatch(Resident& r,Object& u,int market){
   auto& t=towns[u.owner];
   auto& side=w.sides[u.owner];
   if(!w.valid(market)||u.load)return false;
-  auto q=shipment(u.owner,t);
+  auto q=shipment(u.owner,t,r);
   Offer lot=q.partner<0?Offer{}:towns[q.partner].market.listings[q.partner];
   if(q.partner>=0&&(!lot.serial||lot.serial!=q.serial))return false;
   int destination=q.partner<0?w.nearest(-1,u.p,Kind::Post):lot.market;
@@ -113,6 +239,7 @@ bool Community::dispatch(Resident& r,Object& u,int market){
   t.log(w.tick,r,Entry::Dispatched,a.good,a.quota,total);
   t.market.request={};
   u.home=market;
+  u.tradePartner=q.partner;
   r.workplace=destination;
   w.issue(u,{Task::Trade,destination,w.objects[destination].p});
   return true;
@@ -124,7 +251,7 @@ void Community::trade(Resident& r,Object& u){
       w.objects[r.workplace].owner!=a.partner||u.order.target!=r.workplace){
     cancel(r,u);return;
   }
-  if(!w.approach(u,w.objects[r.workplace],1.4f))return;
+  if(!w.approach(u,w.objects[r.workplace],drive::tradeReach))return;
   if(a.stage==Delivery::Import){
     if(a.partner<0)post.stock[Gold]+=u.load;
     else{

@@ -230,13 +230,13 @@
     ]
   },
   "keep-top": {
-    "vertices": 30696,
-    "triangles": 18568,
+    "vertices": 55668,
+    "triangles": 32964,
     "degenerate_filtered": 0,
     "dimensions": [
       5.71,
-      4.3818,
-      4.6095
+      4.817,
+      4.6025
     ]
   },
   "forum-base": {

@@ -82,6 +82,7 @@ std::string Community::allocate(int player,const Command& c){
   if(f.house&&(!box||box->family!=f.id||!w.valid(f.house)||w.objects[f.house].owner!=player))
     return "This home is no longer available.";
 
+  if(r.post.duty==Duty::Expedition)return "Wait until this resident returns from the expedition.";
   if(r.visit.active()||r.fitting)return "This resident is already waiting for an item.";
   if(c.verb==Verb::SwapGarment){
     if(!box||c.target||c.value>=people::garmentCount||!c.serial||r.fitting)

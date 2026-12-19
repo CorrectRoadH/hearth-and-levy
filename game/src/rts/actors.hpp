@@ -3,6 +3,7 @@
 #include "people/skin.hpp"
 #include "world.hpp"
 #include "hud.hpp"
+#include <exception>
 
 namespace battle::rts {
 constexpr V colours[]{{.018f,.112f,.31f},{.376f,.022f,.011f},{.03f,.235f,.125f},{.486f,.231f,.009f}};
@@ -35,9 +36,15 @@ class Actors {
   struct Subject {size_t body=SIZE_MAX,first=0,hands=0,last=0;} subject;
   std::vector<uint8_t> instanceMask,pieceMask;
   std::vector<uint8_t> selected;
-  std::vector<int> controlled;
+  std::vector<int> controlled,visible;
+  struct Batch {
+    std::vector<iso_crowd_piece> parts;
+    std::exception_ptr failure;
+  };
+  std::vector<Batch> batches;
   void add(uint32_t,Basis,V colour={1,1,1});
-  void human(const World&,const Object&,float alpha,float time,Basis root,const Screen&,bool own);
+  void human(const World&,const Object&,float alpha,float time,Basis root,const Screen&,bool own,
+             iso_crowd_instance& pose,std::vector<iso_crowd_piece>& parts);
   void effects(const World&,int local,float now,const Screen&);
 };
 } // namespace battle::rts

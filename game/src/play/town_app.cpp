@@ -5,6 +5,7 @@
 #include "rts/woodland.hpp"
 #include "rts/session.hpp"
 #include "base/check.hpp"
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -16,36 +17,100 @@ using Clock=std::chrono::steady_clock;
 using game::check;
 struct Options {
   Screen screen;
-  SkillRules skills;
-  bool smoke=false,hud=true,start=false,paused=false,host=false;
+  Settings settings;
+  bool smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
   std::string join,shot,review,panel="town",name="Player";
   int port=gamePort,samples=-1,from=0,frames=0;
   Faction faction=Faction::Medieval;
+  bool zoomChosen=false,headingChosen=false,panelChosen=false;
   bool aim=false,first=false,look=false,depth=false;
   int sequence=-1;
   Kind role=Kind::Count;
+  LeadershipStyle leader=LeadershipStyle::Count;
+  Penalty penalty=Penalty::Warning;
+  TownGoal goal=TownGoal::Auto;
+  int tax=0;
   Point angles{};
   Point at{};
   Options(int argc,char** argv){
     screen.cam.heading=1;screen.cam.view_height=23.f;
+    bool explicitLimit=false;
+    int rivals=0;
     for(int i=1;i<argc;i++){
       std::string_view arg=argv[i];
       auto next=[&](){if(++i>=argc)throw std::runtime_error("Missing value");return std::string(argv[i]);};
       if(arg=="--screen"){auto v=next();start=v=="town";}
       else if(arg=="--size"){screen.w=std::stoi(next());screen.h=std::stoi(next());}
       else if(arg=="--spp")samples=std::stoi(next());
-      else if(arg=="--skill-cap")skills.total=std::stoi(next());
-      else if(arg=="--rank-cap")skills.perSkill=std::stoi(next());
-      else if(arg=="--inheritance")skills.chance=std::stoi(next());
+      else if(arg=="--map"){
+        const auto value=next();
+        settings.muster=value=="muster";
+        if(value=="plains")settings.map=Map::Plains;
+        else if(value=="ridge")settings.map=Map::Ridge;
+        else if(value=="crossroads")settings.map=Map::Crossroads;
+        else if(value=="frontier"||settings.muster)settings.map=Map::Frontier;
+        else throw std::runtime_error("Choose plains, ridge, crossroads, frontier or muster");
+      }
+      else if(arg=="--rivals"){
+        const auto value=next();
+        if(value!="1"&&value!="2"&&value!="3")
+          throw std::runtime_error("Choose one, two or three local rivals");
+        rivals=value.front()-'0';
+      }
+      else if(arg=="--limit"){
+        const auto value=next();
+        if(value!="80"&&value!="120"&&value!="200")throw std::runtime_error("Choose 80, 120 or 200 people per town");
+        settings.limit=std::stoi(value);explicitLimit=true;
+      }
+      else if(arg=="--seed"){
+        const auto value=next();
+        auto result=std::from_chars(value.data(),value.data()+value.size(),settings.seed);
+        if(result.ec!=std::errc{}||result.ptr!=value.data()+value.size())
+          throw std::runtime_error("Use a map seed from 0 to 4294967295");
+      }
+      else if(arg=="--delegate")delegateWar=true;
+      else if(arg=="--leader"){
+        auto style=next();
+        if(style=="entrust")leader=LeadershipStyle::Entrust;
+        else if(style=="persuade")leader=LeadershipStyle::Persuade;
+        else if(style=="reward")leader=LeadershipStyle::Reward;
+        else if(style=="compel")leader=LeadershipStyle::Compel;
+        else throw std::runtime_error("Choose entrust, persuade, reward or compel");
+      }
+      else if(arg=="--penalty"){
+        auto value=next();
+        if(value=="fine")penalty=Penalty::Fine;
+        else if(value=="duty")penalty=Penalty::Duty;
+        else if(value=="warning")penalty=Penalty::Warning;
+        else throw std::runtime_error("Choose warning, fine or duty");
+      }
+      else if(arg=="--goal"){
+        auto value=next();
+        if(value=="food")goal=TownGoal::Food;
+        else if(value=="housing")goal=TownGoal::Housing;
+        else if(value=="defence")goal=TownGoal::Defence;
+        else if(value=="trade")goal=TownGoal::Trade;
+        else if(value=="auto")goal=TownGoal::Auto;
+        else throw std::runtime_error("Choose auto, food, housing, defence or trade");
+      }
+      else if(arg=="--tax"){
+        auto rate=next();
+        auto result=std::from_chars(rate.data(),rate.data()+rate.size(),tax);
+        if(result.ec!=std::errc{}||result.ptr!=rate.data()+rate.size()||tax<0||tax>40||tax%5)
+          throw std::runtime_error("Use a wage tax in steps of five from 0 to 40");
+      }
+      else if(arg=="--skill-cap")settings.skills.total=std::stoi(next());
+      else if(arg=="--rank-cap")settings.skills.perSkill=std::stoi(next());
+      else if(arg=="--inheritance")settings.skills.chance=std::stoi(next());
       else if(arg=="--time")from=std::stoi(next());
       else if(arg=="--bench")frames=std::stoi(next());
       else if(arg=="--shot")shot=next();
       else if(arg=="--review")review=next();
       else if(arg=="--sequence")sequence=std::stoi(next());
       else if(arg=="--depth")depth=true;
-      else if(arg=="--panel")panel=next();
-      else if(arg=="--heading")screen.cam.heading=std::stoi(next())&7;
-      else if(arg=="--zoom")screen.cam.view_height=std::stof(next());
+      else if(arg=="--panel"){panel=next();panelChosen=true;}
+      else if(arg=="--heading"){screen.cam.heading=std::stoi(next())&7;headingChosen=true;}
+      else if(arg=="--zoom"){screen.cam.view_height=std::stof(next());zoomChosen=true;}
       else if(arg=="--at"){at={std::stof(next()),std::stof(next())};aim=true;}
       else if(arg=="--first-person")first=true;
       else if(arg=="--as"){
@@ -73,13 +138,27 @@ struct Options {
         auto v=next();faction=v=="rome"?Faction::Rome:v=="greek"?Faction::Greek:Faction::Medieval;
       }else throw std::runtime_error("Unknown town option "+std::string(arg));
     }
+    if(!explicitLimit&&settings.map==Map::Frontier)settings.limit=200;
+    if(start&&!host&&join.empty()&&settings.muster&&!rivals)rivals=players-1;
+    if(rivals){
+      if(!start||host||!join.empty())throw std::runtime_error("--rivals needs a local game started with --screen town");
+      configureLocalRivals(settings,rivals);
+    }
+    if(leader!=LeadershipStyle::Count&&(!start||host||!join.empty()))
+      throw std::runtime_error("--leader needs a local game started with --screen town");
+    if((tax||goal!=TownGoal::Auto)&&leader==LeadershipStyle::Count)
+      throw std::runtime_error("A tax or goal needs an appointed --leader");
+    if(penalty!=Penalty::Warning&&leader!=LeadershipStyle::Compel)
+      throw std::runtime_error("Penalties need --leader compel");
+    if(delegateWar&&(!start||host||!join.empty()))
+      throw std::runtime_error("--delegate needs a local game started with --screen town");
     if(sequence< -1||sequence>108||(sequence>=0&&review.empty()))
       throw std::runtime_error("--sequence needs --review and a start frame from 0 to 108");
     if(depth&&!first)
       throw std::runtime_error("--depth requires the first-person camera");
     if(!review.empty()&&(!first||!smoke||!start||host||!join.empty()||paused))
       throw std::runtime_error("--review needs --screen town --first-person --smoke in a running local town");
-    if(!skills.valid()||screen.w<640||screen.h<360||screen.w>7680||screen.h>4320||!std::isfinite(screen.cam.view_height)||
+    if(!settings.valid()||screen.w<640||screen.h<360||screen.w>7680||screen.h>4320||!std::isfinite(screen.cam.view_height)||
        screen.cam.view_height<2||screen.cam.view_height>110||!std::isfinite(at.x)||!std::isfinite(at.z)||
        std::abs(at.x)>edge||std::abs(at.z)>edge||frames<0||samples< -1||samples>64||
        from<0||from>3600||name.empty()||name.size()>18||port<1||port>65535||(host&&!join.empty()))
@@ -103,6 +182,13 @@ void capture(iso_engine* engine,const Screen& s,const std::string& file){
 int chooseResident(Session& game,Kind role){
   const auto& w=*game.world;
   int fallback=0;
+  if(w.config.muster&&(role==Kind::Guard||role==Kind::Bowman)){
+    for(const auto& r:game.ledger()->adults){
+      const auto& u=w.objects[r.id];
+      if(u.kind==role&&r.post.duty==Duty::Field&&u.active()&&!u.load&&!r.fitting&&!r.visit.active())
+        return r.id;
+    }
+  }
   for(const auto& r:game.ledger()->adults){
     const auto& u=w.objects[r.id];
     if(!w.valid(r.id)||r.fitting||r.visit.carrying()||(role!=Kind::Count&&role!=u.kind))continue;
@@ -153,7 +239,7 @@ int playTown(int argc,char** argv){
   Landscape land(engine,frame,[]{pump();if(!open)throw std::runtime_error("Closed during load");});
   Woodland wood(land);
   Session session;
-  session.settings.skills=o.skills;
+  session.settings=o.settings;
   session.settings.slots[0].name=o.name;
   session.settings.slots[0].faction=o.faction;
   Settings quiet;
@@ -161,20 +247,39 @@ int playTown(int argc,char** argv){
   World lobby(quiet,backdrop);
   if(o.host){
     session.settings.slots[1].seat=Seat::Open;
-    session.host(o.port);
+    session.host(o.port,o.smoke);
   }else if(!o.join.empty())session.join(o.join,o.name,o.faction);
   else if(o.start){
     if(!session.start())throw std::runtime_error(session.status);
-    if(o.role==Kind::Guard||o.role==Kind::Bowman){
+    if(o.delegateWar)session.command({Verb::War,int(WarOrder::Delegate)});
+    if(!o.settings.muster&&(o.role==Kind::Guard||o.role==Kind::Bowman)){
       const bool bow=o.role==Kind::Bowman;
       session.command({Verb::WatchPlan,int(bow?WatchRule::Archers:WatchRule::Guards),2});
       session.command({Verb::Pledge,int(bow?Job::Archer:Job::Watch),2});
       session.command({Verb::Reserve,int(Resource::Kit),3});
       session.command({Verb::Reserve,int(Resource::Wood),155});
     }
-    for(int i=0;i<o.from*tickRate&&!session.world->finished();++i)session.update(1./tickRate);
+    // Setup exercises ordinary host commands, including serial checks.
+    if(o.leader!=LeadershipStyle::Count){
+      const auto& town=*session.ledger();
+      int serial=town.leader.serial;
+      auto send=[&](LeadershipOrder action,int target){
+        Command c{Verb::Leadership,int(action),target};
+        c.serial=serial++;
+        session.command(c);
+      };
+      if(town.adults.empty())throw std::runtime_error("No resident available for leadership");
+      send(LeadershipOrder::Appoint,town.adults.front().id);
+      if(o.leader!=town.leader.style)send(LeadershipOrder::Style,int(o.leader));
+      if(o.tax)send(LeadershipOrder::Tax,o.tax);
+      if(o.goal!=TownGoal::Auto)send(LeadershipOrder::Goal,int(o.goal));
+      if(o.penalty!=Penalty::Warning)send(LeadershipOrder::Penalty,int(o.penalty));
+    }
+    const int ticks=std::max(o.from*tickRate,int(o.delegateWar||o.leader!=LeadershipStyle::Count));
+    for(int i=0;i<ticks&&!session.world->finished();++i)session.update(1./tickRate);
     if(o.role!=Kind::Count){
-      while(!chooseResident(session,o.role)&&session.world->tick<1200*tickRate&&!session.world->finished())
+      const int deadline=o.settings.muster?session.world->tick+120*tickRate:1200*tickRate;
+      while(!chooseResident(session,o.role)&&session.world->tick<deadline&&!session.world->finished())
         session.update(1./tickRate);
     }
     if(o.paused&&!o.first)session.pause(true);
@@ -222,14 +327,17 @@ int playTown(int argc,char** argv){
       previous=&world;
       wood.reset();scene.reset();council.enter(playing);
       Point focus=playing?world.sides[local].capital:Point{-1.45f,1.57f};
-      if(playing&&o.hud&&o.panel!="none"){
+      const auto field=playing?council.fieldOpening(!o.panelChosen||o.panel=="none"):std::nullopt;
+      if(field){
+        focus=*field*.70f;
+      }else if(playing&&o.hud&&o.panel!="none"){
         float a=initial.heading*pi*.25f;
         focus=focus-Point{std::cos(a),-std::sin(a)}*(initial.view_height*.166f);
       }
       if(o.aim&&playing)focus=o.at;
       s.cam.target[0]=focus.x;s.cam.target[2]=focus.z;
-      s.cam.heading=playing?initial.heading:1;
-      s.cam.view_height=playing?initial.view_height:7.6f;
+      s.cam.heading=field&&!o.headingChosen?0:playing?initial.heading:1;
+      s.cam.view_height=field&&!o.zoomChosen?27.f:playing?initial.view_height:7.6f;
       if(playing&&o.first){
         const int id=chooseResident(session,o.role);
         if(!id)throw std::runtime_error("No available resident of that role");

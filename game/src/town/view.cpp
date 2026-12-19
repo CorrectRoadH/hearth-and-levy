@@ -1,11 +1,12 @@
 #include "view.hpp"
+#include "rts/combat_visibility.hpp"
 #include <bitset>
 #include <cmath>
 
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=15;
+constexpr int ledgerVersion=18;
 int bounded(Reader &r, int maximum) {
   auto x = r.integer();
   if (x > uint32_t(maximum))
@@ -114,13 +115,13 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   }
   s.integer(0);
   // A client needs the flight path and release time, never the planned damage.
-  // Hide paths that would expose a shooter or destination behind the fog.
+  const CombatVisibility combat{w, player};
   for (auto &m : w.missiles) {
-    if (sight.at(m.a) != 2 || (sight.at(m.b) != 2 && !(m.draw > 0 && player == m.owner)))
+    if (!combat.visible(m))
       continue;
     s.small(m.from);
     s.byte(m.owner);
-    s.byte(m.tower);
+    s.byte(m.low ? 2 : int(m.tower));
     s.integer(m.start);
     s.integer(m.arrive);
     s.point(m.a);
@@ -130,8 +131,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   }
   s.small(0);
   for(const auto& a:w.shafts){
-    if(sight.at(a.p)!=2||w.tick-a.tick>EmbeddedArrow::life)continue;
-    if(a.surface&&(!w.valid(a.surface)||sight.at(w.objects[a.surface].p)!=2))continue;
+    if(!combat.visible(a))continue;
     s.integer(a.tick+1);
     s.small(a.surface);
     s.point(a.p);
@@ -140,8 +140,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   }
   s.integer(0);
   for (auto &fx : w.effects) {
-    if ((fx.type != Effect::Fatal && fx.type != Effect::Wound && fx.type != Effect::Parry) ||
-        sight.at(fx.p) != 2)
+    if (!combat.visible(fx))
       continue;
     s.byte(1 + int(fx.type));
     s.point(fx.p);
@@ -189,6 +188,13 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
         throw Error{};
     }
   }
+  // A campaign can use a remembered store, but cannot reveal an undiscovered
+  // one or name a friendly seat. No foreign ledger is needed for these checks.
+  auto opponent=[&](int seat){return w.config.slots[seat].active()&&w.enemy(player,seat);};
+  if(t.war.rival>=0&&(!opponent(t.war.rival)||
+      (w.config.fog&&!w.sight[player].at(t.war.objective))))throw Error{};
+  for(int seat=0;seat<players;++seat)
+    if(t.war.incoming[seat].tick&&!opponent(seat))throw Error{};
   for (auto *list : {&w.actors, &w.structures, &w.sources}) {
     for (int key : *list)
       w.objects[key].hp = 0;
@@ -294,10 +300,18 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     auto* h=t.chest(f.house);
     if(!h||h->family!=f.id)throw Error{};
   }
+  int party=0,carried=0;
   for(auto& person:t.adults){
     if(!w.valid(person.id)||w.objects[person.id].owner!=player||!mobile(w.objects[person.id].kind))
       throw Error{};
+    if(person.post.duty==Duty::Expedition){
+      const auto& unit=w.objects[person.id];
+      if(!military(unit.kind)||unit.controlled())throw Error{};
+      ++party;
+      carried+=person.post.spoils;
+    }
   }
+  if(t.war.away!=party||t.war.carried!=carried)throw Error{};
   for(auto& person:t.adults){
     auto fit=people::bodyFor(w.personSeed(person.id));
     if(!jobAllowed(person.job,w.personSeed(person.id))||!jobAllowed(person.choice,w.personSeed(person.id))||
@@ -338,13 +352,17 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     Missile m{};
     m.from = from;
     m.owner = r.byte();
-    m.tower = r.byte() != 0;
+    const auto path = r.byte();
+    if (path > 2)
+      throw Error{};
+    m.tower = path == 1;
+    m.low = path == 2;
     m.start = bounded(r, tick);
     m.arrive = bounded(r, tick + tickRate * 10);
     m.a = r.point();
     m.b = r.point();
     m.draw=float(r.byte())/drive::drawTicks;
-    if(m.draw>1)throw Error{};
+    if(m.draw>1||(m.draw>0&&path!=0))throw Error{};
     if(m.draw>0){
       auto heights=r.point();
       m.startHeight=heights.x;
@@ -366,7 +384,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     a.yaw=(int(r.small())-32768)*pi/32767.f;
     if(tick-a.tick>EmbeddedArrow::life||std::abs(a.pitch)>pi*.5f+.001f||
        (a.surface&&(!w.valid(a.surface)||(w.objects[a.surface].kind!=Kind::Range&&
-           w.objects[a.surface].kind!=Kind::Wall)))||w.shafts.size()>=512)throw Error{};
+           w.objects[a.surface].kind!=Kind::Wall)))||w.shafts.size()>=EmbeddedArrow::limit)throw Error{};
     w.shafts.push_back(a);
   }
   w.effects.clear();
@@ -386,5 +404,27 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     w.effects.push_back(fx);
   }
   r.finish();
+}
+
+bool receiveViewFrame(Reader &r, Bytes &pending, World &w, TownView &t, int player) {
+  if (r.type == Message::View) {
+    if (!pending.empty())
+      throw Error{};
+    receiveView(r, w, t, player);
+    return true;
+  }
+  if (r.type != Message::Fragment)
+    throw Error{};
+  int final = r.byte();
+  auto bytes = r.remaining();
+  if (final > 1 || bytes.empty() || bytes.size() > fragmentPayload || pending.size() + bytes.size() > viewLimit)
+    throw Error{};
+  pending.append_range(bytes);
+  if (!final)
+    return false;
+  Reader whole(pending);
+  receiveView(whole, w, t, player);
+  pending.clear();
+  return true;
 }
 } // namespace battle::rts

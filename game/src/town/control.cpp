@@ -26,7 +26,7 @@ std::string Community::control(int player, const Command &c) {
       return "Already in direct control.";
     // A tailor or a runner already holds the goods. Do not turn their
     // transaction into a second copy by interrupting it partway through.
-    if (r->fitting || r->visit.carrying())
+    if (r->fitting || r->visit.carrying() || t.committed(*r))
       return "Let this resident finish the delivery first.";
     // Indoors, the actor's stored position is the closed threshold. Give
     // control on the walkable street at the end of the normal exit path.
@@ -56,7 +56,7 @@ std::string Community::control(int player, const Command &c) {
     } else
       w.issue(u, {});
     r->manualUntil = 0;
-    r->post = {};
+    clearPost(t, *r);
     u.parrying = -100;
     u.pose(Stance::Ready, w.tick);
     u.lookPitch = 0;
@@ -134,7 +134,7 @@ void Community::operate(Resident &r, Object &u, bool personal) {
       if (!(controllers[u.owner].pressed & (drive::Use | drive::Personal)))
         return;
       if (personal || o.owner != u.owner || (officer && officer != u.id) ||
-          !shipment(u.owner, town).quantity || !accept(r, u, Job::Trade, id) || !launchCart(r, u, id)) {
+          !shipment(u.owner, town, r).quantity || !accept(r, u, Job::Trade, id) || !launchCart(r, u, id)) {
         feedback(u, Result::NoShipment);
         return;
       }

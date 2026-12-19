@@ -16,7 +16,7 @@ void Writer::slot(const Slot& p){
 }
 void Writer::settings(const Settings& s){
   for(auto& p:s.slots)slot(p);
-  byte(int(s.map));integer(s.seed);byte(s.limit);byte(s.fog);byte(s.rich);
+  byte(int(s.map));integer(s.seed);byte(s.limit);byte(s.fog);byte(s.rich);byte(s.muster);
   byte(s.skills.total);byte(s.skills.perSkill);byte(s.skills.chance);
 }
 void Writer::command(const Command& c){
@@ -25,7 +25,7 @@ void Writer::command(const Command& c){
   for(int id:c.ids)small(id);
   if(c.verb==Verb::WallLine)point(c.end);
   if(c.verb==Verb::Offer||c.verb==Verb::Allocate)small(c.rate);
-  if(c.verb==Verb::SwapGarment||c.verb==Verb::Household)integer(c.serial);
+  if(c.verb==Verb::SwapGarment||c.verb==Verb::Household||c.verb==Verb::War||c.verb==Verb::Errand||c.verb==Verb::Leadership)integer(c.serial);
   if(c.verb==Verb::Commission){
     byte(int(c.style.tier));byte(int(c.style.pattern));byte(int(c.style.dye));byte(c.style.cut);byte(int(c.style.fit));
   }
@@ -61,6 +61,9 @@ Settings Reader::settings(){
   Settings s;
   for(auto& p:s.slots)p=slot();
   s.map=Map(byte());s.seed=integer();s.limit=byte();s.fog=byte()!=0;s.rich=byte()!=0;
+  auto muster=byte();
+  if(muster>1||(muster&&s.map!=Map::Frontier))throw Error{};
+  s.muster=muster!=0;
   s.skills={byte(),byte(),byte()};
   if(!s.skills.valid()||s.map>=Map::Count||s.slots[0].seat!=Seat::Human||(s.limit!=80&&s.limit!=120&&s.limit!=200))throw Error{};
   return s;
@@ -69,11 +72,11 @@ Command Reader::command(){
   Command c;
   c.verb=Verb(byte());c.value=small();c.target=small();c.p=point();c.append=byte()!=0;
   auto n=byte();
-  if(n>maxSelection||c.verb>Verb::Relinquish)throw Error{};
+  if(n>maxSelection||c.verb>Verb::Leadership)throw Error{};
   c.ids.reserve(n);for(int i=0;i<n;i++)c.ids.push_back(small());
   if(c.verb==Verb::WallLine)c.end=point();
   if(c.verb==Verb::Offer||c.verb==Verb::Allocate)c.rate=small();
-  if(c.verb==Verb::SwapGarment||c.verb==Verb::Household){auto serial=integer();if(serial>1000000000)throw Error{};c.serial=int(serial);}
+  if(c.verb==Verb::SwapGarment||c.verb==Verb::Household||c.verb==Verb::War||c.verb==Verb::Errand||c.verb==Verb::Leadership){auto serial=integer();if(serial>1000000000)throw Error{};c.serial=int(serial);}
   if(c.verb==Verb::Commission){
     c.style={people::Quality(byte()),people::Pattern(byte()),people::Dye(byte()),byte(),people::Body(byte())};
   }

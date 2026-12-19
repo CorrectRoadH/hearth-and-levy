@@ -19,7 +19,11 @@ void Community::listings(){
     if(offer.serial&&!w.valid(offer.market))withdraw(seller);
     for(int buyer=0;buyer<players;++buyer)if(buyer!=seller){
       auto& m=towns[buyer].market;
-      const bool known=offer.serial&&w.sight[buyer].at(w.objects[offer.market].p);
+      const bool embargo=towns[buyer].war.incoming[seller].tick || towns[seller].war.incoming[buyer].tick;
+      // Established Frontier towns advertise sale lots at the common post.
+      // Only the quote is public. Sight and military intelligence are unchanged.
+      const bool known=!embargo&&offer.serial&&
+        (w.config.map==Map::Frontier||w.sight[buyer].at(w.objects[offer.market].p));
       m.listings[seller]=known?offer:Offer{};
       if(m.request.partner==seller&&m.request.serial!=m.listings[seller].serial)
         m.request={};

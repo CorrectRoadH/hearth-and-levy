@@ -85,8 +85,15 @@ int World::spawn(Kind k,int owner,Point p,bool finished){
   }
   return id;
 }
+std::array<Point,players> Settings::startingRegions() const {
+  switch (count()) {
+  case 2: return {{{-46,0},{46,0}}};
+  case 3: return {{{-48,-32},{48,-32},{0,49}}};
+  default: return {{{-47,-43},{47,-43},{-47,43},{47,43}}};
+  }
+}
 void World::generate(){
-  const int total=config.count();
+  const auto origins=config.startingRegions();
   int index=0;
   for(int i=0;i<players;i++){
     auto& side=sides[i];
@@ -97,13 +104,12 @@ void World::generate(){
     side.automated=slot.bot();
     side.nextWave=(slot.seat==Seat::Hard?95:slot.seat==Seat::Easy?225:147)*tickRate;
     // Teams start on the same flank in the usual 1+3 vs 2+4 arrangement.
-    const Point origins[3][4]{{{-46,0},{46,0}},{{-48,-32},{48,-32},{0,49}},
-       {{-47,-43},{47,-43},{-47,43},{47,43}}};
-    const Point p=side.capital=origins[total-2][index++];
+    const Point p=side.capital=origins[index++];
     const Point x={p.x>0?-1.f:1.f,0},z={0,p.z>0?-1.f:1.f};
     auto at=[&](float a,float b){return p+x*a+z*b;};
     if(managed){
       side.automated=false;
+      if(config.map==Map::Frontier){frontier(i);continue;}
       side.stock={95,325,185,180};
       // Founders arrive with supplies for the hall and two cottages.
       side.base=spawn(Town,i,p,false);
@@ -151,10 +157,16 @@ void World::generate(){
   }
   if(config.map==Map::Crossroads){
     for(float x:{-24.f,24.f})for(float z:{-12.f,12.f})spawn(Post,-1,{x,z});
-  }else for(float z:{-31.f,31.f})spawn(Post,-1,{0,z});
+  }else{
+    // In a three-town Frontier the third storehouse sits on the usual post.
+    spawn(Post,-1,{0,-31});
+    spawn(Post,-1,{0,managed&&config.map==Map::Frontier&&config.count()==3?0.f:31.f});
+  }
+  // Protect the outer lanes and their residents from random deposits.
+  const float settlementRadius=managed&&config.map==Map::Frontier?34.f:21.f;
   auto spaceFor=[&](Point p,float r){
     if(clampToMap(p,r+1).x!=p.x||clampToMap(p,r+1).z!=p.z)return false;
-    for(const auto& realm:sides) if(realm.base && (p-realm.capital).sq()<sq(r+21))return false;
+    for(const auto& realm:sides) if(realm.base && (p-realm.capital).sq()<sq(r+settlementRadius))return false;
     for(auto& o:objects)if(o.id && !mobile(o.kind) && (p-o.p).sq()<sq(r+o.radius()+.38f))return false;
     return true;
   };
@@ -168,6 +180,8 @@ void World::generate(){
   for(int i=0;i<62;i++){
     Point p={(rnd()-.5f)*144,(rnd()-.5f)*144};
     Kind k=i<28?Tree:i<40?Ore:i<51?Rock:Berries;
+    // On the Frontier, woodland and ore come from finite local stands.
+    if(managed&&config.map==Map::Frontier&&(k==Tree||k==Ore))continue;
     int n=i<28?(config.map==Map::Crossroads?15:9):3;
     for(int j=0;j<n;j++){
       float a=j*2.399963f+.52f*rnd(),r=std::sqrt(float(j))*(k==Tree?2.06f:3.28f);
@@ -181,15 +195,16 @@ void World::generate(){
   }
 }
 void World::rebuild(){
-  space.reset(objects.size());
-  for(int id:actors)if(objects[id].active())space.add(id,objects[id].p);
-  for(int id:structures)if(valid(id))space.add(id,objects[id].p);
+  space.reset(objects.size(),changed);
+  for(int id:actors)if(objects[id].active())space.add(id,objects[id].p,objects[id].radius());
+  for(int id:structures)if(valid(id))space.add(id,objects[id].p,objects[id].radius());
   if(!changed)return;
   nav.rebuild();
   hasWalls=false;
   for(auto& o:objects)if(o.id&&!mobile(o.kind)&&o.alive()){
     if((o.kind==Pasture||(managed&&o.kind==Farm))&&o.complete())continue;
     if(managed&&o.kind==Wall&&!o.raisedWall())continue;
+    if(!building(o.kind))space.addTerrain(o.id,o.p);
     hasWalls|=o.kind==Kind::Wall;
     nav.obstacle(o.p,o.kind==Kind::Tree?.39f:o.radius());
   }

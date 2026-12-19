@@ -23,6 +23,7 @@ std::vector<Planting> planting(const Object& o,uint32_t seed,bool empty) {
                    form<.82f?Pine:form<.9f?Poplar:form<.956f?Apple:Maple;
     float size=(kind==Hawthorn||kind==Apple?.97f:kind==Oak?.454f:kind==Poplar?.449f:.501f)
                *(.807f+.411f*dice());
+    if(!empty&&o.amount<=24)size*=.76f;
     part(empty?Stump:kind,o.p,empty?.33f+.21f*dice():size,.039f);
     part(LeafLitter,o.p,.75f+dice()*.46f,.006f);
     for(int i=0;i<(empty?0:3);++i){
@@ -124,6 +125,13 @@ void Woodland::update(const World& w,float alpha,int localPlayer){
       entry.exhausted=empty;
       land.plant(o.id,planting(o,hash(o.id+w.config.seed),empty));
       continue;
+    }
+    if(entry.exhausted&&o.kind==Tree&&o.alive()){
+      entry.exhausted=false;
+      entry.cut=-1;
+      --fallen;
+      land.plant(o.id,planting(o,hash(o.id+w.config.seed),false));
+      land.tilt(o.id,0.f,o.angle);
     }
     if(entry.exhausted||o.alive())continue;
     if(o.kind==Tree){

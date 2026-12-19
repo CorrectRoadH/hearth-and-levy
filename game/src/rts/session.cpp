@@ -54,6 +54,7 @@ void Session::begin(bool settlement){
     if(authority()){
       world=std::make_unique<World>(settings,Community::found);
       community=std::make_unique<Community>(*world);
+      if(settings.muster)community->openMuster();
     }else{
       // The joining machine has no map generator, resident AI or production queue.
       world=std::make_unique<World>(settings,[](World& w){w.managed=true;});
@@ -64,6 +65,7 @@ void Session::begin(bool settlement){
 }
 bool Session::start(bool settlement){
   if(!authority()||world)return false;
+  if(!settlement&&settings.muster){message("Muster requires a Frontier town.");return false;}
   if(!settings.valid()){message("Add an opponent on a different team.");return false;}
   for(const auto& p:settings.slots)if(p.seat==Seat::Human&&!p.ready){message("Waiting for players to ready up.");return false;}
   Writer beginMsg(settlement?Message::Found:Message::Begin);beginMsg.settings(settings);
@@ -141,17 +143,7 @@ void Session::publish(){
   for(int i=0;i<int(peers.size());i++)if(peers[i]>0){
     int player=peers[i];
     auto msg=snapshot(*world,community->view(player),player);
-    if(msg.data.size()<=frameLimit){io.send(i,msg.data);continue;}
-    // Framing is 16-bit. TCP preserves ordering. Assemble a complete
-    // snapshot before exposing any of its objects to the renderer.
-    constexpr size_t chunk=frameLimit-6;
-    for(size_t off=0;off<msg.data.size();off+=chunk){
-      size_t end=std::min(off+chunk,msg.data.size());
-      Writer fragment(Message::Fragment);
-      fragment.byte(end==msg.data.size());
-      fragment.data.insert(fragment.data.end(),msg.data.begin()+off,msg.data.begin()+end);
-      io.send(i,fragment.data);
-    }
+    sendView(msg.data,[&](const Bytes& frame){io.send(i,frame);});
   }
 }
 void Session::turn(){
@@ -240,21 +232,10 @@ void Session::handle(int id,Reader& r){
       if(!world||!world->managed)throw Error{};
       message(r.text());r.finish();break;
     }
-    case Message::Fragment:{
-      if(!world||!world->managed)throw Error{};
-      int final=r.byte();auto bytes=r.remaining();
-      if(final>1||bytes.empty()||bytes.size()+incoming.size()>480*1024)throw Error{};
-      incoming.append_range(bytes);
-      if(final){
-        Reader whole(incoming);
-        receiveView(whole,*world,privateView,local);
-        incoming.clear();accumulated=0;++verified;
-      }
-      break;
-    }
+    case Message::Fragment:
     case Message::View:{
-      if(!world||!world->managed||!incoming.empty())throw Error{};
-      receiveView(r,*world,privateView,local);accumulated=0;++verified;
+      if(!world||!world->managed)throw Error{};
+      if(receiveViewFrame(r,incoming,*world,privateView,local)){accumulated=0;++verified;}
       break;
     }
     case Message::Found:

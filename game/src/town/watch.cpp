@@ -8,7 +8,7 @@ bool sentrySite(Kind k) {
 }
 std::string_view name(Duty duty) {
   constexpr std::string_view names[]{"Available", "On patrol", "Responding", "Taking shelter",
-                                     "Under orders"};
+                                     "Under orders", "On expedition"};
   return names[int(duty)];
 }
 WatchReport TownView::watchReport(const World &w, int player) const {
@@ -34,7 +34,7 @@ WatchReport TownView::watchReport(const World &w, int player) const {
       ++report.eligible;
     report.patrols += r.post.duty == Duty::Patrol;
     report.responders += r.post.duty == Duty::Respond;
-    report.field += r.post.duty == Duty::Field;
+    report.field += r.post.duty == Duty::Field || r.post.duty == Duty::Expedition;
     report.sheltered += r.post.duty == Duty::Shelter && u.inside;
   }
   // Staff from the current population. Orders are minimums and volunteers
@@ -44,6 +44,25 @@ WatchReport TownView::watchReport(const World &w, int player) const {
                 std::min(n / 3, (alarm ? 2 : 0) + bonus[int(Job::Watch)] + (bot ? 2 : 0))});
   report.archers.target = std::max(
       {watch.archers, bowOrders, bonus[int(Job::Archer)], (alarm || bot) ? std::max(1, n / 12) : 0});
+  if (w.config.map == Map::Frontier) {
+    report.guards.target = std::max(report.guards.target, n / 6);
+    report.archers.target = std::max(report.archers.target, n / 12);
+  }
+  // A declared defence priority lasts for the full term, even if the
+  // first kits have already been delivered. Existing minimums stand.
+  if (leader.defenceOrder()) {
+    const int posts = (n + 2) / 3;
+    report.guards.target = std::max(report.guards.target, posts - posts / 3);
+    report.archers.target = std::max(report.archers.target, posts / 3);
+  }
+  if (war.mobilising()) {
+    // Training still takes a home, an eligible adult, wages and a real kit.
+    report.guards.target = std::max(report.guards.target, std::min(n / 3, std::max(2, n / 5)));
+    report.archers.target = std::max(report.archers.target, n / 9);
+    const int strength = std::min(n * 2 / 5, (war.minimum * 4 + 2) / 3);
+    report.guards.target = std::max(report.guards.target, strength - strength / 3);
+    report.archers.target = std::max(report.archers.target, strength / 3);
+  }
   return report;
 }
 std::string Community::watchPlan(int player, const Command &c) {
@@ -82,8 +101,7 @@ void Community::payWatch(TownView &t, Resident &r, Object &u) {
   const int pay = 2 + t.bonus[int(r.job)];
   if (side.stock[3] >= pay) {
     side.stock[3] -= pay;
-    family.coins += pay;
-    r.earned += pay;
+    t.pay(r,pay);
     t.log(w.tick, r, Entry::Wages, Resource::Kit, 0, pay);
   } else if (t.charter != Charter::Wages && side.stock[0] > 0) {
     --side.stock[0];
@@ -157,6 +175,7 @@ void Community::patrol(TownView &t, Resident &r, Object &u) {
   auto from = walkable(destination + right(away) * 2.2f, 1);
   auto to = walkable(destination - right(away) * 2.2f, -1);
   w.issue(u, {Task::Patrol, 0, to});
+  u.order.sentry = true;
   u.anchor = from;
   r.post = {Duty::Patrol, best, w.tick + tickRate * (22 + int(hash(u.id) % 9))};
 }
@@ -232,6 +251,36 @@ void Community::shelter(TownView &t, Resident &r, Object &u, const Object *dange
   }
 }
 
+namespace {
+// A wounded watch member needs an actual garrison bed. Include people
+// already walking there so a whole squad won't compete for the last one.
+int recoverySite(const World &w, const TownView &t, const Object &u) {
+  float nearest = 1e9f;
+  int best = 0;
+  for (int id : w.structures) {
+    const auto &site = w.objects[id];
+    if (site.owner != u.owner || !site.alive() || !site.complete())
+      continue;
+    int free = garrisonLimit(site.kind) - int(site.sheltered.size());
+    float d = (u.p - site.p).sq();
+    if (free <= 0 || d >= nearest || w.nav.separated(u.p, site.p))
+      continue;
+    for (const auto &resident : t.adults) {
+      const auto &other = w.objects[resident.id];
+      if (other.active() && other.order.task == Task::Garrison && other.order.target == id) {
+        if (!--free)
+          break;
+      }
+    }
+    if (free > 0) {
+      best = id;
+      nearest = d;
+    }
+  }
+  return best;
+}
+} // namespace
+
 void Community::watch(int player, TownView &t) {
   auto &watch = t.watch;
   auto &side = w.sides[player];
@@ -241,14 +290,16 @@ void Community::watch(int player, TownView &t) {
     return;
   // The watch shares its town's sight. A raider behind the fog is never
   // tracked by ID. The last observation is all that a responder may use.
-  std::vector<const Object *> threats;
+  struct Threat { const Object* actor; int assigned=0; };
+  std::vector<Threat> threats;
   float nearest = 1e9f;
   for (int id : w.actors) {
     const auto &e = w.objects[id];
-    if (!e.active() || !w.enemy(player, e.owner) || !military(e.kind) || !w.visible(player, e) ||
+    if (!e.active() || !w.enemy(player, e.owner) || !military(e.kind) || e.order.sentry ||
+        w.safeConduct(player,e) || !w.visible(player, e) ||
         !w.nearTown(player, e.p))
       continue;
-    threats.push_back(&e);
+    threats.push_back({&e});
     float d = (e.p - side.capital).sq();
     if (d < nearest) {
       watch.lastSeen = e.p;
@@ -267,20 +318,66 @@ void Community::watch(int player, TownView &t) {
     const bool soldier = military(u.kind);
     if (soldier)
       payWatch(t, r, u);
-    if (u.controlled() || r.manualUntil > w.tick || r.post.duty == Duty::Field)
+    if (u.controlled() || r.manualUntil > w.tick || r.post.duty == Duty::Field ||
+        r.post.duty == Duty::Expedition)
       continue;
+    if (soldier && r.post.duty == Duty::Shelter) {
+      // Only release an automatic posting. A manual garrison stays under
+      // the player's control even once the occupant has fully recovered.
+      if (u.inside && u.inside == r.post.site) {
+        if (u.hp < u.maxHp && (u.hp * 2 < u.maxHp || !watch.alert(w.tick)))
+          continue;
+        leave(u);
+      } else if (u.order.task == Task::Garrison && u.order.target == r.post.site &&
+                 w.valid(r.post.site) && w.tick < r.post.until && !watch.alert(w.tick) &&
+                 !w.nav.separated(u.p, w.objects[r.post.site].p))
+        continue;
+      r.post = {};
+    }
     if (soldier && (u.inside || r.visit.active() || r.agreement.active()))
       continue;
+    if (soldier && u.hp * 2 < u.maxHp && !u.enemy && !watch.alert(w.tick) && !r.fitting &&
+        u.order.passage < 0 && !r.manualUntil && (u.id + w.tick / 5) % (tickRate / 5) == 0) {
+      if (int site = recoverySite(w, t, u)) {
+        r.post = {Duty::Shelter, site, w.tick + day / 2};
+        w.issue(u, {Task::Garrison, site, w.objects[site].p});
+        continue;
+      }
+    }
+    // A sentry protects the district. It must not chase a withdrawing scout
+    // back to its keep and take the whole watch on an unauthorised offensive.
+    if(soldier && threats.empty()){
+      bool pullingBack = r.post.duty==Duty::Respond && r.post.site==side.base &&
+                         u.order.task==Task::Move && w.tick<r.post.until;
+      if(pullingBack)continue;
+      bool pursued=w.valid(u.enemy)&&w.visible(player,w.objects[u.enemy])&&
+        !w.nearTown(player,w.objects[u.enemy].p);
+      if(pursued||!w.nearTown(player,u.p)){
+        auto goal=side.capital+(u.p-side.capital).unit()*12.f;
+        w.issue(u,{Task::Move,0,goal});
+        r.post={Duty::Respond,side.base,w.tick+tickRate*12};
+        continue;
+      }
+    }
     const Object *threat = nullptr;
+    Threat* assignment=nullptr;
     float best = 1e6f;
-    for (auto *hostile : threats) {
+    for (auto &candidate : threats) {
+      const auto *hostile=candidate.actor;
       float d = distance(u.p, hostile->p);
       if (!soldier && hostile->enemy != u.id && d > std::max(8.f, w.range(*hostile) + 1.5f))
         continue;
       if (soldier && hostile->kind == Bowman)
         d -= 3.f;
+      if(soldier){
+        // Prefer an open opponent on the line to queuing behind a friendly
+        // swordsman. A blow already being exchanged retains its target.
+        d+=std::min(6,candidate.assigned)*1.7f;
+        if(u.enemy==hostile->id)d-=1000.f;
+      }
       if (d < best) {
         best = d;
+        assignment=&candidate;
         threat = hostile;
       }
     }
@@ -294,12 +391,17 @@ void Community::watch(int player, TownView &t) {
       continue;
     }
     if (threat) {
-      if (!u.enemy && (u.order.task != Task::Attack || u.order.target != threat->id))
+      ++assignment->assigned;
+      if (!u.enemy && (u.order.task != Task::Attack || u.order.target != threat->id)) {
         w.issue(u, {Task::Attack, threat->id, threat->p});
+        u.order.response = true;
+      }
       r.post = {Duty::Respond, 0, w.tick + tickRate * 12};
     } else if (watch.alert(w.tick)) {
-      if (!u.enemy && r.post.duty != Duty::Respond)
+      if (!u.enemy && r.post.duty != Duty::Respond) {
         w.issue(u, {Task::AttackMove, 0, watch.lastSeen});
+        u.order.sentry = true;
+      }
       r.post = {Duty::Respond, 0, watch.contact + tickRate * 12};
     } else
       patrol(t, r, u);

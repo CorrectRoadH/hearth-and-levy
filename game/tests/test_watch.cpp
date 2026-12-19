@@ -106,6 +106,28 @@ void payroll() {
   check(!g.r().nextPay && g.u.kind == Worker && g.t.armour == 1 && g.r().post.duty == Duty::None,
         "stand down failed");
 }
+void neighbours() {
+  Post g;
+  g.enlist(true);
+  check(g.u.order.sentry, "missing town patrol status");
+  auto site = g.u.p + Point{5.f, 2.f};
+  auto civilian = g.w.spawn(Worker, 1, site);
+  auto post = g.w.spawn(Guard, 1, site + Point{1.f, 1.f});
+  auto &sentry = g.w.objects[post];
+  sentry.order = {Task::Patrol, 0, site};
+  sentry.order.sentry = true;
+  sentry.anchor = site + Point{1.f, 0};
+  int health = g.w.objects[civilian].hp;
+  for (int i = 0; i < tickRate * 4; ++i) {
+    g.step();
+    check(!g.u.enemy && !sentry.enemy && !g.t.watch.hostiles && g.w.objects[civilian].hp == health,
+          "routine patrol provoked border combat");
+  }
+  // A player's explicit military order still changes the encounter.
+  g.send({Verb::Target, 0, post, {}, {g.id}});
+  g.until([&] { return g.w.objects[post].hp < g.w.objects[post].maxHp; }, 12);
+  check(!g.u.order.sentry && g.u.order.task == Task::Attack, "target order lost to border patrol");
+}
 void escape(bool own) {
   Game g;
   if (own)
@@ -130,6 +152,7 @@ void escape(bool own) {
 int main() {
   sentries();
   payroll();
+  neighbours();
   escape(false);
   escape(true);
   std::puts("Watch passed. Patrols, orders, fog, wages, rations and cargo ownership.");

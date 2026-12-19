@@ -52,10 +52,14 @@ void Council::eyeHud() {
             n % 8 == 0 ? cream : muted, n % 8 == 0 ? Font::Button : Font::Tiny, fade);
   }
   g.mark(Mark::Diamond, {mid, 47}, 9, gold);
+  errandHud(r, u);
   const bool delivery = u.order.task == Task::Deposit || u.order.task == Task::Trade;
-  int destination = delivery ? u.order.target : side().base;
-  if (w.valid(destination) || delivery) {
-    Point goal = delivery ? u.order.p : side().capital;
+  const auto &errand = town().errand;
+  const auto objective =
+      !delivery && errand.active() && errand.resident == u.id ? errandTarget() : std::optional<Point>{};
+  int destination = delivery ? u.order.target : objective ? 0 : side().base;
+  if (w.valid(destination) || delivery || objective) {
+    Point goal = delivery ? u.order.p : objective.value_or(side().capital);
     bool home = false;
     if (w.valid(destination)) {
       const auto &dest = w.objects[destination];
@@ -65,11 +69,12 @@ void Council::eyeHud() {
     const Point to = goal - u.p;
     float dx = bearing(std::atan2(to.x, to.z));
     bool edgeMarker = std::abs(dx) > compass;
-    if (!edgeMarker || delivery) {
+    if (!edgeMarker || delivery || objective) {
       float x = mid + std::clamp(dx, -compass, compass);
-      g.mark(edgeMarker ? (dx < 0 ? Mark::Left : Mark::Right)
-             : home     ? Mark::House
-                        : Mark::Castle,
+      g.mark(edgeMarker  ? (dx < 0 ? Mark::Left : Mark::Right)
+             : objective ? Mark::Flag
+             : home      ? Mark::House
+                         : Mark::Castle,
              {x, 67}, 20, gold);
       title(x, 88, format("{} m", int(std::round(std::sqrt(to.sq())))), cream, Font::Tiny);
     }

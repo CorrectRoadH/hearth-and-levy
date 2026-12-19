@@ -26,7 +26,10 @@ void Community::construct(Resident& r,Object& u){
   int before=site.built,hp=site.hp;
   bool repair=site.complete();
   w.construct(u,r.skills.rate(r.job)-100);
-  if(repair?hp<site.hp:before<site.built)a.progress+=repair?10:1;
+  if(repair?hp<site.hp:before<site.built){
+    a.progress+=repair?10:1;
+    creditWork(r,u,repair,repair?site.hp-hp:1);
+  }
   if(u.order.task!=Task::Build||a.progress>=a.quota){
     if(a.progress>0)towns[u.owner].log(w.tick,r,repair?Entry::Repaired:Entry::Built,a.good,a.progress);
     settle(r,u,a.progress>0);
@@ -66,26 +69,38 @@ void Community::gather(Resident& r,Object& u){
   ++u.load;
   ++a.progress;
   --node.amount;
+  if(node.kind==Farm&&node.field.shareResident)paySower(node);
   if(!node.amount&&node.kind==Farm){
     auto& f=node.field;
     f.planted=Resource::Count;f.sown=f.ready=0;
     ++f.harvests;++towns[u.owner].harvests;
   }else if(!node.amount){
     node.hp=0;node.killed=w.tick;w.changed=true;
-    if(node.kind==Tree)w.effect(Effect::Dust,node);
+    if(node.kind==Tree){
+      w.effect(Effect::Dust,node);
+      // Only a stand that was actually cut can put out new growth.
+      if(w.config.map==Map::Frontier)
+        coppice.push_back({node.id,w.tick+3*day+int(hash(w.config.seed+node.id*57u)%day)});
+    }
   }
   if(!node.amount||u.load>=a.quota)returnLoad(r,u);
 }
 
-int Community::wildSource(int player,Point from,Job job,int maxRange)const{
-  // Make decisions from observed land. Do not search hidden resource nodes
-  // or harvest a neighbouring player's farm while out foraging.
-  float best=float(maxRange*maxRange);
+void Community::HarvestClaims::record(const Resident& r,const Object& u,int sign){
+  const auto& a=r.agreement;
+  if(a.active()&&harvest(r.job)&&a.stage==Delivery::Work&&!crop(a.good))
+    uncut[r.workplace]+=sign*std::max(0,a.quota-u.load);
+}
+int Community::wildSource(int player,Point from,Job job,int maxRange,const HarvestClaims* claims)const{
+  // Public crews can revisit discovered sources, just like World::deposit.
+  // Household foragers stay in sight and within their travel radius.
+  float best=maxRange?float(maxRange*maxRange):1e9f;
   int result=0;
   for(int id:w.sources){
     const auto& o=w.objects[id];
     if(!o.alive()||o.owner!=-1||!resource(o.kind)||o.kind==Farm||!o.amount||
-       gathering(material(o.kind))!=job||w.sight[player].at(o.p)!=2)continue;
+       gathering(material(o.kind))!=job||w.sight[player].at(o.p)<(maxRange?2:1)||
+       (claims&&!claims->available(o)))continue;
     float d=(o.p-from).sq();
     if(d>=best)continue;
     if(o.kind==Ore){
@@ -96,7 +111,7 @@ int Community::wildSource(int player,Point from,Job job,int maxRange)const{
   }
   return result;
 }
-bool Community::outing(Resident& r,Object& u,bool roam){
+bool Community::outing(Resident& r,Object& u,bool roam,HarvestClaims& claims){
   auto& t=towns[u.owner];
   auto& f=t.families[r.family];
   auto& side=w.sides[u.owner];
@@ -121,7 +136,7 @@ bool Community::outing(Resident& r,Object& u,bool roam){
     if(crop(g))continue;
     Job j=gathering(g);
     if(!harvest(j)||(harvest(r.preference)&&r.preference!=j))continue;
-    int id=wildSource(u.owner,u.p,j,wary?15:33);
+    int id=wildSource(u.owner,u.p,j,wary?15:33,&claims);
     if(!id)continue;
     int value=6*t.market.price[g]+int(hash(r.id*5u+int(g)*13u+r.outings)%7)
               -r.possessions[g]*2-int(distance(w.objects[id].p,u.p)*.25f);
@@ -131,7 +146,10 @@ bool Community::outing(Resident& r,Object& u,bool roam){
     if(r.preference==j)value+=40;
     if(value>best){best=value;site=id;pick=j;}
   }
-  if(site&&accept(r,u,pick,site,true))return true;
+  if(site&&accept(r,u,pick,site,true,0,&claims)){
+    claims.record(r,u);
+    return true;
+  }
   return explore();
 }
 } // namespace battle::rts

@@ -92,10 +92,16 @@ std::string Community::request(int player, const Command &c) {
       relinquish(player);
       withdraw(player);
       auto error=w.apply(player,c);
-      if(error.empty()){removeDead(player,t);listings();}
+      if(error.empty()){
+        for(int owner=0;owner<players;++owner)settleLosses(owner);
+        listings();
+      }
       return error;
     }
     case Verb::Formation:return w.apply(player,c);
+    case Verb::War:return warOrder(player,c);
+    case Verb::Errand:return errandOrder(player,c);
+    case Verb::Leadership:return leaderOrder(player,c);
     case Verb::WatchPlan:return watchPlan(player,c);
     case Verb::Household:return houseRule(player,c);
     case Verb::Allocate:case Verb::SwapGarment:return allocate(player,c);
@@ -144,6 +150,7 @@ std::string Community::request(int player, const Command &c) {
     auto& u=w.objects[id];
     if(c.verb==Verb::Assign&&!jobAllowed(Job(c.value),w.personSeed(id)))
       return "Only men can serve on the armoured watch or train as archers.";
+    if(t.committed(*it))return "This soldier must complete the supply mission first.";
     if(it->visit.active()&&!assign&&c.verb!=Verb::Stop)return "Stop the current errand first.";
     if(u.load&&!assign&&c.verb!=Verb::Stop)return "Recall or finish the delivery first.";
     if(target){
@@ -171,18 +178,17 @@ std::string Community::request(int player, const Command &c) {
     // Check the entire group against spendable stores before cancelling
     // any existing agreement. Issuing an order cannot borrow future refunds.
     int coins=w.sides[player].stock[3],meals=w.sides[player].stock[0];
-    int duty=t.charter==Charter::Wages?0:t.charter==Charter::Reciprocal?1:3;
-    int price=(directed==Job::Build?1:2)+t.bonus[int(directed)];
     for(auto* r:group){
-      if((r->services<duty&&!t.bonus[int(directed)]&&meals>8)||(coins<price&&duty&&meals>0))--meals;
-      else if(coins>=price)coins-=price;
-      else return "Insufficient funds for the entire group.";
+      auto pay=t.shiftPay(*r,directed,coins,meals);
+      if(!pay.funded())return "Insufficient funds for the entire group.";
+      coins-=pay.coins;meals-=pay.meals;
     }
   }
   for(auto* person:group){
     auto& r=*person;
     auto& u=w.objects[r.id];
-    if(!assign||military(u.kind))r.post={};
+    if(t.errand.active()&&t.errand.resident==r.id)finishErrand(player,false);
+    if(!assign||military(u.kind))clearPost(t,r);
     if(c.verb==Verb::Stop){
       r.freeUntil=0;r.preference=Job::Auto;
       if(r.visit.active())finishVisit(r,u,false);

@@ -6,6 +6,7 @@ using enum Kind;
 
 void Community::found(World &w) {
   w.managed = true;
+  w.householdVictory = true;
   w.generate();
 }
 Community::Community(World &world) : w(world) {
@@ -27,9 +28,20 @@ Community::Community(World &world) : w(world) {
     if(mate)mate->family=adult.family;
   }
   for(auto& t:towns)for(auto& r:t.adults)equip(t,r,w.objects[r.id]);
+  if(w.config.map==Map::Frontier){
+    post.stock[Resource::Wood]=36;
+    post.stock[Resource::Ore]=16;
+  }
   for(int i=0;i<players;++i)if(w.sides[i].defeated<0){
     auto& t=towns[i];
-    for(auto g:crops)t.granary[g]=4;
+    if(w.config.slots[i].bot())t.war.policy=WarPolicy::Delegate;
+    const bool established=w.config.map==Map::Frontier;
+    for(auto g:crops)t.granary[g]=established?18:4;
+    if(established){
+      housing(i,t);
+      t.armour=18;
+      for(auto& family:t.families)family.firewood=1;
+    }
     t.textiles.stock[Resource::Hide]=2;
     for(int n=0;n<4;n++)breed(i,w.sides[i].capital,2*day+n*day/7);
     clothingNeeds(i,t);
@@ -39,18 +51,86 @@ Community::Community(World &world) : w(world) {
 void Community::disconnect(int player){
   if(player<0||player>=players)return;
   relinquish(player);
+  finishErrand(player,false);
+  // Keep the seat's identity and alliances. Use the managed bot's planning,
+  // trade and treaty rules without activating the skirmish AI.
+  auto& slot=w.config.slots[player];
+  if(player>0&&slot.seat==Seat::Human&&w.sides[player].defeated<0)slot.seat=Seat::Normal;
+  towns[player].war.policy=WarPolicy::Delegate;
   for(auto& r:towns[player].adults){
     r.manualUntil=0;
     r.choice=r.preference=Job::Auto;
     r.freeUntil=0;
+    // A field order belongs to the departing player. The watch must be
+    // able to post these soldiers again. Leave physical deliveries alone.
+    if(r.post.duty==Duty::Field)r.post={};
+    if(r.post.duty==Duty::Expedition||r.post.duty==Duty::Shelter||r.visit.active())continue;
     if(!r.agreement.active()&&w.valid(r.id)){
       auto& u=w.objects[r.id];
+      // Soldiers dismissed under signed terms still need safe passage home.
+      if(u.order.passage>=0)continue;
       leave(u);
       w.issue(u,{});
     }
   }
   w.disconnect(player);
 }
+
+// Combat deaths, possession and field orders can change membership between
+// council meetings. Release the posting and its contribution together.
+void Community::clearPost(TownView& t,Resident& r){
+  if(r.post.duty==Duty::Expedition){
+    --t.war.away;
+    t.war.carried-=r.post.spoils;
+  }
+  r.post={};
+}
+
+// A surrender can end a match before another simulation tick. Finalise the
+// same household, control and campaign state as a defeat on the battlefield
+// before publishing that last private view.
+void Community::settleLosses(int player){
+  auto& t=towns[player];
+  const bool defeated=w.sides[player].defeated>=0;
+  if(t.control.resident&&(!w.valid(t.control.resident)||w.finished()||defeated))
+    relinquish(player);
+  if(defeated||w.finished()||(t.errand.active()&&!w.valid(t.errand.resident)))
+    finishErrand(player,false);
+  if(t.leader.resident&&(defeated||!w.valid(t.leader.resident))){
+    if(!defeated&&!w.finished()&&!w.config.slots[player].bot())
+      w.notify(player,"Your leader has died. Appoint a successor in Town.",w.sides[player].capital);
+    appoint(player,0);
+  }
+  removeDead(player,t);
+  for(auto& f:t.families)if(f.house&&!w.valid(f.house))salvage(t,f);
+  const bool displaced=std::erase_if(t.homes,[&](const HouseChest& home){return !w.valid(home.house);})!=0;
+  if(!defeated&&(displaced||w.finished())){
+    for(auto& r:t.adults){
+      auto& u=w.objects[r.id];
+      // Eviction interrupts unloading. Reroute the original contract
+      // and load before publishing an outdoor courier to the guest.
+      if(r.deliverySince>=0&&!u.inside)returnLoad(r,u);
+      const auto& v=r.visit;
+      if(!w.finished()||!v.active())continue;
+      // Victory skips visit() below. Refund only errands whose collection
+      // point or receiving household disappeared in the final volley.
+      const auto* buyer=v.buyer?t.household(v.buyer):nullptr;
+      if(!w.valid(v.destination)||v.house!=t.families[r.family].house||
+         (v.buyer&&(!buyer||!w.valid(buyer->house))))
+        finishVisit(r,u,false);
+    }
+  }
+  auto& war=t.war;
+  if(defeated){
+    war.ready=war.reserve=0;
+    if(war.stage==WarStage::Return)bringHome(player);
+    else if(war.active())recall(player,WarOutcome::Losses);
+  }else if(((war.declared()||war.stage==WarStage::Collect)&&(w.finished()||w.sides[war.rival].defeated>=0))||
+           (war.stage==WarStage::Scout&&w.finished())){
+    recall(player,WarOutcome::Empty);
+  }
+}
+
 void Community::removeDead(int,TownView& t){
   // Banked belongings pass to the family. Cargo and equipment on the
   // battlefield are lost. Release undelivered contracts exactly once.
@@ -66,6 +146,8 @@ void Community::removeDead(int,TownView& t){
     for(int i=0;i<people::garmentCount;++i)
       t.families[r.family].store(people::Slot(i),r.clothes[i]);
     for(auto g:goods)estate[g]+=r.possessions[g];
+    if(r.post.spoils)t.log(w.tick,r,Entry::Lost,t.war.reason,r.post.spoils);
+    clearPost(t,r);
     if(military(u.kind))t.log(w.tick,r,Entry::Lost,Resource::Kit,1);
     changed=true;
   }
@@ -126,6 +208,7 @@ void Community::removeDead(int,TownView& t){
   }
   t.families.resize(live);
   for(auto& r:t.adults)r.family=index[r.family];
+  pollFamilies(t);
 }
 
 namespace {
@@ -143,7 +226,7 @@ void Community::growFamilies(TownView &t) {
     ++count[a.family];
   Resident *first = nullptr;
   for (auto &a : std::views::reverse(t.adults)) {
-    if (a.fitting || a.visit.active() || count[a.family] <= 2 || !t.families[a.family].house)
+    if (a.fitting || a.visit.active() || a.agreement.conscripted || count[a.family] <= 2 || !t.families[a.family].house)
       continue;
     if (!first) {
       first = &a;
@@ -245,16 +328,14 @@ void Community::step() {
   w.advance(this);
   flock();
   growCrops();
+  if(!coppice.empty()&&w.tick%tickRate==0)growTimber();
   listings();
   for(int player=0;player<players;player++){
     auto& t=towns[player];
-    if(t.control.resident&&(!w.valid(t.control.resident)||w.finished()||w.sides[player].defeated>=0))
-      relinquish(player);
-    removeDead(player,t);
-    for(auto& f:t.families)if(f.house&&!w.valid(f.house))salvage(t,f);
-    std::erase_if(t.homes,[&](const HouseChest& home){return !w.valid(home.house);});
+    settleLosses(player);
     if(w.sides[player].defeated>=0||w.finished())continue;
     watch(player,t);
+    maintainErrand(player);
     for(auto& r:t.adults){
       auto& u=w.objects[r.id];
       if(u.controlled())continue;
@@ -265,7 +346,11 @@ void Community::step() {
       }
       if(r.visit.active())visit(r,u);
     }
-    if(w.tick%tickRate)continue;
+    if(w.tick%tickRate){
+      // An appointment may have arrived between scheduling ticks.
+      if(t.leader.until&&w.tick>=t.leader.until)govern(player);
+      continue;
+    }
     if(!(w.tick%day))for(auto& r:t.adults)r.services=0;
     for(auto& r:t.adults){
       auto& estate=t.families[r.family].inheritance;
@@ -278,9 +363,15 @@ void Community::step() {
     prices(player,t,nextProject(player,t));
     if(w.tick%(day/4)==0)feed(player,t);
     needs(player,t);
+    govern(player);
     marketDay(player,t);
     clothingNeeds(player,t);
-    prices(player,t,nextProject(player,t));
+    const Kind project=nextProject(player,t);
+    const auto arriving=prices(player,t,project);
+    deliberate(player,t,project,arriving);
+    offerSurplus(player,t);
+    campaign(player,t);
+    postErrand(player);
     schedule(player,t);
     prices(player,t,nextProject(player,t));
   }

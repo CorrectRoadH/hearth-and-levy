@@ -4,8 +4,14 @@ namespace battle::rts {
 using namespace ink;
 using std::format;
 namespace {
-std::string payment(const Agreement& a){
+std::string payment(const Resident& r){
+  const auto& a=r.agreement;
   if(a.pact==Pact::Personal)return "Keeps the goods";
+  if(a.share){
+    if(r.job==Job::Sow)return "1 crop at harvest";
+    if(r.job==Job::Cook)return "1 family meal when cooked";
+    return format("1 {} on delivery",name(a.good));
+  }
   if(a.pact==Pact::Service)return "1 meal for family";
   if(a.coins)return format("{} coin{}",a.coins,a.coins>1?"s":"");
   return "No active terms";
@@ -30,9 +36,11 @@ std::string Council::goodsOwner(const Resident& r)const{
   auto& a=r.agreement;
   if(a.personal())return residentName(r.id);
   if(a.client)return format("Family {}",a.client);
+  if(a.share)return r.job==Job::Cook?"Town & family":"Town & worker";
   if(a.publicWork())return "Town stores";
   auto& v=r.visit;
   if(v.active()){
+    if(v.action==Allocation::Restock&&v.buyer)return format("Family {}",v.buyer);
     switch(v.action){
       case Allocation::Grant:case Allocation::ProvisionHome:return "Town stores";
       case Allocation::Restock:case Allocation::Buy:return "Held for family";
@@ -46,7 +54,13 @@ std::string Council::goodsOwner(const Resident& r)const{
 void Council::overview(){
   auto& t=town();
   auto& w=world();
-  heading("Town overview",Mark::Castle,657);
+  const bool leading=page==Page::Leader;
+  const auto* incumbent=t.find(t.leader.resident);
+  heading(leading?"Town leader":"Town overview",leading?Mark::Laurel:Mark::Castle,701);
+  button({42,177,170,33},"Overview",[this]{setPage(Page::Town);},!leading,"Town needs and errands   1");
+  button({221,177,170,33},incumbent?"Leader   "+residentName(incumbent->id):"Appoint leader",
+    [this]{setPage(Page::Leader);},leading,"Choose a leader, goals, incentives, taxes and penalties");
+  if(leading){leadership();return;}
   int children=0,housed=0,hungry=0,uneasy=0;
   for(auto& f:t.families){
     children+=int(f.children.size());housed+=w.valid(f.house);hungry+=f.hunger>0;uneasy+=f.memory>25;
@@ -58,24 +72,28 @@ void Council::overview(){
     privateWork+=r.agreement.personal()||r.agreement.pact==Pact::Household;
     guard+=military(w.objects[r.id].kind);
   }
-  g.label(42,192,"HOUSEHOLDS");
-  label(224,"Residents",format("{} adults   /   {} {}",t.adults.size(),children,children==1?"child":"children"));
-  label(251,"Families housed",format("{} of {}",housed,t.families.size()),housed==int(t.families.size())?green:gold);
-  label(278,"Missing meals",format("{} families",hungry),hungry?red:green);
-  label(305,"Fear of raids",uneasy?format("{} families",uneasy):"Calm",uneasy?red:green);
-  divider(332);
-  g.label(42,359,"WORK TODAY");
-  label(392,"Public work",format("{} paid   /   {} civic",paid,civic));
-  label(421,"Personal & private orders",std::to_string(privateWork));
+  g.label(42,233,"HOUSEHOLDS");
+  label(259,"Residents",format("{} adults   /   {} {}",t.adults.size(),children,children==1?"child":"children"));
+  label(283,"Families housed",format("{} of {}",housed,t.families.size()),housed==int(t.families.size())?green:gold);
+  label(307,"Missing meals",format("{} families",hungry),hungry?red:green);
+  label(331,"Fear of raids",uneasy?format("{} families",uneasy):"Calm",uneasy?red:green);
+  divider(352);
+  g.label(42,374,"WORK TODAY");
+  label(400,"Public work",format("{} paid   /   {} civic",paid,civic));
+  label(425,"Personal & private orders",std::to_string(privateWork));
   label(450,"Trained defenders",format("{}    /    {} responding",guard,t.watchReport(w,session.local).responders));
-  hit({42,432,349,34},[this]{roster=true;setPage(Page::Watch);},"Inspect the watch roster");
-  divider(476);
+  hit({42,438,349,25},[this]{roster=true;setPage(Page::Watch);},"Inspect the watch roster");
+  divider(472);
   int siteId=0;
   for(int id:w.structures){
     const auto& b=w.objects[id];
     if(b.owner==session.local&&b.alive()&&!b.complete()){siteId=id;break;}
   }
-  g.label(42,504,siteId?"UNDER CONSTRUCTION":"TOWN PRIORITY");
+  g.label(42,496,siteId?"UNDER CONSTRUCTION":"TOWN PRIORITY");
+  if(incumbent){
+    g.text(391,496,format("Trust {}%",t.leader.trust),t.leader.trust<40?red:gold,Font::Tiny,Aln::Right);
+    hit({285,481,106,28},[this]{setPage(Page::Leader);},"Review trust and the daily goal");
+  }
   if(siteId){
     const auto& b=w.objects[siteId];float fraction=b.progress();
     label(535,objectName(b.kind),format("{}%",int(fraction*100)),gold);
@@ -87,12 +105,15 @@ void Council::overview(){
     if(int missing=t.market.wanted[highest])label(537,"Largest shortage",format("{} {}",missing,name(highest)),gold);
     else label(537,"Stores","Targets met",green);
   }
-  label(595,"Charter",name(t.charter),gold);
-  label(622,"Market",t.market.open?"Trading":"Awaiting a market",t.market.open?green:muted);
-  button({42,697,169,35},"Households",[this]{openFamily(0);},false,"Family food, heat and savings   U");
-  button({222,697,169,35},"Town watch",[this]{roster=false;setPage(Page::Watch);},false,"Defend the settlement   G");
-  button({42,649,169,39},"View residents",[this]{setPage(Page::Residents);});
-  button({222,649,169,39},"Plan a project",[this]{setPage(Page::Projects);},true);
+  g.text(42,584,name(t.charter),gold,Font::Body);
+  hit({42,568,166,30},[this]{setPage(Page::Contracts);},"Review the town charter and wages");
+  g.text(391,584,t.market.open?"Trading":"Awaiting a market",t.market.open?green:muted,Font::Body,Aln::Right);
+  hit({219,568,172,30},[this]{setPage(Page::Market);},"Inspect local supply and demand");
+  errandCard();
+  button({42,741,169,35},"Households",[this]{openFamily(0);},false,"Family food, heat and savings   U");
+  button({222,741,169,35},"Town watch",[this]{roster=false;setPage(Page::Watch);},false,"Defend the settlement   G");
+  button({42,693,169,39},"View residents",[this]{setPage(Page::Residents);});
+  button({222,693,169,39},"Plan a project",[this]{setPage(Page::Projects);},true);
 }
 void Council::residents(){
   auto& t=town();
@@ -103,17 +124,34 @@ void Council::residents(){
   auto& f=t.families[r->family];
   auto& a=r->agreement;
   auto& u=w.objects[r->id];
+  const bool assigned=t.errand.active()&&t.errand.resident==r->id;
   residentPicker(*r,180);
   g.text(217,230,format("{} of {}     {} selected",1+int(r-t.adults.data()),t.adults.size(),selected.size()),muted,Font::Tiny,Aln::Middle);
-  label(262,r->job==Job::Auto?"Activity":name(r->job),activity(*r,u),gold);
-  label(290,"Agreement",military(u.kind)?"Town watch":name(a.pact));
+  const bool envoy=r->post.duty==Duty::Expedition&&envoysOut();
+  label(262,r->job==Job::Auto?"Activity":name(r->job),envoy?"Envoy under safe passage":activity(*r,u),gold);
+  if(assigned){
+    label(290,"Town errand",fit(errandTitle(),239),green);
+    hit({42,277,349,26},[this]{setPage(Page::Town);},errandHint()+"   Review the errand and its bonus.");
+  }else label(290,"Agreement",a.conscripted?"Extra duty":military(u.kind)?"Town watch":name(a.pact));
   auto& v=r->visit;
   bool errand=v.active()&&!a.active();
   label(318,military(u.kind)?"Equipment":"Goods belong to",goodsOwner(*r),a.personal()||a.client?green:cream);
   auto pay=military(u.kind)?(r->unpaidSince?std::string("Overdue"):format("{} coins per 30 s",2+t.bonus[int(r->job)])):
-    errand?(v.payment?format("{} coins held",v.payment):std::string("No charge")):payment(a);
-  label(346,"Payment",pay,r->unpaidSince?red:cream);
+    errand?(v.payment?format("{} coins held",v.payment):std::string("No charge")):payment(*r);
+  if(errand&&v.action==Allocation::Restock&&v.buyer)
+    pay=format("{} coins held, 1 for delivery",v.payment);
+  const int bonus=a.premium+(assigned?t.errand.reserved():0);
+  if(bonus){
+    if(!a.active()&&!military(u.kind))pay=format("{} coins reserved",bonus);
+    else pay+=format("   + {} bonus",bonus);
+    hit({42,333,349,26},{},format("Shift bonus {}   /   Errand bonus {}   /   Paid on completion",
+                                  a.premium,assigned?t.errand.reserved():0));
+  }
+  const auto payFont=g.length(pay,Font::Bold)>267?Font::Tiny:Font::Bold;
+  g.text(42,346,"Payment",muted);
+  g.text(391,346,fit(pay,267,payFont),r->unpaidSince?red:cream,payFont,Aln::Right);
   std::string load=u.load?format("{} {}",u.load,name(u.cargo)):"Empty";
+  if(r->post.spoils)load=format("{} {} for town stores",r->post.spoils,name(t.war.reason));
   if(harvest(r->job)&&a.active())load=format("{} / {} {}",u.load,a.quota,name(a.good));
   label(374,"Carrying",load);
   divider(397);
@@ -122,7 +160,8 @@ void Council::residents(){
   button({280,407,111,35},"Life Skills",[this]{setPage(Page::Skills);},false,"See ranks, practice and inheritance   L");
   button({42,450,96,35},"Clothing",[this]{setPage(Page::Clothing);},false,"Request clothing from a tailor");
   button({145,450,130,35},"First person   V",[this,id=r->id]{viewControl.request(id);},viewControl.active(),
-    viewControl.supported()?"Walk, work and fight as this resident. V returns to town.":"First person requires hardware ray tracing.",viewControl.supported());
+    onDelivery(*r)?"Wait for this soldier to finish the delivery.":
+    viewControl.supported()?"Walk, work and fight as this resident. V returns to town.":"First person requires hardware ray tracing.",viewControl.supported()&&!onDelivery(*r));
   if(military(u.kind))button({282,450,109,35},"Town watch",[this]{roster=true;setPage(Page::Watch);});
   else button({282,450,109,35},"Farms",[this]{setPage(Page::Fields);},false,"Plan the next sowing");
   divider(495);
