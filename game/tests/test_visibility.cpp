@@ -179,7 +179,7 @@ void network() {
   TownView ledger;
   auto receive = [&] {
     auto packet = snapshot(g.w, g.t, 0);
-    check(packet.data[5] == 24, "unexpected town ledger version");
+    check(packet.data[5] == 25, "unexpected town ledger version");
     Reader reader(packet.data);
     receiveView(reader, guest, ledger, 0);
     check(guest.sight[0].tiles == g.w.sight[0].tiles, "host and guest fog differ");
@@ -194,13 +194,15 @@ void network() {
   };
   auto packet = receive();
   check(!guest.valid(rival), "undiscovered resident leaked through fog");
-  packet.data[5] = 23;
-  rejects(
-      [&] {
-        Reader old(packet.data);
-        receiveView(old, guest, ledger, 0);
-      },
-      "older ledger misread as compressed fog");
+  for (auto version : {uint8_t(23), uint8_t(24)}) {
+    packet.data[5] = version;
+    rejects(
+        [&] {
+          Reader old(packet.data);
+          receiveView(old, guest, ledger, 0);
+        },
+        "older ledger accepted as a hero-aware town view");
+  }
   g.w.sight[0].reveal(g.w.objects[rival].p, 4);
   receive();
   check(guest.valid(rival) && !ledger.find(rival),

@@ -110,6 +110,40 @@ void field(){
   check(!ally.controlled()&&town.view(0).hero.resident==0,"dropout hands back control");
 }
 
+void pouch(){
+  Settings settings;
+  settings.slots[0].hero=true;
+  settings.fog=false;
+  World w(settings,Community::found);
+  Community town(w);
+  const int id=town.view(0).hero.resident;
+  auto& u=w.objects[id];
+  auto order=[&](HeroOrder action){return town.request(0,{Verb::Hero,int(action),id});};
+  auto step=[&](int keys,int ticks){
+    for(int n=0;n<ticks;++n){
+      check(town.request(0,{Verb::Direct,keys,id,{0.f,0.f}}).empty(),"control stone thrower");
+      town.step();
+    }
+  };
+  check(town.request(0,{Verb::Possess,0,id}).empty()&&order(HeroOrder::Leave).empty(),"leave for hills");
+  check(!w.limitedSight(0)&&w.limitedSight(u.owner)&&!w.canopy.empty(),"independent band vision");
+  u.p=u.prev=Point{-82,76};
+  const int rock=w.spawn(Rock,-1,u.p+Point{0,2.2f});
+  const int amount=w.objects[rock].amount;
+  step(0,5);
+  step(drive::Use,24);
+  step(0,1);
+  check(w.objects[rock].amount==amount-1&&town.view(0).find(id)->possessions[Resource::Stone]==1,
+        "quarry one personal stone");
+  check(order(HeroOrder::Pouch).empty()&&u.stones==stonePouch&&
+        !town.view(0).find(id)->possessions[Resource::Stone],"split stone once");
+  step(drive::Attack,9);
+  step(0,25);
+  check(u.stones==stonePouch-1,"consume a single missile");
+  check(order(HeroOrder::Weapon).empty()&&u.arms.weapon==Resource::Count&&u.stones==0&&
+        town.view(0).find(id)->possessions[Resource::Pebble]==stonePouch-1,"only unspent missiles return");
+}
+
 void replay(){
   Session s;
   s.settings.slots[0].hero=true;
@@ -222,7 +256,7 @@ void network(){
 }
 
 int main(){
-  try{field();replay();openings();network();}
+  try{field();pouch();replay();openings();network();}
   catch(const wire::Error&){check(false,"hero wire");}
   std::puts("Hero, faction, camp, followers and mixed LAN roles passed.");
 }
