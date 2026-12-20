@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 #include <tuple>
 
 namespace battle::rts {
@@ -54,10 +55,10 @@ void Council::leadership() {
   residentPicker(*candidate, 221);
   auto &ranks = candidate->skills.rank;
   auto best = std::ranges::max_element(ranks);
-  const auto skill = *best ? format("Skilled in {} ({}).", name(Skill(best - ranks.begin())), *best)
-                           : "Still learning a trade.";
+  const auto skill = *best ? i18n::trf("Skilled in {} ({}).", i18n::tr(name(Skill(best - ranks.begin()))), *best)
+                           : std::string(i18n::tr("Still learning a trade."));
   const auto candidateHint =
-      format("{} Leaders keep their job and persuade best in trades they know.", skill);
+      i18n::trf("{} Leaders keep their job and persuade best in trades they know.", skill);
   if (chosen) {
     button(
         {42, 265, 170, 33}, "Locate leader",
@@ -69,17 +70,17 @@ void Council::leadership() {
         },
         false, candidateHint);
   } else {
-    button({42, 265, 170, 33}, format("{} {}", leader ? "Choose" : "Appoint", residentName(candidate->id)),
+    button({42, 265, 170, 33}, i18n::trf(leader ? "Choose {}" : "Appoint {}", residentName(candidate->id)),
            order(LeadershipOrder::Appoint, candidate->id), true, candidateHint, enabled);
   }
-  if (leader) button({221, 265, 170, 33}, "Dismiss " + residentName(l.resident),
+  if (leader) button({221, 265, 170, 33}, i18n::trf("Dismiss {}", residentName(l.resident)),
          order(LeadershipOrder::Appoint, 0), false,
          "Pause recruitment for the goal. The deadline and accrued taxes still stand.", appointed);
 
   const auto trustTint = l.trust < 40 ? red : l.trust >= 65 ? green : gold;
   g.label(42, 319, "TRUST");
   g.text(106, 319, format("{}%", l.trust), trustTint, Font::Bold);
-  g.text(391, 319, format("{} of {} families at 50% or more", l.supporters, t.families.size()), cream,
+  g.text(391, 319, i18n::trf("{} of {} families at 50% or more", l.supporters, t.families.size()), cream,
          Font::Tiny, Aln::Right);
   g.rect({42, 335, 349, 5}, blue);
   g.rect({42, 335, 349.f * l.trust / 100, 5}, trustTint);
@@ -97,8 +98,8 @@ void Council::leadership() {
     g.label(42, 370, "CANDIDATE");
     g.mark(Mark::Laurel, {70, 409}, 39, brass);
     g.text(104, 397, fit(skill, 285, Font::Bold), cream, Font::Bold);
-    auto role = candidate->job == Job::Auto ? objectName(u.kind) : std::string(name(candidate->job));
-    g.text(104, 422, fit(format("{}     Household trust {}%", role, family.civic.trust), 285),
+    auto role = candidate->job == Job::Auto ? objectName(u.kind) : std::string(i18n::tr(name(candidate->job)));
+    g.text(104, 422, fit(i18n::trf("{}     Household trust {}%", role, family.civic.trust), 285),
            muted, Font::Body);
     divider(454);
     g.label(42, 480, "AFTER APPOINTMENT");
@@ -114,10 +115,10 @@ void Council::leadership() {
   const auto seconds = std::max(0, (l.until - world().tick + tickRate - 1) / tickRate);
   const bool complete = l.target && l.progress == l.target;
   g.label(42, 361, complete ? "NEXT GOAL" : "DAILY GOAL");
-  const auto state = !leader && l.until ? format("Vacant    /    {} s left", seconds)
-                     : complete         ? format("Starts in {} s", seconds)
-                     : !leader          ? "Appoint a leader first"
-                                        : format("{} s left", seconds);
+  const auto state = !leader && l.until ? i18n::trf("Vacant    /    {} s left", seconds)
+                     : complete         ? i18n::trf("Starts in {} s", seconds)
+                     : !leader          ? std::string(i18n::tr("Appoint a leader first"))
+                                        : i18n::trf("{} s left", seconds);
   g.text(391, 361, state, !leader ? muted : complete ? green : gold, Font::Tiny, Aln::Right);
   constexpr float widths[]{56, 59, 79, 76, 59};
   float x = 42.f;
@@ -127,9 +128,9 @@ void Council::leadership() {
     x += widths[i] + 5;
   }
   if (l.target > 0) {
-    g.text(42, 424, format("{}    /    {} of {}", goals[int(l.current)], l.progress, l.target), cream,
+    g.text(42, 424, i18n::trf("{}    /    {} of {}", i18n::tr(goals[int(l.current)]), l.progress, l.target), cream,
            Font::Bold);
-    g.text(391, 424, format("{} {} met", l.completed, l.completed == 1 ? "goal" : "goals"), muted,
+    g.text(391, 424, i18n::trf("{} {} met", l.completed, i18n::tr(l.completed == 1 ? "goal" : "goals")), muted,
            Font::Tiny, Aln::Right);
     g.rect({42, 436, 349, 4}, blue);
     g.rect({42, 436, 349.f * l.progress / l.target, 4}, green);
@@ -158,7 +159,7 @@ void Council::leadership() {
   }
 
   g.label(42, 471, "APPROACH");
-  g.text(391, 471, format("{} {}", l.refusals, l.refusals == 1 ? "refusal" : "refusals"),
+  g.text(391, 471, i18n::trf("{} {}", l.refusals, i18n::tr(l.refusals == 1 ? "refusal" : "refusals")),
          l.refusals ? gold : muted, Font::Tiny, Aln::Right);
   for (int i = 0; i < int(styles.size()); ++i)
     button({42 + i * 88.5f, 486, 83.5f, 32}, styles[i],
@@ -167,8 +168,8 @@ void Council::leadership() {
   if (l.entrusted()) {
     const auto &b = l.budget;
     auto method =
-        b.bonus ? format("+{} per shift", b.bonus) : std::string(complete ? "Offers closed" : "Persuade");
-    g.text(42, 535, format("{}  /  {}  /  Tax {}%", advice[int(b.reason)], method, b.rate), cream,
+        b.bonus ? i18n::trf("+{} per shift", b.bonus) : std::string(i18n::tr(complete ? "Offers closed" : "Persuade"));
+    g.text(42, 535, i18n::trf("{}  /  {}  /  Tax {}%", i18n::tr(advice[int(b.reason)]), method, b.rate), cream,
            Font::Tiny);
   } else
     g.text(42, 535, styleHints[int(l.style)], cream, Font::Tiny);
@@ -197,7 +198,7 @@ void Council::leadership() {
          l.entrusted() ? "Maximum tax. The leader reviews it at collection and eases it during hardship."
                        : "Collect daily tax on pay and bonuses. Market levies are separate.");
   if (l.entrusted())
-    g.text(42, 603, format("Bonus and tax limits. Payroll target {}.", l.budget.reserve), muted,
+    g.text(42, 603, i18n::trf("Bonus and tax limits. Payroll target {}.", l.budget.reserve), muted,
            Font::Tiny);
   else
     g.text(42, 603, "Tax protects savings and the next meal.", muted, Font::Tiny);
@@ -208,7 +209,7 @@ void Council::leadership() {
     return std::tuple{f.civic.duty, f.civic.refusals, 100 - f.civic.trust};
   });
   button(
-      {178, 617, 111, 29}, l.duties ? format("{} owed   >", l.duties) : "Records",
+      {178, 617, 111, 29}, l.duties ? i18n::trf("{} owed   >", l.duties) : std::string(i18n::tr("Records")),
       [this, id = record.id] { openFamily(id, true); }, false,
       "Review household taxes, fines and duties or pardon one family.");
   if (l.duties) button({297, 617, 94, 29}, "Pardon all", order(LeadershipOrder::Pardon, 0), false,
@@ -227,7 +228,7 @@ void Council::leadership() {
   if (compel) g.text(42, 703, penaltyHints[int(l.penalty)],
          muted, Font::Tiny);
   divider(720);
-  const auto totals = format("Tax {}    /    Fines {}    /    Bonuses {}", l.taxes, l.fines, l.bonuses);
+  const auto totals = i18n::trf("Tax {}    /    Fines {}    /    Bonuses {}", l.taxes, l.fines, l.bonuses);
   g.mark(Mark::Coin, {53, 739}, 21, gold);
   g.text(72, 739, fit(totals, 319, Font::Tiny), cream, Font::Tiny);
   hit(
@@ -236,7 +237,7 @@ void Council::leadership() {
   const auto &e = t.errand;
   const bool posted = e.active() || e.stage == ErrandStage::Offered;
   button(
-      {42, 755, 349, 29}, posted ? fit("Errand    /    " + errandTitle(), 330) : "Return to town overview",
+      {42, 755, 349, 29}, posted ? fit(i18n::trf("Errand    /    {}", errandTitle()), 330) : std::string(i18n::tr("Return to town overview")),
       [this] { setPage(Page::Town); }, false, "Check project progress, requests and household needs");
 }
 } // namespace battle::rts

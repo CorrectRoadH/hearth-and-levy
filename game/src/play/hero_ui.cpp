@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -62,7 +63,7 @@ void Council::heroHud(){
   if(!journalOpen){
     g.fade({0,11,298,52},0x071013,.65f,false,false);
     g.mark(h.outlaw?Mark::Swords:Mark::Person,{33,37},23,gold);
-    g.text(54,36,h.outlaw?format("{}   /   {}   /   B",callName(h.order),h.followers):"Hero    /    B   Journal",
+    g.text(54,36,h.outlaw?format("{}   /   {}   /   B",i18n::tr(callName(h.order)),h.followers):std::string(i18n::tr("Hero    /    B   Journal")),
            cream,Font::Bold);
     return;
   }
@@ -71,7 +72,7 @@ void Council::heroHud(){
   g.label(x+18,y+25,h.outlaw?"OUTLAW BAND":"HERO");
   g.text(x+316,y+25,"B   Close",muted,Font::Tiny,Aln::Right);
   g.text(x+18,y+58,residentName(h.resident),cream,Font::Heading);
-  g.text(x+316,y+58,h.outlaw?format("{} followers",h.followers):format("{} coins",hero->pocket),
+  g.text(x+316,y+58,h.outlaw?i18n::trf("{} followers",h.followers):i18n::trf("{} coins",hero->pocket),
          gold,Font::Bold,Aln::Right);
   g.rect({x+18,y+81,298,1},line);
   auto row=[&](float dy,std::string_view code,std::string_view text,Colour c=cream){
@@ -82,8 +83,8 @@ void Council::heroHud(){
     const float top=h.outlaw?341.f:245.f;
     g.rect({x+18,y+top,298,1},line);
     row(top+24,"G","Cycle personal weapons");
-    row(top+52,"K",format("Shape club    /    {} timber",satchel[Resource::Wood]));
-    row(top+80,"P",format("Fill pouch    /    {} stone",satchel[Resource::Stone]));
+    row(top+52,"K",i18n::trf("Shape club    /    {} timber",satchel[Resource::Wood]));
+    row(top+80,"P",i18n::trf("Fill pouch    /    {} stone",satchel[Resource::Stone]));
   }
   if(!h.outlaw){
     if(leavingTown){
@@ -102,9 +103,9 @@ void Council::heroHud(){
     return;
   }
   const bool built=world().valid(h.camp)&&world().objects[h.camp].complete();
-  row(106,"Bag",format("{} timber    {} food",satchel[Resource::Wood],satchel[Resource::Food]));
+  row(106,"Bag",i18n::trf("{} timber    {} food",satchel[Resource::Wood],satchel[Resource::Food]));
   if(built){
-    row(134,"Camp",format("{} food    {} timber    {} gold",h.food,h.wood,h.gold));
+    row(134,"Camp",i18n::trf("{} food    {} timber    {} gold",h.food,h.wood,h.gold));
     row(162,"R","Recruit at camp for 2 food");
     row(190,"E","Store loot or eat at camp");
   }else{
@@ -128,10 +129,10 @@ void Council::heroMap(){
   const float at=g.height-119;
   panel({mid-256,at,512,96});
   const int team=h.outlaw?bandVictory(session.local):world().config.slots[session.local].team;
-  const auto label=world().finished()?std::string(world().winner==players?"Draw":world().winner==team?
-      (h.outlaw?"Your band prevailed":"Your town prevailed"):"Defeat"):
-      !alive?std::string("Your journey has ended"):h.outlaw?
-      format("{}    /    {} followers",residentName(h.resident),h.followers):residentName(h.resident);
+  const auto label=world().finished()?std::string(i18n::tr(world().winner==players?"Draw":world().winner==team?
+      (h.outlaw?"Your band prevailed":"Your town prevailed"):"Defeat")):
+      !alive?std::string(i18n::tr("Your journey has ended")):h.outlaw?
+      i18n::trf("{}    /    {} followers",residentName(h.resident),h.followers):residentName(h.resident);
   g.text(mid,at+23,label,cream,Font::Button,Aln::Middle);
   button({mid-232,at+44,278,36},session.paused&&session.authority()?"Resume    Space":"Return to hero    V",[this]{
     if(session.paused&&session.authority())session.pause(false);

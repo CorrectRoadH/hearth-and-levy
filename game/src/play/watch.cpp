@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -21,7 +22,8 @@ TrainingSite trainingSite(const World &w, const TownView &t, int player, Job job
   const bool bow = job == Job::Archer;
   const Kind kind = bow ? Kind::Range : Kind::Barracks;
   const auto &side = w.sides[player];
-  const auto *place = bow ? "Range" : "Barracks";
+  const auto place = std::string(i18n::tr(bow ? "Range" : "Barracks"));
+  const auto placeLower = std::string(i18n::tr(bow ? "range" : "barracks"));
   const auto &cost = spec(kind).cost;
   const bool drilling = !bow && std::ranges::any_of(t.adults, [&](const Resident &r) {
     return r.agreement.training() && r.workplace == side.base;
@@ -43,45 +45,45 @@ TrainingSite trainingSite(const World &w, const TownView &t, int player, Job job
     auto queued = std::ranges::find(t.plans, kind, &Proposal::kind);
     if (queued != t.plans.end()) {
       site.plan = queued->site;
-      site.status = format("{} queued", place);
-      site.detail = "Waiting for a builder to start the plan.";
+      site.status = i18n::trf("{} queued", place);
+      site.detail = std::string(i18n::tr("Waiting for a builder to start the plan."));
     } else {
       site.status = place;
       site.detail = posts.serving || posts.training
-                        ? format("Plan the {} under Defence.", bow ? "range" : "barracks")
-                        : format("Select {} to place the {}.", bow ? "Archers" : "Guards",
-                                 bow ? "range" : "barracks");
+                        ? i18n::trf("Plan the {} under Defence.", placeLower)
+                        : i18n::trf("Select {} to place the {}.", i18n::tr(bow ? "Archers" : "Guards"),
+                                 placeLower);
     }
     const int wood = std::max(0, cost[1] - side.stock[1]);
     const int stone = std::max(0, cost[2] - side.stock[2]);
     if (site.plan && queued != t.plans.begin())
-      site.detail = "Earlier projects come first.";
+      site.detail = std::string(i18n::tr("Earlier projects come first."));
     else if (wood || stone) {
-      const auto bill = wood && stone ? format("{} wood and {} stone", wood, stone)
-                        : wood        ? format("{} wood", wood)
-                                      : format("{} stone", stone);
-      site.detail = format("{} still needs {}.", place, bill);
+      const auto bill = wood && stone ? i18n::trf("{} wood and {} stone", wood, stone)
+                        : wood        ? i18n::trf("{} wood", wood)
+                                      : i18n::trf("{} stone", stone);
+      site.detail = i18n::trf("{} still needs {}.", place, bill);
     }
     site.tint = posts.vacancies() ? gold : muted;
     return site;
   }
   const auto &yard = w.objects[site.id];
   if (!yard.complete()) {
-    site.status = format("{}   {}% built", place, int(100 * yard.progress()));
+    site.status = i18n::trf("{}   {}% built", place, int(100 * yard.progress()));
     const int crew = int(std::ranges::count_if(t.adults, [&](const Resident &r) {
       return r.job == Job::Build && r.workplace == site.id && r.agreement.active();
     }));
-    site.detail = crew ? format("{} {} assigned to the {}.", crew, crew == 1 ? "builder" : "builders",
-                                bow ? "range" : "barracks")
-                       : "Materials paid. Waiting for a builder.";
+    site.detail = crew ? i18n::trf("{} {} assigned to the {}.", crew, i18n::tr(crew == 1 ? "builder" : "builders"),
+                                placeLower)
+                       : std::string(i18n::tr("Materials paid. Waiting for a builder."));
     site.tint = gold;
     return site;
   }
   if (drilling || (!site.militia && !posts.vacancies())) {
-    site.status = drilling         ? "Town centre drill"
-                  : posts.training ? format("{} in training", posts.training)
-                  : posts.serving  ? "Fully staffed"
-                                   : format("{} ready", place);
+    site.status = drilling         ? std::string(i18n::tr("Town centre drill"))
+                  : posts.training ? i18n::trf("{} in training", posts.training)
+                  : posts.serving  ? std::string(i18n::tr("Fully staffed"))
+                                   : i18n::trf("{} ready", place);
     site.tint = green;
     return site;
   }
@@ -117,15 +119,15 @@ TrainingSite trainingSite(const World &w, const TownView &t, int player, Job job
   else if (!willing)
     site.status = "Other jobs assigned";
   else if (!equipped) {
-    site.status = bow?"Waiting for a bow":"Waiting for a sidearm";
-    site.detail = bow?"Make a bow with six timber or buy one.":"Buy or forge a sword or a war spear.";
-    if(bow&&side.stock[1]<bowTimber)site.status=format("Need {} more wood",bowTimber-side.stock[1]);
+    site.status = std::string(i18n::tr(bow?"Waiting for a bow":"Waiting for a sidearm"));
+    site.detail = std::string(i18n::tr(bow?"Make a bow with six timber or buy one.":"Buy or forge a sword or a war spear."));
+    if(bow&&side.stock[1]<bowTimber)site.status=i18n::trf("Need {} more wood",bowTimber-side.stock[1]);
   } else if (!funded) {
-    site.status = "Training pay needed";
-    site.detail = format("One shift costs {} coins{}.", 2 + t.bonus[int(job)],
-                         t.charter == Charter::Wages ? "" : " or one meal");
+    site.status = std::string(i18n::tr("Training pay needed"));
+    site.detail = i18n::trf(t.charter == Charter::Wages ? "One shift costs {} coins." : "One shift costs {} coins or one meal.",
+                         2 + t.bonus[int(job)]);
   } else if (posts.training) {
-    site.status = format("{} training    {} open", posts.training, posts.vacancies());
+    site.status = i18n::trf("{} training    {} open", posts.training, posts.vacancies());
     site.tint = green;
   } else if (!available && resting)
     site.status = "Workers are resting";
@@ -159,7 +161,7 @@ std::optional<Point> Council::fieldOpening(bool focusArmy) {
   activeGroup = 0;
   site = selected.front();
   setPage(Page::None);
-  session.message(format("{} deployed    /    Ctrl + right click to advance    /    Home for town", selected.size()));
+  session.message(i18n::trf("{} deployed    /    Ctrl + right click to advance    /    Home for town", selected.size()));
   return centre * (1.f / float(selected.size()));
 }
 
@@ -203,9 +205,9 @@ void Council::groupButtons() {
             recallGroup(i);
         },
         chosen,
-        count ? format("Alt + {} selects. Select again to centre. Ctrl + {} replaces. Right click clears.",
+        count ? i18n::trf("Alt + {} selects. Select again to centre. Ctrl + {} replaces. Right click clears.",
                        i + 1, i + 1)
-              : format("Select soldiers, then click or press Ctrl + {} to save.", i + 1),
+              : i18n::trf("Select soldiers, then click or press Ctrl + {} to save.", i + 1),
         count || canSave,
         [this, i] {
           controlGroups[i].clear();
@@ -238,7 +240,7 @@ void Council::formations() {
   panel(box);
   g.label(box.x + 12, box.y + 18, "FORMATION");
   g.text(box.x + box.w - 12, box.y + 18,
-         selected.empty() ? "Town orders" : format("{} selected", selected.size()), muted, Font::Tiny,
+         selected.empty() ? std::string(i18n::tr("Town orders")) : i18n::trf("{} selected", selected.size()), muted, Font::Tiny,
          Aln::Right);
   struct Choice {
     const char *title;
@@ -256,7 +258,7 @@ void Council::formations() {
     const Box b{box.x + 12 + 105.f * (i % 2), box.y + 33 + 44.f * (i / 2), 98, 39};
     button(
         b, "", [this, i] { command({Verb::Formation, i}); }, chosen,
-        format("F{}   /   {}   {}", i + 1, choice.title, choice.description));
+        i18n::trf("F{}   /   {}   {}", i + 1, i18n::tr(choice.title), i18n::tr(choice.description)));
     const auto inkColour = chosen ? dark : gold;
     // Whole-pixel ranks stay legible even when the HUD is scaled down.
     const float size = std::max(1.f, std::round(3.25f * g.scale));
@@ -309,14 +311,14 @@ void Council::watch() {
     g.mark(alert ? Mark::Swords : Mark::Shield, {65, 204}, 30, alert ? red : gold);
     g.text(89, 194,
            orders.hostiles
-               ? format("{} {} in sight", orders.hostiles, orders.hostiles == 1 ? "enemy" : "enemies")
-           : alert ? "Last sighting"
-                   : "No threats in sight",
+               ? i18n::trf("{} {} in sight", orders.hostiles, i18n::tr(orders.hostiles == 1 ? "enemy" : "enemies"))
+           : alert ? std::string(i18n::tr("Last sighting"))
+                   : std::string(i18n::tr("No threats in sight")),
            alert ? red : cream, Font::Bold);
     std::string activity;
     auto add = [&](int count, std::string_view duty) {
       if (count)
-        activity += format("{}{} {}", activity.empty() ? "" : "    ", count, duty);
+        activity += format("{}{} {}", activity.empty() ? "" : "    ", count, i18n::tr(duty));
     };
     add(report.responders, "responding");
     add(report.sheltered, "sheltered");
@@ -327,7 +329,7 @@ void Council::watch() {
     }
     if (activity.empty())
       activity =
-          format("{} eligible {} in town", report.eligible, report.eligible == 1 ? "worker" : "workers");
+          i18n::trf("{} eligible {} in town", report.eligible, i18n::tr(report.eligible == 1 ? "worker" : "workers"));
     g.text(89, 215, fit(activity, 292, Font::Tiny), muted, Font::Tiny);
     if (alert)
       hit(
@@ -351,7 +353,7 @@ void Council::watch() {
   if (!council && (t.war.threatened() || t.war.stage == WarStage::Petition || t.war.declared()))
     g.mark(Mark::Diamond, {268, 246}, 12, t.war.threatened() ? red : gold);
   button(
-      {279, 242, 112, 32}, enrolled ? format("Roster   {}", enrolled) : "Roster",
+      {279, 242, 112, 32}, enrolled ? i18n::trf("Roster   {}", enrolled) : std::string(i18n::tr("Roster")),
       [this] {
         roster = true;
         setPage(Page::Watch);
@@ -394,10 +396,10 @@ void Council::watch() {
         command({Verb::WatchPlan, int(rule), std::clamp(minimum + direction * increment, 0, limit)});
       };
       const auto hint =
-          format("Set a minimum of up to {} {}. Shift changes five at once. Zero restores Auto.", limit,
-                 bows ? "archers" : "guards");
+          i18n::trf("Set a minimum of up to {} {}. Shift changes five at once. Zero restores Auto.", limit,
+                 i18n::tr(bows ? "archers" : "guards"));
       button({261, y - 14, 30, 36}, "-", [change] { change(-1); }, false, hint, minimum > 0);
-      g.text(326, y + 4, minimum ? std::to_string(minimum) : "Auto", cream, Font::Bold, Aln::Middle);
+      g.text(326, y + 4, minimum ? std::to_string(minimum) : std::string(i18n::tr("Auto")), cream, Font::Bold, Aln::Middle);
       button({361, y - 14, 30, 36}, "+", [change] { change(1); }, false, hint, minimum < limit);
       if (status.serving || status.training) {
         hit(
@@ -406,8 +408,8 @@ void Council::watch() {
               muster(j);
               roster = true;
             },
-            format("{} serving, {} training, {} open. Select available {}.", status.serving,
-                   status.training, status.vacancies(), bows ? "archers" : "guards"));
+            i18n::trf("{} serving, {} training, {} open. Select available {}.", status.serving,
+                   status.training, status.vacancies(), i18n::tr(bows ? "archers" : "guards")));
       } else if (place.id || place.plan) {
         hit(
             row,
@@ -419,13 +421,13 @@ void Council::watch() {
               } else if (queued)
                 centre(*queued);
             },
-            place.detail.empty() ? "Locate the training site" : place.detail + " Click to locate.");
+            place.detail.empty() ? std::string(i18n::tr("Locate the training site")) : i18n::trf("{} Click to locate.", place.detail));
       } else {
         const auto &cost = spec(bows ? Kind::Range : Kind::Barracks).cost;
-        const auto price = format("{} wood", cost[1]) + (cost[2] ? format(", {} stone", cost[2]) : "");
+        const auto price = cost[2] ? i18n::trf("{} wood, {} stone", cost[1], cost[2]) : i18n::trf("{} wood", cost[1]);
         hit(
             row, [this, bows] { startPlan(bows ? Kind::Range : Kind::Barracks, true); },
-            format("Plan {} for {}.", bows ? "an archery range" : "a barracks", price));
+            i18n::trf("Plan {} for {}.", i18n::tr(bows ? "an archery range" : "a barracks"), price));
       }
     };
     role(339, Job::Watch, report.guards, orders.guards, guard);
@@ -468,23 +470,23 @@ void Council::watch() {
     divider(559);
     g.portrait(int(Resource::Sword), {65, 593}, 44);
     const int surplus=t.armoury[Resource::Sword]+t.armoury[Resource::WarSpear]+t.armoury[Resource::Bow];
-    g.text(97,583,format("{} weapons",surplus),cream,Font::Bold);
+    g.text(97,583,i18n::trf("{} weapons",surplus),cream,Font::Bold);
     g.text(97, 604,
            report.vacancies()
-               ? format("{} open {}", report.vacancies(), report.vacancies() == 1 ? "post" : "posts")
-               : "Town stores",
+               ? i18n::trf("{} open {}", report.vacancies(), i18n::tr(report.vacancies() == 1 ? "post" : "posts"))
+               : std::string(i18n::tr("Town stores")),
            muted, Font::Tiny);
     g.portrait(int(Resource::Gold), {245, 593}, 40);
     const int guardPay = 2 + t.bonus[int(Job::Watch)], bowPay = 2 + t.bonus[int(Job::Archer)];
-    const auto wage = report.soldiers()    ? format("{} coins", report.payroll)
-                      : guardPay == bowPay ? format("{} coins each", guardPay)
-                                           : format("{} to {} coins", std::min(guardPay, bowPay),
+    const auto wage = report.soldiers()    ? i18n::trf("{} coins", report.payroll)
+                      : guardPay == bowPay ? i18n::trf("{} coins each", guardPay)
+                                           : i18n::trf("{} to {} coins", std::min(guardPay, bowPay),
                                                     std::max(guardPay, bowPay));
     g.text(271, 583, fit(wage, 120), report.overdue ? red : gold, Font::Bold);
     g.text(271, 604,
-           report.overdue      ? format("{} unpaid", report.overdue)
-           : report.soldiers() ? "Payroll per 30 s"
-                               : "Pay per 30 s",
+           report.overdue      ? i18n::trf("{} unpaid", report.overdue)
+           : report.soldiers() ? std::string(i18n::tr("Payroll per 30 s"))
+                               : std::string(i18n::tr("Pay per 30 s")),
            muted, Font::Tiny);
     hit(
         {221, 565, 170, 54},
@@ -492,7 +494,7 @@ void Council::watch() {
           workGroup = 0;
           setPage(Page::Contracts);
         },
-        format("Every 30 seconds each guard earns {} coins and each archer {}.", guardPay, bowPay));
+        i18n::trf("Every 30 seconds each guard earns {} coins and each archer {}.", guardPay, bowPay));
     std::string note;
     if (report.overdue)
       note = "Watch pay is overdue. Check the treasury.";
@@ -507,7 +509,7 @@ void Council::watch() {
     else if (!enrolled)
       note = "Set a minimum to call for volunteers.";
     else
-      note = format("{} eligible for the watch", report.eligible);
+      note = i18n::trf("{} eligible for the watch", report.eligible);
     g.text(42, 636, fit(note, 349, Font::Body), report.overdue ? red : cream, Font::Body);
     button(
         {42, 661, 112, 35}, "Defence",
@@ -532,9 +534,9 @@ void Council::watch() {
     if (enrolled) {
       button(
           {42, 712, 349, 40},
-          available  ? format("Select watch   {}", available)
-          : trainees ? "Inspect training"
-                     : "Inspect roster",
+          available  ? i18n::trf("Select watch   {}", available)
+          : trainees ? std::string(i18n::tr("Inspect training"))
+                     : std::string(i18n::tr("Inspect roster")),
           [this, available] {
             if (available)
               muster(Job::Auto);
@@ -590,28 +592,28 @@ void Council::watch() {
     const bool envoy = r.post.duty == Duty::Expedition && envoysOut();
     const bool escort =
         t.errand.active() && t.errand.kind == ErrandKind::Escort && t.errand.resident == r.id;
-    auto duty = envoy          ? "Envoy"
+    auto duty = std::string(i18n::tr(envoy          ? "Envoy"
                 : escort       ? "Cart escort"
                 : training     ? (u.inside ? "Training" : "En route")
                 : u.swing >= 0 ? "Fighting"
-                               : std::string(name(r.post.duty));
+                               : name(r.post.duty)));
     std::string where;
     if (training)
-      where = format("{}    {}%", r.workplace == side().base ? "Town centre drill" :
-                                  r.job == Job::Archer ? "Range" : "Barracks",
+      where = format("{}    {}%", i18n::tr(r.workplace == side().base ? "Town centre drill" :
+                                  r.job == Job::Archer ? "Range" : "Barracks"),
                      r.agreement.progress * 100 / std::max(1, r.agreement.quota));
     else if (r.post.spoils)
-      where = format("Carrying {} {}", r.post.spoils, name(t.war.reason));
+      where = i18n::trf("Carrying {} {}", r.post.spoils, i18n::tr(name(t.war.reason)));
     else if (envoy)
-      where = "Safe passage";
+      where = std::string(i18n::tr("Safe passage"));
     else if (escort)
-      where = "Guarding a shipment";
+      where = std::string(i18n::tr("Guarding a shipment"));
     else if (r.unpaidSince)
-      where = "Unpaid";
+      where = std::string(i18n::tr("Unpaid"));
     else if (w.valid(r.post.site))
       where = format("{} #{}", objectName(w.objects[r.post.site].kind), r.post.site);
     else
-      where = format("{} / {} health", u.hp, u.maxHp);
+      where = i18n::trf("{} / {} health", u.hp, u.maxHp);
     g.text(88, y - 10, fit(residentName(r.id), 282 - g.length(duty, Font::Bold)), cream, Font::Bold);
     g.text(380, y - 10, duty, r.post.duty == Duty::Respond ? red : gold, Font::Bold, Aln::Right);
     g.text(380, y + 11, fit(where, 225, Font::Tiny), muted, Font::Tiny, Aln::Right);
@@ -624,7 +626,7 @@ void Council::watch() {
         "Inspect and follow this resident");
   }
   button({42, 581, 54, 31}, "<", [this] { --rosterPage; }, false, {}, rosterPage > 0);
-  g.text(216, 597, format("Page {} of {}", rosterPage + 1, pages), muted, Font::Body, Aln::Middle);
+  g.text(216, 597, i18n::trf("Page {} of {}", rosterPage + 1, pages), muted, Font::Body, Aln::Middle);
   button({337, 581, 54, 31}, ">", [this] { ++rosterPage; }, false, {}, rosterPage + 1 < pages);
   divider(626);
   for (int i = 0; i < 3; ++i) {
@@ -660,7 +662,7 @@ void Council::watch() {
   }
   button(
       {42, 733, 349, 37},
-      ready ? format("Return {} to town duty", selected.size()) : "Select soldiers to issue orders",
+      ready ? i18n::trf("Return {} to town duty", selected.size()) : std::string(i18n::tr("Select soldiers to issue orders")),
       [this] { command({Verb::Stop, 0, 0, {}, selected}); }, false,
       "End field orders and resume automatic protection", ready);
 }

@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -50,18 +51,18 @@ void Council::trader() {
   else
     g.text(391, 237, eligible(*candidate) ? "Available for trade" : "Assigned elsewhere",
            eligible(*candidate) ? green : muted, Font::Tiny, Aln::Right);
-  std::string status = "No appointment";
+  std::string status = std::string(i18n::tr("No appointment"));
   if (trader) {
     const auto &u = world().objects[trader->id];
     const auto &a = trader->agreement;
-    status = !m.open                          ? "Needs a market"
-             : trader->job != Job::Trade      ? std::string(name(trader->job))
+    status = std::string(i18n::tr(!m.open                          ? "Needs a market"
+             : trader->job != Job::Trade      ? name(trader->job)
              : a.stage == Delivery::Returning ? "Returning"
              : a.stage == Delivery::Import    ? "Buying"
              : a.stage == Delivery::Export    ? "Selling"
-                                              : "At market";
+                                              : "At market"));
     if (u.load && trader->job == Job::Trade)
-      status += format("   /   {} {}", u.load, name(u.cargo));
+      status += format("   /   {} {}", u.load, i18n::tr(name(u.cargo)));
   }
   label(277, trader ? residentName(trader->id) : "Trader", status, trader ? gold : muted);
   divider(298);
@@ -90,9 +91,9 @@ void Council::trader() {
   if (m.open || office.collected || office.receipts || office.spent) {
     g.label(42, 570, "SETTLED TRADE");
     g.portrait(int(Resource::Gold), {375, 570}, 30);
-    label(595, "Market tax", format("{} coins", office.collected), gold);
-    label(620, "Exports", format("{} coins", office.receipts), green);
-    label(645, "Imports", format("{} coins", office.spent), cream);
+    label(595, "Market tax", i18n::trf("{} coins", office.collected), gold);
+    label(620, "Exports", i18n::trf("{} coins", office.receipts), green);
+    label(645, "Imports", i18n::trf("{} coins", office.spent), cream);
   } else {
     const bool underway = world().count(session.local, Kind::Market, false) > 0;
     const bool planned = std::ranges::find(town().plans, Kind::Market, &Proposal::kind) != town().plans.end();
@@ -106,7 +107,7 @@ void Council::trader() {
       button({42, 616, 349, 34}, full && !planned && !underway ? "Review projects" : "View market project",
              [this, underway, planned] { setPage(underway || planned ? Page::Market : Page::Projects); });
     } else {
-      g.text(42, 597, format("{} wood and {} stone", cost[1], cost[2]), cream);
+      g.text(42, 597, i18n::trf("{} wood and {} stone", cost[1], cost[2]), cream);
       button({42, 616, 349, 34}, funded ? "Place market" : "Plan market",
              [this, funded] { startPlan(Kind::Market, !funded); }, trader != nullptr,
              funded ? "Choose a site for the stalls." : "Choose a site and gather the missing materials.");

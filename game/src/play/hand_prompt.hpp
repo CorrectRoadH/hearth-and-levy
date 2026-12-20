@@ -1,5 +1,6 @@
 #pragma once
 #include "town/handwork.hpp"
+#include "ui/i18n.hpp"
 #include <format>
 
 namespace battle::rts {
@@ -25,35 +26,35 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
     if(k==Kind::Tree||k==Kind::Berries||k==Kind::Rock){
       const int n=r.possessions[k==Kind::Tree?Wood:k==Kind::Rock?Stone:Food];
       return {n>=12?"Bag full":k==Kind::Tree?"Hold E   Cut timber":k==Kind::Rock?"Hold E   Gather stone":"Hold E   Pick berries",
-              format("{} of 12 in your bag",n)};
+              i18n::trf("{} of 12 in your bag",n)};
     }
     return {"Hold E   Take supplies","Bring the spoils back to camp"};
   }
-  const auto target = focus.animal ? "Sheep" : site;
+  const auto target = i18n::tr(focus.animal ? "Sheep" : site);
   const bool delivery = u.order.task == Task::Trade || u.order.task == Task::Deposit;
   if (!focus.ready()) {
     float distance = std::max(.1f, focus.gap - focus.reach);
-    return {format("{}    /    {:.1f} m closer", target, distance)};
+    return {i18n::trf("{}    /    {:.1f} m closer", target, distance)};
   }
   if (delivery)
-    return {format("E   {} at {}", u.order.task == Task::Trade ? "Trade" : "Deliver", site)};
+    return {i18n::trf("E   {} at {}", i18n::tr(u.order.task == Task::Trade ? "Trade" : "Deliver"), i18n::tr(site))};
   if (u.stance == Stance::Work && a.active()) {
     const float progress = float(a.progress) / std::max(1, a.quota);
     if (harvest(r.job))
-      return {format("{}    /    {} of {} {}", a.personal() ? "Personal" : "Town contract", u.load, a.quota,
-                     name(a.good)),
+      return {i18n::trf("{}    /    {} of {} {}", i18n::tr(a.personal() ? "Personal" : "Town contract"), u.load, a.quota,
+                     i18n::tr(name(a.good))),
               "Release to take a partial load", progress};
     if (r.job == Job::Build)
-      return {format("{}    /    {}", b.complete() ? "Repairing" : "Building", site),
+      return {format("{}    /    {}", i18n::tr(b.complete() ? "Repairing" : "Building"), i18n::tr(site)),
               "Hold E to keep working", b.complete() ? float(b.hp) / b.maxHp : b.progress()};
     if (r.job == Job::Watch && k == Kind::Town)
-      return {format("Militia drill    /    {}%", int(progress * 100)), "Hold E to finish", progress};
-    return {format("{}    /    {}%", name(r.job), int(progress * 100)), "Hold E to finish", progress};
+      return {i18n::trf("Militia drill    /    {}%", int(progress * 100)), "Hold E to finish", progress};
+    return {format("{}    /    {}%", i18n::tr(name(r.job)), int(progress * 100)), "Hold E to finish", progress};
   }
   if (u.stance != Stance::Ready && u.stance != Stance::Sprint)
     return {};
   if (a.active() && r.job == Job::Sow && u.order.target == focus.site)
-    return {format("Hold E   Resume sowing {}", name(a.good)), "Move to return the seed",
+    return {i18n::trf("Hold E   Resume sowing {}", i18n::tr(name(a.good))), "Move to return the seed",
             float(a.progress) / std::max(1, a.quota)};
   auto job = handJob(w, t, r, u, b, focus.animal);
   const auto blocked = handBlock(w, t, r, u, b, job);
@@ -67,7 +68,7 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
     }
     if (blocked == HandBlock::Pay)
       return {"Town has no shift funds", "Hold F   Gather privately"};
-    return {format("{}    /    {} left", site, b.amount),
+    return {i18n::trf("{}    /    {} left", i18n::tr(site), b.amount),
             "Hold E   Gather for town      /      Hold F   Gather privately"};
   }
   const bool construction = !b.complete() || b.hp < b.maxHp;
@@ -98,15 +99,15 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
   case HandBlock::Pay:
     return hint("Town needs funds for this shift");
   case HandBlock::Planted:
-    return hint(format("{} growing    /    {}%", name(b.field.planted), int(b.field.growth(w.tick) * 100)));
+    return hint(i18n::trf("{} growing    /    {}%", i18n::tr(name(b.field.planted)), int(b.field.growth(w.tick) * 100)));
   case HandBlock::Sower:
     return hint("Another resident is sowing this field");
   case HandBlock::Seed:
     return hint(b.field.plan == Count
-                    ? "No seed left in town stores"
-                    : format("No {} seed    /    Choose another crop", name(b.field.plan)));
+                    ? std::string(i18n::tr("No seed left in town stores"))
+                    : i18n::trf("No {} seed    /    Choose another crop", i18n::tr(name(b.field.plan))));
   case HandBlock::Occupied:
-    return hint(format("{}    /    All stations occupied", site));
+    return hint(i18n::trf("{}    /    All stations occupied", i18n::tr(site)));
   case HandBlock::Armour:
     return hint("This resident cannot wear armour");
   default:
@@ -124,7 +125,7 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
   if (construction) {
     if (b.complete() && !side.stock[k == Kind::Wall ? 2 : 1])
       return hint(k == Kind::Wall ? "Stone needed for repairs" : "Timber needed for repairs");
-    return hint(format("Hold E   {} {}", b.complete() ? "Repair" : "Build", site));
+    return hint(i18n::trf("Hold E   {} {}", i18n::tr(b.complete() ? "Repair" : "Build"), i18n::tr(site)));
   }
   if (job == Job::Trade) {
     if (t.market.office.resident && t.market.office.resident != u.id)
@@ -136,8 +137,8 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
     if (!t.counter.quantity)
       return hint(t.market.request.quantity ? "Shipment awaiting supplies"
                                             : "Choose a shipment at the freight desk");
-    return hint(format("E   {} {} {}", t.counter.buy ? "Import" : "Export", t.counter.quantity,
-                       name(t.counter.freight)));
+    return hint(i18n::trf("E   {} {} {}", i18n::tr(t.counter.buy ? "Import" : "Export"), t.counter.quantity,
+                       i18n::tr(name(t.counter.freight))));
   }
   if (job == Job::Shepherd) {
     auto it = std::ranges::find(w.sheep, focus.animal, &Sheep::id);
@@ -146,12 +147,12 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
     if (it->shearer)
       return hint("Shepherd already assigned");
     if (it->fleece < 100)
-      return hint(format("Fleece growing    /    {}%", it->fleece));
+      return hint(i18n::trf("Fleece growing    /    {}%", it->fleece));
     return hint("Hold E   Shear sheep");
   }
   if (k == Kind::Farm) {
     if (b.amount)
-      return hint(format("Hold E   Harvest {}", name(b.field.planted)));
+      return hint(i18n::trf("Hold E   Harvest {}", i18n::tr(name(b.field.planted))));
     return hint("Hold E   Sow field");
   }
   switch (job) {
@@ -159,10 +160,10 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
     auto g=forgeOrder(t,side,side.stock[1],true);
     auto recipe=armRecipe(g);
     if(!recipe)return hint("Sword needs 4 ore and 2 timber");
-    std::string text=format("Hold E   Make {}",name(g));
+    std::string text=i18n::trf("Hold E   Make {}",i18n::tr(name(g)));
     for(auto [n,item]:{std::pair{recipe->ore,Ore},std::pair{recipe->wood,Wood},std::pair{recipe->hide,Hide},
                        std::pair{recipe->cloth,Cloth},std::pair{recipe->leather,Leather}})
-      if(n)text+=format("   {} {}",n,name(item));
+      if(n)text+=format("   {} {}",n,i18n::tr(name(item)));
     return hint(text);
   }
   case Job::Watch:
@@ -181,8 +182,9 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
       return hint(t.counter.timber ? "Need 3 fish or 4 measures and a spare seed"
                                    : "Need 6 measures and a spare seed, or fish and timber");
     }
-    return hint(format("Hold E   Cook {} meals    /    {} {}{}", batch.meals, batch.measures,
-                       name(t.counter.crop), t.counter.timber ? ", 1 timber" : ""));
+    return hint(i18n::trf(t.counter.timber ? "Hold E   Cook {} meals    /    {} {}, 1 timber"
+                                           : "Hold E   Cook {} meals    /    {} {}",
+                          batch.meals, batch.measures, i18n::tr(name(t.counter.crop))));
   }
   case Job::Weave:
     if (loomProduct(side, t) == Cloth)
@@ -202,8 +204,8 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
     auto order = fittingOrder(w, t, u.owner, u.id);
     if (!order.wearer)
       return hint("No funded fitting with materials");
-    return hint(format("Hold E   Sew {}    /    {} coins",
-                       people::cutName(order.item.slot, order.item.style), order.price));
+    return hint(i18n::trf("Hold E   Sew {}    /    {} coins",
+                       i18n::tr(people::cutName(order.item.slot, order.item.style)), order.price));
   }
   default:
     return hint(format("{}", site));

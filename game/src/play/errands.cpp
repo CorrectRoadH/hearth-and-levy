@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "rts/homes.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -9,7 +10,7 @@ int timeLeft(const Errand &e, int tick) {
   return std::max(0, (e.until - tick + tickRate - 1) / tickRate);
 }
 std::string coins(int amount) {
-  return format("{} coin{}", amount, amount == 1 ? "" : "s");
+  return i18n::trf(amount == 1 ? "{} coin" : "{} coins", amount);
 }
 } // namespace
 
@@ -47,18 +48,18 @@ std::string Council::errandTitle() const {
   const auto goal = e.active() ? format("{} / {}", e.progress, e.goal) : std::to_string(e.goal);
   switch (e.kind) {
   case ErrandKind::Supply:
-    return format("Deliver {} {}", goal, name(e.good));
+    return i18n::trf("Deliver {} {}", goal, i18n::tr(name(e.good)));
   case ErrandKind::Build:
   case ErrandKind::Repair: {
-    const auto buildingName = world().valid(e.site) ? objectName(world().objects[e.site].kind) : "site";
+    const auto buildingName = world().valid(e.site) ? objectName(world().objects[e.site].kind) : std::string(i18n::tr("site"));
     const auto progress =
         e.active() ? format("   {}%", std::min(100, 100 * e.progress / std::max(1, e.goal))) : "";
-    return format("{} {}{}", e.kind == ErrandKind::Repair ? "Repair" : "Build", buildingName, progress);
+    return i18n::trf(e.kind == ErrandKind::Repair ? "Repair {}{}" : "Build {}{}", buildingName, progress);
   }
   case ErrandKind::Escort:
-    return format("Escort cart   {} s", goal);
+    return i18n::trf("Escort cart   {} s", goal);
   default:
-    return "No current request";
+    return std::string(i18n::tr("No current request"));
   }
 }
 
@@ -66,13 +67,13 @@ std::string Council::errandHint() const {
   const auto &e = town().errand;
   switch (e.kind) {
   case ErrandKind::Supply:
-    return "Gather for town stores. Only delivered goods count.";
+    return std::string(i18n::tr("Gather for town stores. Only delivered goods count."));
   case ErrandKind::Build:
-    return "Help the builders finish this project.";
+    return std::string(i18n::tr("Help the builders finish this project."));
   case ErrandKind::Repair:
-    return "Restore this damaged building.";
+    return std::string(i18n::tr("Restore this damaged building."));
   case ErrandKind::Escort:
-    return "Keep within 9 m of the cart and stay for the delivery.";
+    return std::string(i18n::tr("Keep within 9 m of the cart and stay for the delivery."));
   default:
     return {};
   }
@@ -128,7 +129,7 @@ void Council::errandCard() {
     return;
   }
   const auto *worker = town().find(e.resident);
-  const auto who = worker ? residentName(worker->id) : std::string("Resident");
+  const auto who = worker ? residentName(worker->id) : std::string(i18n::tr("Resident"));
   const auto pay = coins(e.reward);
   const auto serial = e.serial;
   const bool openRequest = offered || e.active();
@@ -141,13 +142,13 @@ void Council::errandCard() {
                        : "ERRAND ENDED",
           tint);
   if (openRequest)
-    g.text(268, 622, format("{} s", timeLeft(e, world().tick)), muted, Font::Tiny, Aln::Right);
+    g.text(268, 622, i18n::trf("{} s", timeLeft(e, world().tick)), muted, Font::Tiny, Aln::Right);
   const float width = openRequest || canInspect ? 215.f : 325.f;
   g.text(53, 645, fit(errandTitle(), width), cream, Font::Bold);
-  const auto detail = offered      ? format("{} for the household", pay)
-                      : e.active() ? format("{}    /    {} reserved", who, coins(e.reserved()))
-                      : paid       ? format("{} paid to {}'s family", pay, who)
-                                   : "No bonus paid";
+  const auto detail = offered      ? i18n::trf("{} for the household", pay)
+                      : e.active() ? i18n::trf("{}    /    {} reserved", who, coins(e.reserved()))
+                      : paid       ? i18n::trf("{} paid to {}'s family", pay, who)
+                                   : std::string(i18n::tr("No bonus paid"));
   g.text(53, 668, fit(detail, width, Font::Tiny), muted, Font::Tiny);
   if (canInspect)
     hit(
@@ -159,7 +160,7 @@ void Council::errandCard() {
             centre(world().objects[id].p);
           }
         },
-        format("Follow {}. Press V to step in. {}", who, errandHint()));
+        i18n::trf("Follow {}. Press V to step in. {}", who, errandHint()));
   else if (offered)
     hit({42, 606, 232, 78}, [this, serial] { locateErrand(serial); }, errandHint());
   if (!openRequest) {
@@ -174,9 +175,9 @@ void Council::errandCard() {
     const bool funded = side().stock[3] >= e.reward;
     button(
         {279, 613, 103, 30}, "Assign   J", [this, serial] { errandOrder(serial, 0); }, false,
-        funded ? format("Assign an available {} and reserve {}. {}",
-                        e.kind == ErrandKind::Escort ? "soldier" : "worker", pay, errandHint())
-               : "The treasury cannot cover this bonus.",
+        funded ? i18n::trf("Assign an available {} and reserve {}. {}",
+                        i18n::tr(e.kind == ErrandKind::Escort ? "soldier" : "worker"), pay, errandHint())
+               : std::string(i18n::tr("The treasury cannot cover this bonus.")),
         enabled && funded);
     button(
         {279, 649, 103, 28}, "Locate", [this, serial] { locateErrand(serial); }, false,
@@ -198,15 +199,15 @@ void Council::errandHud(const Resident &r, const Object &u) {
     return;
   const bool paid = e.stage == ErrandStage::Paid;
   const auto tint = paid || e.active() ? green : gold;
-  const auto subtitle = offered && side().stock[3] < e.reward ? std::string("Waiting for treasury funds")
-                        : offered     ? format("J   Volunteer    /    {} for your family", coins(e.reward))
-                        : paid        ? format("{} paid to your family", coins(e.reward))
-                        : !e.active() ? std::string("No bonus paid")
-                        : e.kind == ErrandKind::Escort ? std::string("Stay within 9 m through delivery")
+  const auto subtitle = offered && side().stock[3] < e.reward ? std::string(i18n::tr("Waiting for treasury funds"))
+                        : offered     ? i18n::trf("J   Volunteer    /    {} for your family", coins(e.reward))
+                        : paid        ? i18n::trf("{} paid to your family", coins(e.reward))
+                        : !e.active() ? std::string(i18n::tr("No bonus paid"))
+                        : e.kind == ErrandKind::Escort ? std::string(i18n::tr("Stay within 9 m through delivery"))
                         : u.order.task == Task::Deposit
-                            ? std::string("Follow the marker. Press E to deliver.")
-                        : e.kind == ErrandKind::Supply ? std::string("Hold E to gather for the town")
-                                                       : std::string("Hold E at the marked site");
+                            ? std::string(i18n::tr("Follow the marker. Press E to deliver."))
+                        : e.kind == ErrandKind::Supply ? std::string(i18n::tr("Hold E to gather for the town"))
+                                                       : std::string(i18n::tr("Hold E at the marked site"));
   const auto labelText = offered      ? "TOWN ERRAND"
                          : e.active() ? "YOUR ERRAND"
                          : paid       ? "ERRAND PAID"
@@ -216,7 +217,7 @@ void Council::errandHud(const Resident &r, const Object &u) {
   g.rect({23, 24+offset, 2, 67}, tint, .86f);
   g.label(36, 32+offset, labelText, tint);
   if (offered || e.active())
-    g.text(319, 32+offset, format("{} s", timeLeft(e, world().tick)), cream, Font::Tiny, Aln::Right);
+    g.text(319, 32+offset, i18n::trf("{} s", timeLeft(e, world().tick)), cream, Font::Tiny, Aln::Right);
   g.text(36, 56+offset, fit(errandTitle(), 310), cream, Font::Bold);
   g.text(36, 80+offset, subtitle, cream, Font::Tiny);
 }

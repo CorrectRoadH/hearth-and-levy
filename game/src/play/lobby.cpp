@@ -156,13 +156,19 @@ void Council::lobby(){
     auto field=[this](Box b,const std::string& value,Field edit){
       g.rect(b,0x0d181b,.97f);g.border(b,focus==edit?gold:line);
       const bool editing=focus==edit;
-      const auto font=g.length(value,Font::Bold)>b.w-34?Font::Tiny:Font::Bold;
+      const auto font=g.lengthRaw(value,Font::Bold)>b.w-34?Font::Tiny:Font::Bold;
       std::string text=value;
       if(editing){
         text+="|";
-        while(!text.empty()&&g.length(text,font)>b.w-28)text.erase(0,1);
-      }else text=fit(value,b.w-28,font);
-      g.text(b.x+14,b.centre().z,text,cream,font);
+        while(!text.empty()&&g.lengthRaw(text,font)>b.w-28)text.erase(0,1);
+      }else{
+        if(g.lengthRaw(text,font)>b.w-28){
+          float w=b.w-28-g.lengthRaw("...",font);
+          while(!text.empty()&&g.lengthRaw(text,font)>w)i18n::popUtf8(text);
+          text+="...";
+        }
+      }
+      g.textRaw(b.x+14,b.centre().z,text,cream,font);
       hit(b,[this,edit]{focus=edit;replace=true;},"Click and type to replace");
     };
     g.label(117,y+177,"YOUR NAME");

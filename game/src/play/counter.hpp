@@ -1,6 +1,7 @@
 #pragma once
 #include "item_art.hpp"
 #include "town/handwork.hpp"
+#include "ui/i18n.hpp"
 #include <format>
 
 namespace battle::rts {
@@ -80,9 +81,9 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     const int capacity = home ? householdSize(kind) : garrisonLimit(kind);
     const int used = int(std::ranges::count_if(
         w.actors, [&](int actor) { return w.objects[actor].alive() && w.objects[actor].inside == id; }));
-    page.title = home ? format("Home    /    {} meals    {} firewood", f.pantry, f.firewood)
-                      : format("{}    /    Shelter", site);
-    page.detail = format("{} inside    /    {} places", used, capacity);
+    page.title = home ? i18n::trf("Home    /    {} meals    {} firewood", f.pantry, f.firewood)
+                      : i18n::trf("{}    /    Shelter", i18n::tr(site));
+    page.detail = i18n::trf("{} inside    /    {} places", used, capacity);
     if (used < capacity)
       page.offer('E', home ? "Rest inside" : "Take shelter", counter(CounterAction::Rest));
     if (military(u.kind) && kind == Kind::Town)
@@ -105,7 +106,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
   if (!b.complete() || b.hp < b.maxHp) {
     page.icon = int(kind == Kind::Wall ? Stone : Wood);
     page.title =
-        format("{}    /    {}%", site, b.complete() ? 100 * b.hp / b.maxHp : int(100 * b.progress()));
+        format("{}    /    {}%", i18n::tr(site), b.complete() ? 100 * b.hp / b.maxHp : int(100 * b.progress()));
   } else if (residence(kind)) {
     const auto *box = t.chest(id);
     if (!box || id != f.house || box->family != f.id) {
@@ -141,17 +142,17 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
       auto slot = people::Slot(int(g) - int(Hat));
       const auto &spare = f.spares[int(slot) + people::garmentCount * int(fit)];
       page.icon = portraits::garment(slot, spare.style);
-      page.title = format("Wardrobe    /    {}", people::cutName(slot, spare.style));
-      page.detail = format("{}% condition    /    At home", spare.condition);
+      page.title = i18n::trf("Wardrobe    /    {}", i18n::tr(people::cutName(slot, spare.style)));
+      page.detail = i18n::trf("{}% condition    /    At home", spare.condition);
       Command change{Verb::SwapGarment, int(slot), 0, {}, {u.id, f.house, id}};
       change.serial = spare.serial;
       page.offer('E', "Wear", std::move(change));
     } else {
       page.icon = int(g);
-      page.title = format("Home    /    {}", name(g));
+      page.title = i18n::trf("Home    /    {}", i18n::tr(name(g)));
       int room = chestLimit(kind) - box->used() - t.reservedSpace(id);
       page.detail =
-          format("Bag {}    /    Chest {}    /    {} free", r.possessions[g], box->stock[g], room);
+          i18n::trf("Bag {}    /    Chest {}    /    {} free", r.possessions[g], box->stock[g], room);
       if (r.possessions[g] && room > 0)
         transfer('E', "Store", Allocation::Deposit, g);
       if (box->stock[g]) {
@@ -177,7 +178,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     if (kind == Kind::Market) {
       if (pos >= n) {
         const auto &line = t.counter.lines[int(g)];
-        page.title = format("Town freight    /    {}", name(g));
+        page.title = i18n::trf("Town freight    /    {}", i18n::tr(name(g)));
         if (market.office.resident && market.office.resident != u.id)
           page.detail = "The appointed trader has this route";
         else if (market.request.quantity)
@@ -191,12 +192,12 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
           page.detail = "No post available";
         else {
           page.detail =
-              format("Stock {}    /    Treasury {}    /    Goal {}", stock, side.stock[3], market.goal[g]);
+              i18n::trf("Stock {}    /    Treasury {}    /    Goal {}", stock, side.stock[3], market.goal[g]);
           if (line.buy)
-            page.offer('E', format("Import {} for {}", line.buy, line.buy * line.buyPrice),
+            page.offer('E', i18n::trf("Import {} for {}", line.buy, line.buy * line.buyPrice),
                        counter(CounterAction::Import, int(g), line.buy, line.buyPrice));
           if (line.sell)
-            page.offer('F', format("Export {} for {}", line.sell, line.sell * line.sellPrice),
+            page.offer('F', i18n::trf("Export {} for {}", line.sell, line.sell * line.sellPrice),
                        counter(CounterAction::Export, int(g), line.sell, line.sellPrice));
           if (!line.buy && !line.sell)
             page.detail = "Neither side can fund a load";
@@ -206,25 +207,25 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
       }
       const int price = market.price[g];
       const int levy = market.office.tax(g, price);
-      page.title = format("Market    /    {}    /    {} coins", name(g), price);
-      page.detail = format("Bag {}    /    Purse {}    /    Stock {}    /    Wanted {}", bag, f.coins,
+      page.title = i18n::trf("Market    /    {}    /    {} coins", i18n::tr(name(g)), price);
+      page.detail = i18n::trf("Bag {}    /    Purse {}    /    Stock {}    /    Wanted {}", bag, f.coins,
                            stock, market.wanted[g]);
       if (price > 0 && stock && f.coins - price >= (g == Food ? 0 : 4))
         transfer('E', "Buy one", Allocation::Buy, g);
       if (price > 0 && bag && market.wanted[g] && side.stock[3] - price >= market.goal[Gold])
-        transfer('F', format("Sell for {}", price - levy), Allocation::Sell, g);
+        transfer('F', i18n::trf("Sell for {}", price - levy), Allocation::Sell, g);
       if(civic)page.link("Town freight", pos + n);
       return page;
     } else {
-      page.title = format("Town stores    /    {}", name(g));
-      page.detail = format("Stock {}    /    Goal {}    /    Bag {}", stock, market.goal[g], bag);
+      page.title = i18n::trf("Town stores    /    {}", i18n::tr(name(g)));
+      page.detail = i18n::trf("Stock {}    /    Goal {}    /    Bag {}", stock, market.goal[g], bag);
       if (civic && stock > 0)
         transfer('E', "Issue one", Allocation::Grant, g);
       const int goal = std::min(g == Sword ? 32 : 500, market.goal[g] + (g == Sword ? 1 : 5));
       if (bag)
         page.offer('F', "Donate one", counter(CounterAction::Donate, int(g), 1));
       else if (civic && goal > market.goal[g])
-        page.offer('F', format("Aim for {}", goal), {Verb::Reserve, int(g), goal});
+        page.offer('F', i18n::trf("Aim for {}", goal), {Verb::Reserve, int(g), goal});
     }
     if (kind == Kind::Town)
       page.link("Shelter", n);
@@ -235,9 +236,9 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     const auto g = crops[choose(int(std::size(crops)))];
     const auto plan = b.field.plan;
     page.icon = int(g);
-    page.title = format("Next sowing    /    {}", name(g));
-    page.detail = format("{} seeds    /    {} s to grow    /    Plan {}", t.granary[g], cropInfo(g).seconds,
-                         plan == Count ? "Auto" : name(plan));
+    page.title = i18n::trf("Next sowing    /    {}", i18n::tr(name(g)));
+    page.detail = i18n::trf("{} seeds    /    {} s to grow    /    Plan {}", t.granary[g], cropInfo(g).seconds,
+                         i18n::tr(plan == Count ? "Auto" : name(plan)));
     if (civic && plan != g)
       page.offer('E', "Plant next", {Verb::CropPlan, int(g), id});
     if (civic && plan != Count)
@@ -259,8 +260,8 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     auto rule = bows ? WatchRule::Archers : WatchRule::Guards;
     int minimum = bows ? t.watch.archers : t.watch.guards;
     page.icon = int(Sword);
-    page.title = format("{}    /    {} strength", site, b.hp);
-    page.detail = format("Town watch    /    {} {} requested", minimum, bows ? "archers" : "guards");
+    page.title = i18n::trf("{}    /    {} strength", i18n::tr(site), b.hp);
+    page.detail = i18n::trf("Town watch    /    {} {} requested", minimum, i18n::tr(bows ? "archers" : "guards"));
     if (t.watch.archers + t.watch.guards < w.config.limit)
       page.offer('E', "Recruit one", {Verb::WatchPlan, int(rule), minimum + 1});
     if (minimum)
@@ -302,7 +303,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     const auto &bin = f.spares[int(slot) + people::garmentCount * int(fit)];
     page.icon = portraits::garment(slot, style);
     page.title =
-        format("{} {}    /    {} coins", people::name(style.tier), people::cutName(slot, style), price);
+        i18n::trf("{} {}    /    {} coins", i18n::tr(people::name(style.tier)), i18n::tr(people::cutName(slot, style)), price);
     if (r.fitting)
       page.detail = "The tailor is filling your order";
     else if (!f.house)
@@ -321,8 +322,8 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
       std::string need;
       for (auto x : {Cloth, Leather, Dye})
         if (cost[x])
-          need += format("{} {}   ", cost[x], name(x));
-      page.detail = format("{} /   Budget {}", need, std::min(r.budget, f.coins));
+          need += format("{} {}   ", cost[x], i18n::tr(name(x)));
+      page.detail = i18n::trf("{} /   Budget {}", need, std::min(r.budget, f.coins));
       page.offer('E', r.preferenceOrder.active() ? "Replace order" : "Order",
                  counter(CounterAction::Commission, int(slot), 0, price, style));
     }
@@ -334,7 +335,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
   auto job = jobAt(b, kind == Kind::Pasture);
   if (job != Job::Auto) {
     int bonus = t.bonus[int(job)];
-    page.detail = format("{}    /    Town bonus {} per shift", name(job), bonus);
+    page.detail = i18n::trf("{}    /    Town bonus {} per shift", i18n::tr(name(job)), bonus);
     if (civic && bonus < 5)
       page.offer('E', "Raise bonus", {Verb::Pledge, int(job), bonus + 1});
     if (civic && bonus > 0)

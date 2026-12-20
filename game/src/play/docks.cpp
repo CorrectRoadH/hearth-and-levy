@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "rts/hydrology.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -50,8 +51,8 @@ void Council::docks(){
     g.portrait(int(Resource::Fish),{74,220},70);
     g.text(122,208,"Find a sheltered landing",cream,Font::Button);
     g.text(122,233,"Scout the riverbank or coast.",muted,Font::Body);
-    label(297,"Wharf",format("{} timber    {} stone",cost[1],cost[2]));
-    label(331,"Skiff",format("{} timber",Skiff::timber));
+    label(297,"Wharf",i18n::trf("{} timber    {} stone",cost[1],cost[2]));
+    label(331,"Skiff",i18n::trf("{} timber",Skiff::timber));
     button({42,363,349,41},bank?"Plan near town":"Place on the bank",[this,bank]{
       if(bank)centre(*bank);
       startPlan(Kind::Wharf,true);
@@ -69,7 +70,7 @@ void Council::docks(){
   if(std::ranges::find(ports,portId)==ports.end())portId=ports.front();
   const int seat=int(std::ranges::find(ports,portId)-ports.begin()),n=int(ports.size());
   const auto& dock=w.objects[portId];
-  stepper({42,181,349,36},format("Landing {} of {}",seat+1,n),
+  stepper({42,181,349,36},i18n::trf("Landing {} of {}",seat+1,n),
        [this,id=ports[(seat+n-1)%n]]{portId=id;},[this,id=ports[(seat+1)%n]]{portId=id;});
   const auto* boat=w.skiff(portId);
   auto act=[this,port=portId](Fishery what){command({Verb::Fishery,int(what),port});};
@@ -87,17 +88,17 @@ void Council::docks(){
     button({42,402,349,40},"Assign a builder",[this]{job=Job::Build;workCategory=2;workOrders=true;setPage(Page::Residents);});
   }else if(!boat){
     g.text(42,354,"The berth is ready.",cream,Font::Button);
-    button({42,391,349,42},format("Commission skiff    /    {} timber",Skiff::timber),
+    button({42,391,349,42},i18n::trf("Commission skiff    /    {} timber",Skiff::timber),
            [act]{act(Fishery::Launch);},true,"Fit out the boat at the wharf using a paid shift.",
            side().stock[1]>=Skiff::timber&&std::ranges::count(w.boats,session.local,&Skiff::owner)<Skiff::perTown);
     g.text(42,459,"Each town can work up to four skiffs.",muted,Font::Body);
   }else{
-    const auto state=boat->stage==Sailing::Fitting?format("Fitting out   {}%",100-100*boat->remaining/Skiff::fitting):
-      boat->stage==Sailing::Moored?boat->hold?"Tied up":boat->crew?"Boarding":"At the quay":
-      boat->stage==Sailing::Outward?"Rowing out":boat->stage==Sailing::Nets?"Hauling nets":"Returning";
-    label(348,boat->crew?residentName(boat->crew):"Skiff",state,gold);
-    label(381,"On board",format("{} / {} fish",boat->cargo,Skiff::capacity));
-    label(413,"Landed",format("{} fish   /   {} trips",boat->landed,boat->trips),green);
+    const auto state=boat->stage==Sailing::Fitting?i18n::trf("Fitting out   {}%",100-100*boat->remaining/Skiff::fitting):
+      std::string(i18n::tr(boat->stage==Sailing::Moored?boat->hold?"Tied up":boat->crew?"Boarding":"At the quay":
+      boat->stage==Sailing::Outward?"Rowing out":boat->stage==Sailing::Nets?"Hauling nets":"Returning"));
+    label(348,boat->crew?residentName(boat->crew):std::string(i18n::tr("Skiff")),state,gold);
+    label(381,"On board",i18n::trf("{} / {} fish",boat->cargo,Skiff::capacity));
+    label(413,"Landed",i18n::trf("{} fish   /   {} trips",boat->landed,boat->trips),green);
     button({42,443,170,38},"Pick water",[this]{fieldCursor(Verb::Fishery);},false,
            "Choose a known reach of open water. Crews find their own fishing grounds by default.",
            boat->stage!=Sailing::Inward);

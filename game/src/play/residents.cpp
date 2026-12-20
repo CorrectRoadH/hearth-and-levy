@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "town/ambitions.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -7,16 +8,16 @@ using std::format;
 namespace {
 std::string payment(const Resident& r){
   const auto& a=r.agreement;
-  if(a.pact==Pact::Personal)return "Keeps the goods";
+  if(a.pact==Pact::Personal)return std::string(i18n::tr("Keeps the goods"));
   if(a.share){
-    if(r.job==Job::Sow)return "1 crop at harvest";
-    if(r.job==Job::Cook)return "1 family meal when cooked";
-    if(r.job==Job::Fish)return "1 fish on landing";
-    return format("1 {} on delivery",name(a.good));
+    if(r.job==Job::Sow)return std::string(i18n::tr("1 crop at harvest"));
+    if(r.job==Job::Cook)return std::string(i18n::tr("1 family meal when cooked"));
+    if(r.job==Job::Fish)return std::string(i18n::tr("1 fish on landing"));
+    return i18n::trf("1 {} on delivery",i18n::tr(name(a.good)));
   }
-  if(a.pact==Pact::Service)return "1 meal for family";
-  if(a.coins)return format("{} coin{}",a.coins,a.coins>1?"s":"");
-  return "Off duty";
+  if(a.pact==Pact::Service)return std::string(i18n::tr("1 meal for family"));
+  if(a.coins)return i18n::trf(a.coins>1?"{} coins":"{} coin",a.coins);
+  return std::string(i18n::tr("Off duty"));
 }
 }
 
@@ -74,7 +75,7 @@ void Council::residents(){
   g.mark(military(u.kind)?Mark::Shield:Mark::Person,{57,300},26,gold);
   g.text(80,289,fit(role,175),cream,Font::Button);
   g.text(80,312,fit(status,285,Font::Body),gold);
-  g.text(390,289,format("{} of {}",1+int(r-t.adults.data()),t.adults.size()),muted,Font::Tiny,Aln::Right);
+  g.text(390,289,i18n::trf("{} of {}",1+int(r-t.adults.data()),t.adults.size()),muted,Font::Tiny,Aln::Right);
   auto& v=r->visit;
   const bool errand=v.active()&&!a.active();
   if(assigned){
@@ -84,40 +85,40 @@ void Council::residents(){
               a.personal()?"Self":a.client?"Another household":a.publicWork()?name(a.pact):
               errand?"Household":"Own schedule");
   label(378,military(u.kind)?"Equipment":"Goods belong to",fit(goodsOwner(*r),195),a.personal()||a.client?green:cream);
-  auto pay=military(u.kind)?(r->unpaidSince?std::string("Overdue"):format("{} coins per 30 s",2+t.bonus[int(r->job)])):
-    errand?(v.payment?format("{} coins held",v.payment):std::string("No charge")):payment(*r);
+  auto pay=military(u.kind)?(r->unpaidSince?std::string(i18n::tr("Overdue")):i18n::trf("{} coins per 30 s",2+t.bonus[int(r->job)])):
+    errand?(v.payment?i18n::trf("{} coins held",v.payment):std::string(i18n::tr("No charge"))):payment(*r);
   if(errand&&v.action==Allocation::Restock&&v.buyer)
-    pay=format("{} coins held, 1 for delivery",v.payment);
+    pay=i18n::trf("{} coins held, 1 for delivery",v.payment);
   const int bonus=a.premium+(assigned?t.errand.reserved():0);
   if(bonus){
-    if(!a.active()&&!military(u.kind))pay=format("{} coins reserved",bonus);
-    else pay+=format("   + {} bonus",bonus);
-    hit({42,395,349,26},{},format("Shift bonus {}   /   Errand bonus {}   /   Paid on completion",
+    if(!a.active()&&!military(u.kind))pay=i18n::trf("{} coins reserved",bonus);
+    else pay+="   "+i18n::trf("+ {} bonus",bonus);
+    hit({42,395,349,26},{},i18n::trf("Shift bonus {}   /   Errand bonus {}   /   Paid on completion",
                                   a.premium,assigned?t.errand.reserved():0));
   }
   auto payFont=g.length(pay,Font::Bold)>264?Font::Tiny:Font::Bold;
   g.text(42,405,"Payment",muted);
   g.text(391,405,fit(pay,264,payFont),r->unpaidSince?red:cream,payFont,Aln::Right);
-  std::string load=u.load?format("{} {}",u.load,name(u.cargo)):"Empty";
-  if(r->post.spoils)load=format("{} {} for town stores",r->post.spoils,name(t.war.reason));
-  if(harvest(r->job)&&a.active())load=format("{} / {} {}",u.load,a.quota,name(a.good));
+  std::string load=u.load?format("{} {}",u.load,i18n::tr(name(u.cargo))):std::string(i18n::tr("Empty"));
+  if(r->post.spoils)load=i18n::trf("{} {} for town stores",r->post.spoils,i18n::tr(name(t.war.reason)));
+  if(harvest(r->job)&&a.active())load=format("{} / {} {}",u.load,a.quota,i18n::tr(name(a.good)));
   label(432,"Carrying",fit(load,228));
   divider(454);
   auto recent=ambitionClue(t,*r);
   g.label(42,476,"HOUSEHOLD");
   auto family=t.provisions(w)[r->family];
-  g.text(391,476,format("{} coins    {} meals",f.coins,family.meals.stored),
+  g.text(391,476,i18n::trf("{} coins    {} meals",f.coins,family.meals.stored),
          f.hunger?red:cream,Font::Bold,Aln::Right);
-  std::string home=w.valid(f.house)?format("{}   /   {} {}",objectName(w.objects[f.house].kind),
-      f.children.size(),f.children.size()==1?"child":"children"):"Looking for a home";
+  std::string home=w.valid(f.house)?i18n::trf("{}   /   {} {}",objectName(w.objects[f.house].kind),
+      f.children.size(),i18n::tr(f.children.size()==1?"child":"children")):std::string(i18n::tr("Looking for a home"));
   g.text(42,502,fit(home,348,Font::Body),muted);
   hit({42,462,349,54},[this,id=f.id]{openFamily(id);},
-      format("{} coins held for purchases. Open the family home.",family.held));
+      i18n::trf("{} coins held for purchases. Open the family home.",family.held));
   if(!recent.empty()){
     g.mark(Mark::Laurel,{50,534},16,brass);
     g.text(67,534,fit(recent,322,Font::Body),gold);
     hit({42,519,349,30},[this]{setPage(Page::Accounts);},"Recent activity in the town ledger");
-  }else g.text(42,534,format("Work preference    {}",name(r->choice)),muted);
+  }else g.text(42,534,i18n::trf("Work preference    {}",i18n::tr(name(r->choice))),muted);
   button({42,564,84,36},"Home",[this,id=f.id]{openFamily(id);},false,"Food, heat, children and savings");
   button({132,564,86,36},"Items",[this]{stores(Store::Personal);},false,"Open personal inventory");
   button({224,564,84,36},"Clothing",[this]{setPage(Page::Clothing);},false,"Clothes and orders");
@@ -149,9 +150,9 @@ void Council::residentOrders(const Resident& r,const std::vector<int>& group){
   auto canTrain=[&](Job role){
     return std::ranges::all_of(group,[&](int id){return jobAllowed(role,w.personSeed(id));});
   };
-  g.label(42,292,group.size()==1?"ASSIGNMENT":format("{} SELECTED",group.size()));
-  g.text(391,292,r.freeUntil>w.tick?format("Own time   {} s",(r.freeUntil-w.tick+tickRate-1)/tickRate):
-      std::string(name(r.choice)),green,Font::Bold,Aln::Right);
+  g.label(42,292,group.size()==1?std::string(i18n::tr("ASSIGNMENT")):i18n::trf("{} SELECTED",group.size()));
+  g.text(391,292,r.freeUntil>w.tick?i18n::trf("Own time   {} s",(r.freeUntil-w.tick+tickRate-1)/tickRate):
+      std::string(i18n::tr(name(r.choice))),green,Font::Bold,Aln::Right);
   g.text(42,321,group.size()>1?"Orders apply to everyone selected.":"A role takes effect after current deliveries.",muted);
   for(int i=0;i<3;++i)button({42+i*118.f,346,113,35},groups[i],[this,i]{
     workCategory=i;job=roles[i].front().role;
@@ -174,7 +175,7 @@ void Council::residentOrders(const Resident& r,const std::vector<int>& group){
   if(job==Job::Watch&&t.emergencyDrill(w,session.local))missing=false;
   auto hint=committed?std::string("A supply mission must finish first."):
     !eligible?std::string("Choose residents who can use this equipment."):
-    missing?format("Waiting for a {}",objectName(current->site)):
+    missing?i18n::trf("Waiting for a {}",objectName(current->site)):
     job==Job::Watch&&!battle::rts::canTrain(t,r,job)?std::string("Waiting for a sword or spear"):
     job==Job::Archer&&!battle::rts::canTrain(t,r,job)&&side().stock[1]<bowTimber?std::string("Waiting for a bow or 6 timber"):
     t.market.office.resident&&job!=Job::Trade&&std::ranges::find(group,t.market.office.resident)!=group.end()?

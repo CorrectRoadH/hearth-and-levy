@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "item_art.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -23,7 +24,7 @@ void Council::changePerson(int delta) {
 void Council::residentPicker(const Resident &r, float y) {
   auto &family = town().families[r.family];
   std::string house =
-      world().valid(family.house) ? objectName(world().objects[family.house].kind) : "Household";
+      world().valid(family.house) ? objectName(world().objects[family.house].kind) : std::string(i18n::tr("Household"));
   button({42, y, 32, 35}, "<", [this] { changePerson(-1); }, false, "Previous resident");
   button({359, y, 32, 35}, ">", [this] { changePerson(1); }, false, "Next resident");
   auto label = format("{}   /   {} {}", residentName(r.id), house, family.id);
@@ -66,8 +67,8 @@ void Council::inventory() {
         auto &b = w.objects[bag.building];
         g.text(42, 269, objectName(b.kind), gold, Font::Heading);
         g.text(42, 311, b.complete() ? "Awaiting a household" : "Under construction", cream, Font::Bold);
-        label(356, "Residents", format("Up to {}", householdSize(b.kind)));
-        label(384, "Storage", format("{} goods", chestLimit(b.kind)));
+        label(356, "Residents", i18n::trf("Up to {}", householdSize(b.kind)));
+        label(384, "Storage", i18n::trf("{} goods", chestLimit(b.kind)));
       } else
         g.text(42, 274, "This home is no longer standing.", muted);
       button({42, 422, 349, 37}, "View households", [this] { openFamily(0); });
@@ -105,9 +106,9 @@ void Council::inventory() {
   if (home) {
     auto &b = w.objects[family.house];
     int reserved = t.reservedSpace(family.house);
-    g.text(42, 282, format("{} of {} stored", chest->used(), chestLimit(b.kind)), gold, Font::Bold);
+    g.text(42, 282, i18n::trf("{} of {} stored", chest->used(), chestLimit(b.kind)), gold, Font::Bold);
     if (reserved)
-      g.text(193, 282, format("{} held", reserved), muted, Font::Tiny);
+      g.text(193, 282, i18n::trf("{} held", reserved), muted, Font::Tiny);
     button(
         {290, 266, 101, 31}, "Locate",
         [this, id = b.id] {
@@ -118,13 +119,13 @@ void Council::inventory() {
           }
         },
         false, "Centre on the family home");
-    g.text(42,313,format("{} meals    {} fuel    {} coins",family.pantry,family.firewood,family.coins),cream,Font::Tiny);
+    g.text(42,313,i18n::trf("{} meals    {} fuel    {} coins",family.pantry,family.firewood,family.coins),cream,Font::Tiny);
     button({290,301,101,27},"Household",[this,id=family.id]{openFamily(id);},false,"Manage food, fuel and spending");
   } else {
     g.portrait(int(Resource::Gold), {59, 286}, 35);
     int money = own ? r->pocket : side().stock[3];
     g.text(86, 277, own ? "Personal purse" : "Town treasury", muted, Font::Tiny);
-    g.text(86, 298, format("{} coins", money), gold, Font::Bold);
+    g.text(86, 298, i18n::trf("{} coins", money), gold, Font::Bold);
     button({237, 269, 154, 36}, own ? "Life Skills" : "Supply & trade",
            [this, own] { setPage(own ? Page::Skills : Page::Market); });
   }
@@ -195,11 +196,11 @@ void Council::inventory() {
       auto slot = Garment(int(item) - int(Resource::Hat));
       auto &style = piece->style;
       icon = portraits::garment(slot, style);
-      title = people::cutName(slot, style);
-      sub = format("{}  /  {}  /  {}", home ? people::name(style.fit) : "Worn", people::name(style.tier),
-                   people::name(style.dye));
+      title = std::string(i18n::tr(people::cutName(slot, style)));
+      sub = format("{}  /  {}  /  {}", i18n::tr(home ? people::name(style.fit) : "Worn"), i18n::tr(people::name(style.tier)),
+                   i18n::tr(people::name(style.dye)));
     } else
-      sub = equipped?(r->equipped.loan(item)?"Equipped   /   Town loan":"Equipped   /   Personal"):portraits::purpose(item);
+      sub = std::string(i18n::tr(equipped?(r->equipped.loan(item)?"Equipped   /   Town loan":"Equipped   /   Personal"):portraits::purpose(item)));
     auto y = row.centre().z;
     g.portrait(icon, {70, y}, 49, count ? 1.f : .45f);
     g.text(102, y - 10, title, count ? cream : muted, Font::Bold);
@@ -237,7 +238,7 @@ void Council::inventory() {
     button(
         {325, 667, 66, 30}, "Next", [this] { bag.offset = std::min(bag.rows - 5, bag.offset + 5); }, false,
         "Scroll down", bag.offset + 5 < bag.rows);
-    g.text(216, 682, format("{} - {} of {}", bag.offset + 1, bag.offset + 5, bag.rows), muted, Font::Tiny,
+    g.text(216, 682, i18n::trf("{} - {} of {}", bag.offset + 1, bag.offset + 5, bag.rows), muted, Font::Tiny,
            Aln::Middle);
   }
   divider(708);
@@ -251,8 +252,8 @@ void Council::inventory() {
                                    : "On the way",
            green, Font::Tiny, Aln::Right);
     g.text(42, 760,
-           v.changing() ? std::string(people::cutName(v.slot, v.garment.style))
-                        : format("{} {}", v.quantity, name(v.good)),
+           v.changing() ? std::string(i18n::tr(people::cutName(v.slot, v.garment.style)))
+                        : format("{} {}", v.quantity, i18n::tr(name(v.good))),
            cream);
     button(
         {280, 745, 111, 32}, "Recall", [this, id = r->id] { command({Verb::Stop, 0, 0, {}, {id}}); }, false,
@@ -301,19 +302,19 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
     bool fits = style.fits(people::bodyFor(w.personSeed(r.id)));
     g.portrait(portraits::garment(slot, style), {473, y + 51}, 72);
     g.text(520, y + 34, people::cutName(slot, style), cream, Font::Button);
-    g.text(520, y + 59, format("{}  /  {}", people::name(style.fit), people::name(style.tier)), gold,
+    g.text(520, y + 59, format("{}  /  {}", i18n::tr(people::name(style.fit)), i18n::tr(people::name(style.tier))), gold,
            Font::Body);
-    note(104, format("{}   /   {}", people::name(style.dye), people::name(style.pattern)), cream);
-    note(134, format("Condition   {}%", garment->condition));
+    note(104, format("{}   /   {}", i18n::tr(people::name(style.dye)), i18n::tr(people::name(style.pattern))), cream);
+    note(134, i18n::trf("Condition   {}%", garment->condition));
     g.rect({446, y + 152, 296, 6}, blue);
     g.rect({446, y + 152, 2.96f * garment->condition, 6}, garment->condition < 25 ? red : green);
-    note(189, garment->maker ? format("Made by {}     #{}", residentName(garment->maker), garment->serial)
-                             : format("Family clothing     #{}", garment->serial));
-    note(216, stored ? format("In the chest of household {}", f.id) : format("Worn by {}", who), cream);
+    note(189, garment->maker ? i18n::trf("Made by {}     #{}", residentName(garment->maker), garment->serial)
+                             : i18n::trf("Family clothing     #{}", garment->serial));
+    note(216, stored ? i18n::trf("In the chest of household {}", f.id) : i18n::trf("Worn by {}", who), cream);
     if (stored) {
       button(
           {445, y + 244, 299, 40},
-          fits ? format("Change at home   /   {}", who) : "Choose a resident of the same fit",
+          fits ? i18n::trf("Change at home   /   {}", who) : std::string(i18n::tr("Choose a resident of the same fit")),
           [this, slot, serial = garment->serial, id = r.id, house = f.house] {
             Command c{Verb::SwapGarment, int(slot), 0, {}, {id, house}};
             c.serial = serial;
@@ -330,7 +331,7 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
   }
   g.portrait(int(item), {470, y + 45}, 62);
   g.text(513, y + 32, name(item), cream, Font::Button);
-  g.text(513, y + 58, format("{} available", count), gold, Font::Body);
+  g.text(513, y + 58, i18n::trf("{} available", count), gold, Font::Body);
   auto *box = t.chest(f.house);
   int space = box && w.valid(f.house)
                   ? chestLimit(w.objects[f.house].kind) - box->used() - t.reservedSpace(f.house)
@@ -360,21 +361,21 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
         row == 0 && enabled, hint, enabled);
   };
   if (townStock) {
-    action(0, Grant, format("Allocate to {}", who), base, "Collect a free grant at the town centre");
-    action(1, ProvisionHome, format("Send to household {}", f.id), base && box && space >= n,
+    action(0, Grant, i18n::trf("Allocate to {}", who), base, "Collect a free grant at the town centre");
+    action(1, ProvisionHome, i18n::trf("Send to household {}", f.id), base && box && space >= n,
            "Collect at the town centre and deliver to the family chest");
-    if(!armament(item))action(2, Buy, format("Buy for {} coin{}", coins, coins == 1 ? "" : "s"), buy,
+    if(!armament(item))action(2, Buy, i18n::trf(coins == 1 ? "Buy for {} coin" : "Buy for {} coins", coins), buy,
            "Buy at the market using the family purse");
   } else if (inChest) {
-    action(0, Withdraw, format("Collect for {}", who), true, "Enter the house and collect the goods");
+    action(0, Withdraw, i18n::trf("Collect for {}", who), true, "Enter the house and collect the goods");
     if (item == Resource::Food || item == Resource::Wood)
       action(1, StockPantry, item == Resource::Food ? "Put in the pantry" : "Set aside for the fire", true,
              "Transfer from the chest to household supplies");
   } else {
-    action(0, Deposit, format("Store at household {}", f.id), box && space >= n,
+    action(0, Deposit, i18n::trf("Store at household {}", f.id), box && space >= n,
            "Return home and place in the private chest");
     int levy=town().market.office.tax(item,coins);
-    action(1, Sell, levy?format("Sell for {} after {} tax",coins-levy,levy):format("Sell for {} coin{}", coins, coins == 1 ? "" : "s"), sell,
+    action(1, Sell, levy?i18n::trf("Sell for {} after {} tax",coins-levy,levy):i18n::trf(coins == 1 ? "Sell for {} coin" : "Sell for {} coins", coins), sell,
            "The town buys up to the current shortage");
   }
   if(improvised(item)&&!townStock&&!inChest){
@@ -392,13 +393,12 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
     note(333, "Reserved items cannot be spent again.");
   } else {
     note(306,
-         box ? format("{} spaces in the chest   /   {} coins", space, f.coins)
-             : "A home is needed for storage.",
+         box ? i18n::trf("{} spaces in the chest   /   {} coins", space, f.coins)
+             : std::string(i18n::tr("A home is needed for storage.")),
          cream);
-    note(333, townStock && !base ? "Complete the town centre for allocations."
-              : !m.open ? "Finish a market to buy or sell."
-                        : format("Town needs {}   /   {} coin{} each", m.wanted[item], m.price[item],
-                                 m.price[item] == 1 ? "" : "s"));
+    note(333, townStock && !base ? std::string(i18n::tr("Complete the town centre for allocations."))
+              : !m.open ? std::string(i18n::tr("Finish a market to buy or sell."))
+                        : i18n::trf(m.price[item] == 1 ? "Town needs {}   /   {} coin each" : "Town needs {}   /   {} coins each", m.wanted[item], m.price[item]));
   }
 }
 } // namespace battle::rts

@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 #include "map_surface.hpp"
 
 namespace battle::rts {
@@ -50,7 +51,7 @@ void Council::recallGroup(int slot){
   if(world().finished()||side().defeated>=0)return;
   const auto& group=controlGroups[slot];
   if(group.empty()){
-    session.message(std::format("Select residents and press Ctrl + {} to save this group.",slot+1));
+    session.message(i18n::trf("Select residents and press Ctrl + {} to save this group.",slot+1));
     return;
   }
   std::vector<int> available;

@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -7,53 +8,53 @@ namespace {
 std::string_view commodity(Resource item) {
   switch (item) {
   case Resource::Food:
-    return "food";
+    return i18n::tr("food");
   case Resource::Wood:
-    return "wood";
+    return i18n::tr("wood");
   case Resource::Stone:
-    return "stone";
+    return i18n::tr("stone");
   case Resource::Ore:
-    return "ore";
+    return i18n::tr("ore");
   default:
-    return "supplies";
+    return i18n::tr("supplies");
   }
 }
 std::string townName(const World &world, int slot) {
   const auto &side = world.config.slots[slot];
-  return side.name.empty() ? std::string(name(side.faction)) : side.name;
+  return side.name.empty() ? std::string(i18n::tr(name(side.faction))) : side.name;
 }
 std::string handoverText(const Treaty &t) {
-  const auto status = t.handover == Handover::Reserved ? "reserved for envoys"
+  const auto status = i18n::tr(t.handover == Handover::Reserved ? "reserved for envoys"
                       : t.handover == Handover::Collected ? "collected"
-                                                          : "returned to stores";
-  return format("{} {} {}", t.quantity, commodity(t.good), status);
+                                                          : "returned to stores");
+  return i18n::trf("{} {} {}", t.quantity, commodity(t.good), status);
 }
 std::string result(const WarCouncil &war) {
   switch (war.outcome) {
   case WarOutcome::Relieved:
-    return "The shortage eased.";
+    return std::string(i18n::tr("The shortage eased."));
   case WarOutcome::Recalled:
-    return "You recalled the expedition.";
+    return std::string(i18n::tr("You recalled the expedition."));
   case WarOutcome::Alarm:
-    return "The watch turned back to defend the town.";
+    return std::string(i18n::tr("The watch turned back to defend the town."));
   case WarOutcome::Losses:
-    return "Too few soldiers remained to carry on.";
+    return std::string(i18n::tr("Too few soldiers remained to carry on."));
   case WarOutcome::Empty:
-    return "The watch found no supplies to take.";
+    return std::string(i18n::tr("The watch found no supplies to take."));
   case WarOutcome::Timeout:
-    return "The expedition ran out of time.";
+    return std::string(i18n::tr("The expedition ran out of time."));
   case WarOutcome::Outnumbered:
-    return "Outnumbered, the watch withdrew.";
+    return std::string(i18n::tr("Outnumbered, the watch withdrew."));
   case WarOutcome::Treaty:
     if (war.stage == WarStage::Return)
-      return format("Terms met. {} {} on the road.", war.carried, commodity(war.reason));
-    return format("Envoys delivered {} {}.", war.delivered, commodity(war.reason));
+      return i18n::trf("Terms met. {} {} on the road.", war.carried, commodity(war.reason));
+    return i18n::trf("Envoys delivered {} {}.", war.delivered, commodity(war.reason));
   case WarOutcome::Captured:
     if (war.stage == WarStage::Return)
-      return format("{} {} on the road, {} delivered", war.carried, commodity(war.reason), war.delivered);
-    return format("{} {} reached town stores.", war.delivered, commodity(war.reason));
+      return i18n::trf("{} {} on the road, {} delivered", war.carried, commodity(war.reason), war.delivered);
+    return i18n::trf("{} {} reached town stores.", war.delivered, commodity(war.reason));
   default:
-    return "The expedition has ended.";
+    return std::string(i18n::tr("The expedition has ended."));
   }
 }
 // Keep names and goods in the private notice. A declaration gives the
@@ -66,55 +67,55 @@ std::string declarations(const World &world, const WarCouncil &war) {
       continue;
     if (!text.empty())
       text += "     /     ";
-    text += format("{} seeks {} {}", townName(world, i), raid.quantity, commodity(raid.good));
+    text += i18n::trf("{} seeks {} {}", townName(world, i), raid.quantity, commodity(raid.good));
   }
   return text;
 }
 std::string advice(const WarCouncil &war) {
   if (war.threatened())
-    return "The watch is preparing to defend the town.";
+    return std::string(i18n::tr("The watch is preparing to defend the town."));
   if (war.stage == WarStage::Petition && war.policy == WarPolicy::Consult && !war.approved &&
       war.block != WarBlock::HomeThreat) {
     if (war.rival >= 0 && war.ready - war.reserve < war.minimum)
-      return format("If approved, the watch waits until {} can leave.", war.minimum);
-    return war.rival < 0 ? "Scouting leaves the decision to attack with you."
-                         : "Approve a campaign or trade for supplies.";
+      return i18n::trf("If approved, the watch waits until {} can leave.", war.minimum);
+    return std::string(i18n::tr(war.rival < 0 ? "Scouting leaves the decision to attack with you."
+                         : "Approve a campaign or trade for supplies."));
   }
   switch (war.block) {
   case WarBlock::DefenceOnly:
-    return "Defensive orders keep the watch at home.";
+    return std::string(i18n::tr("Defensive orders keep the watch at home."));
   case WarBlock::HomeThreat:
-    return "The watch must defend the town first.";
+    return std::string(i18n::tr("The watch must defend the town first."));
   case WarBlock::Troops:
     if (war.rival < 0)
-      return "A scout needs another soldier to guard home.";
-    return format("Train at least {} to march, including a guard.", war.minimum);
+      return std::string(i18n::tr("A scout needs another soldier to guard home."));
+    return i18n::trf("Train at least {} to march, including a guard.", war.minimum);
   case WarBlock::Funds:
-    return "The town cannot afford to send the watch.";
+    return std::string(i18n::tr("The town cannot afford to send the watch."));
   case WarBlock::Trade:
-    return "The watch is waiting for trade to bring relief.";
+    return std::string(i18n::tr("The watch is waiting for trade to bring relief."));
   case WarBlock::NoTarget:
-    return "Scout a rival town, mine or market first.";
+    return std::string(i18n::tr("Scout a rival town, mine or market first."));
   default:
     break;
   }
   if (war.stage == WarStage::Scout)
-    return war.rival >= 0 && war.policy == WarPolicy::Consult
+    return std::string(i18n::tr(war.rival >= 0 && war.policy == WarPolicy::Consult
                ? "Decide whether to attack once the scout returns."
-               : "Only a store seen by our town can be targeted.";
+               : "Only a store seen by our town can be targeted."));
   if (war.stage == WarStage::Muster)
-    return "The watch is gathering before the march.";
+    return std::string(i18n::tr("The watch is gathering before the march."));
   if (war.stage == WarStage::March)
-    return "Supplies must be carried back to town.";
+    return std::string(i18n::tr("Supplies must be carried back to town."));
   if (war.stage == WarStage::Collect)
-    return "Envoys have safe passage to collect the goods.";
+    return std::string(i18n::tr("Envoys have safe passage to collect the goods."));
   if (war.stage == WarStage::Return)
-    return "Returning soldiers rejoin the watch at home.";
+    return std::string(i18n::tr("Returning soldiers rejoin the watch at home."));
   if (war.stage == WarStage::Recover)
-    return "The watch must rest before another campaign.";
+    return std::string(i18n::tr("The watch must rest before another campaign."));
   if (war.approved)
-    return war.rival < 0 ? "You approved a scouting trip." : "You approved one expedition.";
-  return "Only fit, paid soldiers can join an expedition.";
+    return std::string(i18n::tr(war.rival < 0 ? "You approved a scouting trip." : "You approved one expedition."));
+  return std::string(i18n::tr("Only fit, paid soldiers can join an expedition."));
 }
 } // namespace
 
@@ -136,25 +137,25 @@ std::string Council::warNotice() const {
         if (seconds && (!timeLeft || seconds < timeLeft))
           timeLeft = seconds;
         if (!count++)
-          text = format("{} declared war over {}", townName(w, i), commodity(war.incoming[i].good));
+          text = i18n::trf("{} declared war over {}", townName(w, i), commodity(war.incoming[i].good));
       }
     if (count > 1)
-      text = format("{} towns have declared war", count);
+      text = i18n::trf("{} towns have declared war", count);
     if (timeLeft)
-      text += format("   /   Terms open for {} s", timeLeft);
+      text += "   /   " + i18n::trf("Terms open for {} s", timeLeft);
     else if (town().watch.hostiles)
       return {};
   } else if (town().watch.alert(w.tick))
     return {};
   else if (needsWarConsent())
-    text = war.rival < 0 ? format("Families call for war over {}", commodity(war.reason))
-                         : format("The watch seeks approval to attack {}", townName(w, war.rival));
+    text = war.rival < 0 ? i18n::trf("Families call for war over {}", commodity(war.reason))
+                         : i18n::trf("The watch seeks approval to attack {}", townName(w, war.rival));
   else if (w.tick - war.since < 10 * tickRate) {
     if (war.declared())
-      text = format("At war with {} over {}", townName(w, war.rival), commodity(war.reason));
+      text = i18n::trf("At war with {} over {}", townName(w, war.rival), commodity(war.reason));
     else if (war.stage == WarStage::Collect)
       text =
-          format("{} agreed to supply {} {}", townName(w, war.rival), war.pledged, commodity(war.reason));
+          i18n::trf("{} agreed to supply {} {}", townName(w, war.rival), war.pledged, commodity(war.reason));
     else if (war.stage == WarStage::Recover)
       text = result(war);
   }
@@ -166,10 +167,11 @@ void Council::warBanner() {
   const auto &c = town().war;
   const auto supply = commodity(c.reason);
   const auto targetName = c.rival >= 0 && c.site == Kind::Town
-                              ? std::string(name(c.site, w.config.slots[c.rival].faction))
+                              ? std::string(i18n::tr(name(c.site, w.config.slots[c.rival].faction)))
                               : objectName(c.site);
   auto location = [&](std::string_view suffix) {
-    const auto siteLabel = format("   /   {}{}", targetName, suffix);
+    const auto siteLabel = suffix.empty() ? format("   /   {}", targetName)
+                                          : format("   /   {} {}", targetName, i18n::tr(suffix));
     return fit(townName(w, c.rival), 291 - g.length(siteLabel, Font::Tiny), Font::Tiny) + siteLabel;
   };
   const bool threat = c.threatened();
@@ -188,66 +190,66 @@ void Council::warBanner() {
         latest = i;
       if (count++)
         terms += "   /   ";
-      terms += format("{}   {}   {} s left", townName(w, i), handoverText(t), t.secondsLeft(w.tick));
+      terms += i18n::trf("{}   {}   {} s left", townName(w, i), handoverText(t), t.secondsLeft(w.tick));
     }
   }
   std::string title, detail;
   if (threat) {
-    title = "War declared against us";
+    title = std::string(i18n::tr("War declared against us"));
     detail = declarations(w, c);
   } else if (latest >= 0) {
     const auto &t = c.treaties[latest];
     emblem = Mark::Laurel;
-    title = format("Raid truce with {}", townName(w, latest));
+    title = i18n::trf("Raid truce with {}", townName(w, latest));
     if (count > 1) {
       const auto extra = format("    +{}", count - 1);
       title = fit(title, 291 - g.length(extra, Font::Bold)) + extra;
     }
-    detail = format("{}   /   {} s left", handoverText(t), t.secondsLeft(w.tick));
+    detail = i18n::trf("{}   /   {} s left", handoverText(t), t.secondsLeft(w.tick));
   } else {
     switch (c.stage) {
     case WarStage::Shortage:
-      title = format("{} shortage", name(c.reason));
+      title = i18n::trf("{} shortage", i18n::tr(name(c.reason)));
       detail = c.reason==Resource::Food&&town().hungryHomes()?
-        format("{} homes have missed two meals.",town().hungryHomes()):
-        "Families are weighing the cost of war.";
+        i18n::trf("{} homes have missed two meals.",town().hungryHomes()):
+        std::string(i18n::tr("Families are weighing the cost of war."));
       break;
     case WarStage::Petition:
       emblem = Mark::Flag;
-      title = format("Petition for war over {}", supply);
-      detail = c.rival < 0 ? "A scout must find a rival store first." : location("");
+      title = i18n::trf("Petition for war over {}", supply);
+      detail = c.rival < 0 ? std::string(i18n::tr("A scout must find a rival store first.")) : location("");
       break;
     case WarStage::Scout:
       emblem = Mark::Eye;
       if (c.rival >= 0) {
-        title = "Scout returning";
-        detail = location(" sighted");
+        title = std::string(i18n::tr("Scout returning"));
+        detail = location("sighted");
       } else {
-        title = format("Searching for {}", supply);
-        detail = "A scout is looking for a rival store.";
+        title = i18n::trf("Searching for {}", supply);
+        detail = std::string(i18n::tr("A scout is looking for a rival store."));
       }
       break;
     case WarStage::Muster:
     case WarStage::March:
-      title = format("At war with {}", townName(w, c.rival));
-      detail = format("{}   /   {} for {}", targetName,
-                      c.stage == WarStage::Muster ? "Mustering" : "Marching", supply);
+      title = i18n::trf("At war with {}", townName(w, c.rival));
+      detail = i18n::trf("{}   /   {} for {}", targetName,
+                      i18n::tr(c.stage == WarStage::Muster ? "Mustering" : "Marching"), supply);
       break;
     case WarStage::Collect:
       emblem = Mark::Laurel;
-      title = "Terms agreed";
-      detail = format("{} {} reserved at {}", c.pledged, supply, townName(w, c.rival));
+      title = std::string(i18n::tr("Terms agreed"));
+      detail = i18n::trf("{} {} reserved at {}", c.pledged, supply, townName(w, c.rival));
       break;
     case WarStage::Return:
     case WarStage::Recover:
       if (c.outcome == WarOutcome::Treaty)
         emblem = Mark::Laurel;
-      title = c.stage == WarStage::Return ? "Returning home" : "The watch regroups";
+      title = std::string(i18n::tr(c.stage == WarStage::Return ? "Returning home" : "The watch regroups"));
       detail = result(c);
       break;
     default:
-      title = "No petition for war";
-      detail = "A majority of families can call for action.";
+      title = std::string(i18n::tr("No petition for war"));
+      detail = std::string(i18n::tr("A majority of families can call for action."));
       break;
     }
   }
@@ -266,9 +268,9 @@ void Council::warBanner() {
           follow = false;
           centre(side().capital);
         },
-        detail + "     /     Defend the town");
+        i18n::trf("{}     /     Defend the town", detail));
   else if (latest >= 0)
-    hit(box, {}, terms + "   /   Manual orders still apply.");
+    hit(box, {}, i18n::trf("{}   /   Manual orders still apply.", terms));
   else if (c.rival >= 0 && c.stage != WarStage::Recover)
     hit(
         box,
@@ -276,7 +278,7 @@ void Council::warBanner() {
           follow = false;
           centre(p);
         },
-        format("{}   /   Locate the last known site", title));
+        i18n::trf("{}   /   Locate the last known site", title));
 }
 
 int Council::warIssue() const {
@@ -297,7 +299,7 @@ void Council::war(const WatchReport &watchReport) {
   const int issue = warIssue();
   g.label(42, 298, "TOWN STORES");
   const auto hungry=t.hungryHomes();
-  g.text(391, 298, hungry?format("{} of {} homes going hungry",hungry,t.families.size()):"Select a good to trade",
+  g.text(391, 298, hungry?i18n::trf("{} of {} homes going hungry",hungry,t.families.size()):std::string(i18n::tr("Select a good to trade")),
          hungry?red:muted,Font::Tiny,Aln::Right);
   if(hungry)hit({187,284,204,24},[this]{openFamily(0);},
      "These households have missed at least two meals and have no food in the pantry.");
@@ -313,9 +315,9 @@ void Council::war(const WatchReport &watchReport) {
       g.border(tile, gold, .8f);
     g.portrait(int(item), {tile.x + 24, tile.y + 24}, 41);
     g.text(tile.x + 50, tile.y + 15, name(item), chosen ? gold : cream, Font::Bold);
-    const auto balance = gap                        ? format("{} short", gap)
-                         : d.available < d.required ? format("{} due", d.arriving)
-                                                    : format("{} in stores", held);
+    const auto balance = gap                        ? i18n::trf("{} short", gap)
+                         : d.available < d.required ? i18n::trf("{} due", d.arriving)
+                                                    : i18n::trf("{} in stores", held);
     g.text(tile.x + 50, tile.y + 34, fit(balance, 114, Font::Tiny),
            gap                        ? red
            : d.available < d.required ? gold
@@ -330,7 +332,7 @@ void Council::war(const WatchReport &watchReport) {
           good = item;
           setPage(Page::Market);
         },
-        format("{} needed, {} held, {} due. Household pressure {}%. Open market.", d.required, held,
+        i18n::trf("{} needed, {} held, {} due. Household pressure {}%. Open market.", d.required, held,
                d.arriving, d.pressure));
   }
   if (!raidTerms())
@@ -369,16 +371,16 @@ bool Council::raidTerms() {
   const auto rival = townName(world(), attacker);
   const auto demand = format("{} {}", notice.quantity, commodity(notice.good));
   const int seconds = notice.secondsLeft(world().tick);
-  const auto headingText = format("{} {}", offer.confirming ? "Reserve for" : "Terms with", rival);
+  const auto headingText = i18n::trf(offer.confirming ? "Reserve for {}" : "Terms with {}", rival);
   g.text(42, 439, fit(headingText, count > 1 ? 177.f : 268.f), cream, Font::Bold);
   hit({42, 424, count > 1 ? 177.f : 268.f, 28}, {},
-      format("{} asks for {} from town stores", rival, demand));
+      i18n::trf("{} asks for {} from town stores", rival, demand));
   if (count > 1)
     button(
         {224, 425, 84, 27}, format("{} / {}   >", pos + 1, count),
         [this, next = candidates[(pos + 1) % count]] { offer = {next, {}, false}; }, false,
         "Review the next demand");
-  g.text(391, 439, format("{} s left", seconds), seconds <= 5 ? red : gold, Font::Tiny, Aln::Right);
+  g.text(391, 439, i18n::trf("{} s left", seconds), seconds <= 5 ? red : gold, Font::Tiny, Aln::Right);
 
   // A new host snapshot may have arrived since this hit box was drawn.
   const auto current = [this, attacker, notice] {
@@ -391,7 +393,7 @@ bool Council::raidTerms() {
   if (offer.confirming) {
     button(left, "Cancel", [this] { offer.confirming = false; }, false, "Keep these goods in stores   Esc");
     button(
-        {221, 457, 170, 39}, format("Confirm {}", demand),
+        {221, 457, 170, 39}, i18n::trf("Confirm {}", demand),
         [this, attacker, notice, current] {
           if (!offer.confirming || !current())
             return;
@@ -400,22 +402,22 @@ bool Council::raidTerms() {
           order.serial = notice.tick;
           command(order);
         },
-        true, format("Reserve {} from town stores for {}. Their envoys will collect.", demand, rival));
+        true, i18n::trf("Reserve {} from town stores for {}. Their envoys will collect.", demand, rival));
   } else {
     button(
-        left, format("Offer {}", demand),
+        left, i18n::trf("Offer {}", demand),
         [this, current] {
           if (current())
             offer.confirming = true;
         },
         false,
-        enough ? format("Review terms with {} before reserving goods", rival)
-               : "Only goods in town stores can be offered",
+        enough ? i18n::trf("Review terms with {} before reserving goods", rival)
+               : std::string(i18n::tr("Only goods in town stores can be offered")),
         enough);
-    g.text(222, 466, format("{} in town stores", stock), cream, Font::Tiny);
+    g.text(222, 466, i18n::trf("{} in town stores", stock), cream, Font::Tiny);
     g.text(222, 485,
-           enough ? format("{} would remain", stock - notice.quantity)
-                  : format("{} more needed", notice.quantity - stock),
+           enough ? i18n::trf("{} would remain", stock - notice.quantity)
+                  : i18n::trf("{} more needed", notice.quantity - stock),
            enough ? muted : red, Font::Tiny);
   }
   return true;
@@ -433,15 +435,15 @@ void Council::householdVotes(int issue) {
     if (homes.has(mouse))
       g.rect(homes, blue, .8f);
     g.mark(Mark::House, {59, 460}, 29, gold);
-    g.text(84, 447, format("{} households", families), cream, Font::Bold);
+    g.text(84, 447, i18n::trf("{} households", families), cream, Font::Bold);
     g.text(388, 447, "View homes", gold, Font::Tiny, Aln::Right);
-    g.text(84, 473, format("{} must back a petition for war.", majority), muted, Font::Tiny);
+    g.text(84, 473, i18n::trf("{} must back a petition for war.", majority), muted, Font::Tiny);
     hit(homes, [this] { openFamily(0); }, "See what each household needs");
     return;
   }
   g.text(42, 437,
-         vote ? format("{} of {} back war over {}", support, families, commodity(warGoods[issue]))
-              : "Household votes",
+         vote ? i18n::trf("{} of {} back war over {}", support, families, commodity(warGoods[issue]))
+              : std::string(i18n::tr("Household votes")),
          vote && cause->majority(families) ? gold : cream, Font::Bold);
   hit({42, 424, 349, 75}, [this] { openFamily(0); }, "Inspect household supplies and support for war");
   // Give each early household its own vote and direct link. Switch to a
@@ -456,9 +458,9 @@ void Council::householdVotes(int issue) {
       g.mark(Mark::House, home.centre(), 19, pressure >= warSupport ? gold : pressure ? brass : dim);
       hit(
           home, [this, id = f.id] { openFamily(id); },
-          vote ? format("Family {}   /   {}% pressure   /   {}", f.id, pressure,
-                        pressure >= warSupport ? "Supports war" : "No vote for war")
-               : format("Inspect family {}", f.id));
+          vote ? i18n::trf("Family {}   /   {}% pressure   /   {}", f.id, pressure,
+                        i18n::tr(pressure >= warSupport ? "Supports war" : "No vote for war"))
+               : i18n::trf("Inspect family {}", f.id));
     }
   } else if (families) {
     const float unit = 224.f / families;
@@ -468,13 +470,13 @@ void Council::householdVotes(int issue) {
   }
   if (families) {
     const bool passed = vote && cause->majority(families);
-    const auto tally = passed ? std::string("Vote passed") : format("{} to pass", majority);
+    const auto tally = passed ? std::string(i18n::tr("Vote passed")) : i18n::trf("{} to pass", majority);
     g.text(391, 461, tally, passed ? green : muted, Font::Tiny, Aln::Right);
   }
   g.text(42, 486,
-         vote ? format("{} held    {} on the way    {} needed", cause->available, cause->arriving,
+         vote ? i18n::trf("{} held    {} on the way    {} needed", cause->available, cause->arriving,
                        cause->required)
-              : "Select a home to see what the family needs.",
+              : std::string(i18n::tr("Select a home to see what the family needs.")),
          muted, Font::Tiny);
 }
 
@@ -515,19 +517,19 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
         },
         "Last known position of the rival store");
   } else if (c.stage == WarStage::Recover && c.until > world().tick)
-    g.text(391, 525, format("{} s to regroup", (c.until - world().tick + tickRate - 1) / tickRate), muted,
+    g.text(391, 525, i18n::trf("{} s to regroup", (c.until - world().tick + tickRate - 1) / tickRate), muted,
            Font::Tiny, Aln::Right);
   const int ready = std::max(0, c.ready - c.reserve);
   const int training = watchReport.guards.training + watchReport.archers.training;
   const std::string strength =
-      envoys ? format("{} {}    /    {} ready at home", c.away, c.away == 1 ? "envoy" : "envoys", c.ready)
-      : c.active() ? format("{} of {} out    /    {} ready at home", c.away, c.sent, c.ready)
+      envoys ? i18n::trf("{} {}    /    {} ready at home", c.away, i18n::tr(c.away == 1 ? "envoy" : "envoys"), c.ready)
+      : c.active() ? i18n::trf("{} of {} out    /    {} ready at home", c.away, c.sent, c.ready)
       : c.threatened()
-          ? format("{} serving    /    {} responding", watchReport.soldiers(), watchReport.responders)
-      : c.ready                ? format("{} can march    /    {} on home duty", ready, c.reserve)
-      : training               ? format("{} in training", training)
-      : watchReport.soldiers() ? "No soldiers ready to march"
-                               : "No soldiers on duty";
+          ? i18n::trf("{} serving    /    {} responding", watchReport.soldiers(), watchReport.responders)
+      : c.ready                ? i18n::trf("{} can march    /    {} on home duty", ready, c.reserve)
+      : training               ? i18n::trf("{} in training", training)
+      : watchReport.soldiers() ? std::string(i18n::tr("No soldiers ready to march"))
+                               : std::string(i18n::tr("No soldiers on duty"));
   g.mark(envoys ? Mark::Laurel : Mark::Helmet, {54, 550}, 24);
   g.text(77, 550, fit(strength, 314), cream, Font::Bold);
   hit(
@@ -546,28 +548,28 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
   if (!c.active() && !c.threatened()) {
     if (c.block == WarBlock::Funds) {
       const int funded = side().stock[0] + side().stock[3] / WarCouncil::marchPay;
-      guidance = format("Supplies cover {} of {} soldiers.", std::min(funded, c.minimum), c.minimum);
+      guidance = i18n::trf("Supplies cover {} of {} soldiers.", std::min(funded, c.minimum), c.minimum);
     } else if (c.block == WarBlock::Troops && c.rival >= 0 && ready < c.minimum)
-      guidance = format("Need {} more to march after guarding home.", c.minimum - ready);
+      guidance = i18n::trf("Need {} more to march after guarding home.", c.minimum - ready);
     else if (c.block == WarBlock::None && c.stage == WarStage::Peace) {
       if (watchReport.overdue)
-        guidance = format("{} unpaid. Settle wages before marching.", watchReport.overdue);
+        guidance = i18n::trf("{} unpaid. Settle wages before marching.", watchReport.overdue);
       else if (training && c.ready)
-        guidance = format("{} in training at home.", training);
+        guidance = i18n::trf("{} in training at home.", training);
       else if (training)
-        guidance = "Recruits must finish training before marching.";
+        guidance = std::string(i18n::tr("Recruits must finish training before marching."));
       else if (!watchReport.soldiers())
-        guidance = "Choose Staffing to recruit a standing watch.";
+        guidance = std::string(i18n::tr("Choose Staffing to recruit a standing watch."));
       else if (c.ready && !ready)
-        guidance = "Recruit more soldiers before sending a scout.";
+        guidance = std::string(i18n::tr("Recruit more soldiers before sending a scout."));
     }
   }
   if (offer.attacker >= 0)
     g.text(42, 576, "If collection fails, the goods return to stores.", muted, Font::Tiny);
   else if (report)
     g.text(42, 576,
-           format("{} {} last seen    /    Minimum force {}", c.observed,
-                  c.observed == 1 ? "defender" : "defenders", c.minimum),
+           i18n::trf("{} {} last seen    /    Minimum force {}", c.observed,
+                  i18n::tr(c.observed == 1 ? "defender" : "defenders"), c.minimum),
            muted, Font::Tiny);
   else
     g.text(42, 576, fit(guidance, 349, Font::Tiny), hintColour, Font::Tiny);
@@ -616,9 +618,9 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
                     : "Set guard strength and protect a priority building");
   } else {
     const auto rival = !recall && !scout ? townName(world(), c.rival) : std::string{};
-    std::string caption = recall ? "Recall" : scout ? "Send scout" : "Attack " + rival;
+    std::string caption = recall ? std::string(i18n::tr("Recall")) : scout ? std::string(i18n::tr("Send scout")) : i18n::trf("Attack {}", rival);
     if (g.length(caption, Font::Bold) > action.w - 10)
-      caption = "Approve war";
+      caption = std::string(i18n::tr("Approve war"));
     button(
         action, caption,
         [this, recall, serial = c.serial] {
@@ -627,9 +629,9 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
           command(order);
         },
         true,
-        recall  ? "End this expedition and bring the watch home."
-        : scout ? "Send one soldier to look for supplies. You decide whether to declare war."
-                : format("Authorise war against {} over {} when the force is ready.", rival,
+        recall  ? std::string(i18n::tr("End this expedition and bring the watch home."))
+        : scout ? std::string(i18n::tr("Send one soldier to look for supplies. You decide whether to declare war."))
+                : i18n::trf("Authorise war against {} over {} when the force is ready.", rival,
                          commodity(c.reason)));
   }
   button(
@@ -646,12 +648,12 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
   for(const auto& r:t.adults)owed+=r.marchOwed;
   const bool unpaid=owed>0&&offer.attacker<0;
   g.text(216, 771,
-         offer.attacker >= 0 ? "Only this raid ends. Other orders stay in force."
-         : unpaid ? format("The town owes its volunteers {} coins.",owed)
-         : defend            ? "Select the watch under Roster to command it."
-         : scout ? "One scout goes. The rest of the watch stays home."
-         : t.famine() ? "Hungry families may volunteer with their own arms."
-                 : format("Each soldier costs one ration or {} coins to send.", WarCouncil::marchPay),
+         offer.attacker >= 0 ? std::string(i18n::tr("Only this raid ends. Other orders stay in force."))
+         : unpaid ? i18n::trf("The town owes its volunteers {} coins.",owed)
+         : defend            ? std::string(i18n::tr("Select the watch under Roster to command it."))
+         : scout ? std::string(i18n::tr("One scout goes. The rest of the watch stays home."))
+         : t.famine() ? std::string(i18n::tr("Hungry families may volunteer with their own arms."))
+                 : i18n::trf("Each soldier costs one ration or {} coins to send.", WarCouncil::marchPay),
          unpaid?gold:muted, Font::Tiny, Aln::Middle);
   if(unpaid)hit({42,758,349,25},[this]{setPage(Page::Accounts);},
      "March pay comes from the next town income. Open the accounts.");

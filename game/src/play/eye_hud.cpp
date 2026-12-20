@@ -2,6 +2,7 @@
 #include "counter.hpp"
 #include "hand_prompt.hpp"
 #include "rts/homes.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -42,7 +43,7 @@ void Council::eyeHud() {
     g.fade({0, 0, g.width, 111}, 0x070d12, .62f, true, false);
     g.fade({0, g.height - 192, g.width, 192}, 0x03090e, .82f, true, true);
     g.mark(home ? Mark::House : Mark::Castle, {mid, 39}, 25, gold);
-    title(mid, 72, home ? "Resting at home" : format("Sheltered in {}", objectName(b.kind)), cream);
+    title(mid, 72, home ? std::string(i18n::tr("Resting at home")) : i18n::trf("Sheltered in {}", objectName(b.kind)), cream);
     bar(mid - 232, low - 26, 206, float(u.hp) / u.maxHp, 0x842e27, 0xe67751, true);
     bar(mid + 26, low - 26, 206, float(state.stamina) / drive::full, 0x326952, 0x86cd99);
     title(mid, low - 48, residentName(u.id), cream, Font::Bold);
@@ -146,8 +147,8 @@ void Council::eyeHud() {
       g.text(left + 18, top + 79, a.label, cream, Font::Label);
       left += 42 + g.length(a.label, Font::Label);
     }
-    const auto help = card.count > 1 ? format("Wheel   {} / {}       R   Close", card.index + 1, card.count)
-                                     : "R   Close";
+    const auto help = card.count > 1 ? i18n::trf("Wheel   {} / {}       R   Close", card.index + 1, card.count)
+                                     : std::string(i18n::tr("R   Close"));
     const bool moved = recent && state.result == Result::Exchanged;
     title(mid, top + 101, moved ? "Transferred" : help, moved ? green : muted, Font::Tiny);
   } else if (session.paused)
@@ -179,7 +180,7 @@ void Council::eyeHud() {
     const auto aimed = focusAt(w, u, lens.yaw, lens.pitch, 3.f);
     prompt = handPrompt(w, town(), u, aimed);
     if (!town().hero.outlaw && recent && state.result == Result::Unavailable && aimed.ready() &&
-        prompt.caption.starts_with("Hold E"))
+        (prompt.caption.starts_with("Hold E") || prompt.caption.starts_with(i18n::tr("Hold E"))))
       prompt.caption = "No funded work available here";
     if (recent && state.result == Result::Unavailable && !aimed.site)
       prompt.caption = "Move closer and face the work site";
@@ -207,18 +208,18 @@ void Council::eyeHud() {
   g.ring({mid, low + 3}, 23, 23, brass);
   g.mark(ranged ? Mark::Aim : soldier ? Mark::Helmet : Mark::Person, {mid, low + 3}, 23, gold);
   title(mid - 144, low - 17, residentName(u.id), cream, Font::Bold);
-  std::string equipment = u.levy && u.bare() ? "Bare hands" : objectName(u.kind);
+  std::string equipment = u.levy && u.bare() ? std::string(i18n::tr("Bare hands")) : objectName(u.kind);
   if (u.arms.weapon != Resource::Count) {
-    equipment = name(u.arms.weapon);
+    equipment = std::string(i18n::tr(name(u.arms.weapon)));
     if (stone)
       equipment += format("   x{}", int(u.stones));
     if (u.shield())
-      equipment += " & shield";
+      equipment = i18n::trf("{} & shield", equipment);
     if (protective(u.arms.coat))
-      equipment += format("  /  {}", name(u.arms.coat));
+      equipment += format("  /  {}", i18n::tr(name(u.arms.coat)));
   }
   title(mid + 144, low - 17,
-        u.load ? format("{} {}   /   {}", u.load, name(u.cargo), town().hero.outlaw?"Spoils":goodsOwner(r)) : equipment,
+        u.load ? format("{} {}   /   {}", u.load, i18n::tr(name(u.cargo)), town().hero.outlaw?std::string(i18n::tr("Spoils")):goodsOwner(r)) : equipment,
         cream, Font::Bold);
   if (viewControl.elapsed() < 9.f) {
     std::string_view action = delivery ? "Follow the gold marker    /    E   Deliver"
@@ -229,7 +230,7 @@ void Council::eyeHud() {
                               : soldier
                                   ? "Click to strike    /    Hold for power    /    Right click to block"
                                   : "E   Town work    /    F   Private    /    R   Inspect";
-    title(mid, g.height - 18, format("Shift   Run       {}       V   {}", action,heroMode()?"Map":"Town"), cream, Font::Tiny,
+    title(mid, g.height - 18, i18n::trf("Shift   Run       {}       V   {}", i18n::tr(action), i18n::tr(heroMode()?"Map":"Town")), cream, Font::Tiny,
           1 - ease((viewControl.elapsed() - 7.f) / 2));
   }
 }

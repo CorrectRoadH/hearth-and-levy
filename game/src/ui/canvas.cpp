@@ -228,7 +228,7 @@ void Canvas::portrait(int tile,Point p,float size,float alpha){
   if(sheet.empty()||tile<0||tile>=sheetColumns*sheetRows)return;
   stamp({p.x-size/2,p.z-size/2,size,size},{float(tile%sheetColumns*tileSize),float(tile/sheetColumns*tileSize),-tileSize,tileSize},0xffffff,alpha);
 }
-float Canvas::length(std::string_view s,Font f,float spacing)const{
+float Canvas::lengthRaw(std::string_view s,Font f,float spacing)const{
   float w=0;
   int count=0;
   for(size_t i=0;i<s.size();){
@@ -238,8 +238,11 @@ float Canvas::length(std::string_view s,Font f,float spacing)const{
   }
   return count?w-spacing:0;
 }
-void Canvas::text(float x,float y,std::string_view str,Colour c,Font f,Aln a,float spacing,float alpha){
-  if(a!=Aln::Left)x-=length(str,f,spacing)*(a==Aln::Right?1:.5f);
+float Canvas::length(std::string_view s,Font f,float spacing)const{
+  return lengthRaw(i18n::tr(s),f,spacing);
+}
+void Canvas::textRaw(float x,float y,std::string_view str,Colour c,Font f,Aln a,float spacing,float alpha){
+  if(a!=Aln::Left)x-=lengthRaw(str,f,spacing)*(a==Aln::Right?1:.5f);
   for(size_t i=0;i<str.size();){
     uint32_t cp=i18n::decodeUtf8(str,i);
     auto g=glyphFor(f,cp);
@@ -248,7 +251,10 @@ void Canvas::text(float x,float y,std::string_view str,Colour c,Font f,Aln a,flo
     x+=w+spacing;
   }
 }
-void Canvas::label(float x,float y,std::string_view str,Colour c,Aln a){text(x,y,i18n::tr(str),c,Font::Label,a,1.65f);}
+void Canvas::text(float x,float y,std::string_view str,Colour c,Font f,Aln a,float spacing,float alpha){
+  textRaw(x,y,i18n::tr(str),c,f,a,spacing,alpha);
+}
+void Canvas::label(float x,float y,std::string_view str,Colour c,Aln a){text(x,y,str,c,Font::Label,a,1.65f);}
 
 void Canvas::fog(const Screen& s,const uint8_t* pixels,int side){
   // Smooth just the visible boundary in world space before projection.

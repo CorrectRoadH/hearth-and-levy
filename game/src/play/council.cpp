@@ -89,9 +89,10 @@ std::string Council::objectName(Kind k)const{
   }
 }
 std::string Council::fit(std::string text,float width,Font font)const{
-  if(g.length(text,font)<=width)return text;
-  width-=g.length("...",font);
-  while(!text.empty()&&g.length(text,font)>width)i18n::popUtf8(text);
+  text=std::string(i18n::tr(text));
+  if(g.lengthRaw(text,font)<=width)return text;
+  width-=g.lengthRaw("...",font);
+  while(!text.empty()&&g.lengthRaw(text,font)>width)i18n::popUtf8(text);
   return text+"...";
 }
 void Council::panel(Box b,bool raised){g.panel(b,raised);surfaces.push_back(b);}

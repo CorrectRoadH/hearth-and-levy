@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -18,7 +19,7 @@ std::string Council::activity(const Resident& r,const Object& u)const{
     if(u.order.task==Task::AttackMove)return "Advancing";
     if(u.order.task==Task::Patrol)return "Patrolling";
     if(u.levy){
-      if(u.arms.weapon==Resource::Pebble)return format("Thrower   {} left",u.stones);
+      if(u.arms.weapon==Resource::Pebble)return i18n::trf("Thrower   {} left",u.stones);
       if(u.arms.weapon==Resource::Stick)return "Club militia";
       if(!weapon(u.arms.weapon))return "Unarmed militia";
       return "On militia duty";
@@ -41,20 +42,20 @@ std::string Council::activity(const Resident& r,const Object& u)const{
 std::string Council::goodsOwner(const Resident& r)const{
   auto& a=r.agreement;
   if(a.personal())return residentName(r.id);
-  if(a.client)return format("Family {}",a.client);
-  if(a.share)return r.job==Job::Cook?"Town & family":"Town & worker";
-  if(a.publicWork())return "Town stores";
+  if(a.client)return i18n::trf("Family {}",a.client);
+  if(a.share)return std::string(i18n::tr(r.job==Job::Cook?"Town & family":"Town & worker"));
+  if(a.publicWork())return std::string(i18n::tr("Town stores"));
   auto& v=r.visit;
   if(v.active()){
-    if(v.action==Allocation::Restock&&v.buyer)return format("Family {}",v.buyer);
+    if(v.action==Allocation::Restock&&v.buyer)return i18n::trf("Family {}",v.buyer);
     switch(v.action){
-      case Allocation::Grant:case Allocation::ProvisionHome:return "Town stores";
-      case Allocation::Restock:case Allocation::Buy:return "Held for family";
+      case Allocation::Grant:case Allocation::ProvisionHome:return std::string(i18n::tr("Town stores"));
+      case Allocation::Restock:case Allocation::Buy:return std::string(i18n::tr("Held for family"));
       case Allocation::Sell:case Allocation::Neighbour:case Allocation::Deposit:return residentName(r.id);
-      default:return format("Family {}",town().families[r.family].id);
+      default:return i18n::trf("Family {}",town().families[r.family].id);
     }
   }
-  if(military(world().objects[r.id].kind))return r.privateWeapon()?"Personal weapon":"Town weapon";
+  if(military(world().objects[r.id].kind))return std::string(i18n::tr(r.privateWeapon()?"Personal weapon":"Town weapon"));
   return "-";
 }
 void Council::overview(){
@@ -64,7 +65,7 @@ void Council::overview(){
   const auto* incumbent=t.find(t.leader.resident);
   heading(leading?"Town leader":"Town overview",leading?Mark::Laurel:Mark::Castle,leading&&!incumbent?576.f:701.f);
   button({42,177,170,33},"Overview",[this]{setPage(Page::Town);},!leading,"Town needs and errands   1");
-  button({221,177,170,33},incumbent?"Leader   "+residentName(incumbent->id):"Appoint leader",
+  button({221,177,170,33},incumbent?i18n::trf("Leader   {}",residentName(incumbent->id)):std::string(i18n::tr("Appoint leader")),
     [this]{setPage(Page::Leader);},leading,"Choose a leader, goals, incentives, taxes and penalties");
   if(leading){leadership();return;}
   int children=0,housed=0,hungry=0,uneasy=0;
@@ -79,15 +80,15 @@ void Council::overview(){
     guard+=military(w.objects[r.id].kind);
   }
   g.label(42,233,"HOUSEHOLDS");
-  label(259,"Residents",format("{} adults   /   {} {}",t.adults.size(),children,children==1?"child":"children"));
-  label(283,"Families housed",format("{} of {}",housed,t.families.size()),housed==int(t.families.size())?green:gold);
-  label(307,"Missing meals",format("{} families",hungry),hungry?red:green);
-  label(331,"Fear of raids",uneasy?format("{} families",uneasy):"Calm",uneasy?red:green);
+  label(259,"Residents",i18n::trf("{} adults   /   {} {}",t.adults.size(),children,i18n::tr(children==1?"child":"children")));
+  label(283,"Families housed",i18n::trf("{} of {}",housed,t.families.size()),housed==int(t.families.size())?green:gold);
+  label(307,"Missing meals",i18n::trf("{} families",hungry),hungry?red:green);
+  label(331,"Fear of raids",uneasy?i18n::trf("{} families",uneasy):std::string(i18n::tr("Calm")),uneasy?red:green);
   divider(352);
   g.label(42,374,"WORK TODAY");
-  label(400,"Public work",format("{} paid   /   {} civic",paid,civic));
+  label(400,"Public work",i18n::trf("{} paid   /   {} civic",paid,civic));
   label(425,"Personal & private orders",std::to_string(privateWork));
-  label(450,"Trained defenders",format("{}    /    {} responding",guard,t.watchReport(w,session.local).responders));
+  label(450,"Trained defenders",i18n::trf("{}    /    {} responding",guard,t.watchReport(w,session.local).responders));
   hit({42,438,349,25},[this]{roster=true;setPage(Page::Watch);},"Inspect the watch roster");
   divider(472);
   int siteId=0;
@@ -97,7 +98,7 @@ void Council::overview(){
   }
   g.label(42,496,siteId?"UNDER CONSTRUCTION":"TOWN PRIORITY");
   if(incumbent){
-    g.text(391,496,format("Trust {}%",t.leader.trust),t.leader.trust<40?red:gold,Font::Tiny,Aln::Right);
+    g.text(391,496,i18n::trf("Trust {}%",t.leader.trust),t.leader.trust<40?red:gold,Font::Tiny,Aln::Right);
     hit({285,481,106,28},[this]{setPage(Page::Leader);},"Review trust and the daily goal");
   }
   if(siteId){
@@ -108,7 +109,7 @@ void Council::overview(){
   }else{
     Resource highest=Resource::Food;
     for(auto item:goods)if(t.market.wanted[item]>t.market.wanted[highest])highest=item;
-    if(int missing=t.market.wanted[highest])label(537,"Largest shortage",format("{} {}",missing,name(highest)),gold);
+    if(int missing=t.market.wanted[highest])label(537,"Largest shortage",format("{} {}",missing,i18n::tr(name(highest))),gold);
     else label(537,"Stores","Targets met",green);
   }
   g.text(42,584,name(t.charter),gold,Font::Body);
@@ -143,14 +144,14 @@ void Council::work(){
     Job j=Job(i);
     int base=j==Job::Build?1:j==Job::Trade?3:2;
     g.text(42,y,name(j),cream,Font::Bold);
-    g.text(208,y,format("{} coin{}",base+t.bonus[i],base+t.bonus[i]==1?"":"s"),gold,Font::Body,Aln::Middle);
+    g.text(208,y,i18n::trf(base+t.bonus[i]==1?"{} coin":"{} coins",base+t.bonus[i]),gold,Font::Body,Aln::Middle);
     auto alter=[this,i](int delta){command({Verb::Pledge,i,std::clamp(town().bonus[i]+delta,0,5)});};
     stepper({276,y-14,115,28},std::to_string(t.bonus[i]),[alter]{alter(-1);},[alter]{alter(1);});
   }
   button({42,673,169,32},"Town & watch",[this]{workGroup=0;},!workGroup);
   button({222,673,169,32},"Farms & crafts",[this]{workGroup=1;},workGroup);
   divider(713);
-  label(733,"Reserved by the town",format("{} coins   /   {} meals",t.heldCoins,t.heldMeals));
+  label(733,"Reserved by the town",i18n::trf("{} coins   /   {} meals",t.heldCoins,t.heldMeals));
   g.text(42,763,"Bonuses attract workers to new contracts.",muted,Font::Tiny);
 }
 } // namespace battle::rts

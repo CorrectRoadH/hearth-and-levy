@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 namespace battle::rts {
 using namespace ink;
 using std::format;
@@ -16,7 +17,7 @@ void Council::relations(){
   if(std::ranges::find(others,borderSeat)==others.end())borderSeat=others.front();
   auto townName=[&](int i){
     const auto& seat=w.config.slots[i];
-    return seat.name.empty()?format("{} {}",name(seat.faction),i+1):seat.name;
+    return seat.name.empty()?format("{} {}",i18n::tr(name(seat.faction)),i+1):seat.name;
   };
   float stride=354.f/float(others.size());
   for(int i=0;i<int(others.size());++i){
@@ -51,15 +52,15 @@ void Council::relations(){
   g.text(42,464,!signedPact?"Sign a pact to allow civilian travel.":link.policy==Travel::Stay?
       "No visitors. Caravans can still trade.":link.policy==Travel::Visit?
       "Visitors shop, meet neighbours and return home.":"Both towns must allow a permanent move.",muted,Font::Tiny);
-  label(500,"Market visits",format("{} trips   /   {} purchases",link.visits,link.purchases));
-  label(529,"New neighbours",format("{} arrived   /   {} left",link.arrivals,link.moved));
+  label(500,"Market visits",i18n::trf("{} trips   /   {} purchases",link.visits,link.purchases));
+  label(529,"New neighbours",i18n::trf("{} arrived   /   {} left",link.arrivals,link.moved));
   divider(551);
   const auto& report=t.survey;
   g.label(42,575,"LAST SCOUT REPORT");
   if(report.returned){
-    const auto place=report.site!=Kind::Count?objectName(report.site):"Road";
+    const auto place=report.site!=Kind::Count?objectName(report.site):std::string(i18n::tr("Road"));
     const int since=(w.tick-report.observed)/tickRate;
-    g.text(42,605,fit(format("{}   /   {} hostile   /   {} s ago",place,report.hostiles,since),348),cream,Font::Bold);
+    g.text(42,605,fit(i18n::trf("{}   /   {} hostile   /   {} s ago",place,report.hostiles,since),348),cream,Font::Bold);
     button({42,629,349,36},report.turnedBack?"Locate last contact":"View reported position",[this,p=report.point]{centre(p);},
            false,"See where the scout observed this. Current visibility still applies.");
   }else{
@@ -92,14 +93,14 @@ void Council::justice(){
   const auto cursor=int(pos-cases.begin()),count=int(cases.size()),id=*pos;
   const auto& r=*t.find(id);
   const auto& f=t.families[r.family];
-  stepper({42,222,349,38},format("{}   /   Household {}",residentName(id),f.id),
+  stepper({42,222,349,38},i18n::trf("{}   /   Household {}",residentName(id),f.id),
      [this,prev=cases[(cursor+count-1)%count]]{caseId=prev;confirmExile=0;},
      [this,next=cases[(cursor+1)%count]]{caseId=next;confirmExile=0;});
   label(295,"Offences",std::to_string(r.offences));
-  label(326,"Debt",format("{} coins",r.debt),r.debt?red:cream);
-  label(357,"Payment due",!r.debt?"Settled":world().tick>=r.deadline?"Overdue":
-        format("In {} s",1+(r.deadline-world().tick)/tickRate),r.debt&&world().tick>=r.deadline?red:cream);
-  label(388,"Savings",format("{} personal   /   {} family",r.pocket,f.coins));
+  label(326,"Debt",i18n::trf("{} coins",r.debt),r.debt?red:cream);
+  label(357,"Payment due",!r.debt?std::string(i18n::tr("Settled")):world().tick>=r.deadline?std::string(i18n::tr("Overdue")):
+        i18n::trf("In {} s",1+(r.deadline-world().tick)/tickRate),r.debt&&world().tick>=r.deadline?red:cream);
+  label(388,"Savings",i18n::trf("{} personal   /   {} family",r.pocket,f.coins));
   label(419,"Family trust",format("{} / 100",f.civic.trust));
   divider(441);
   auto rule=[this,id](Justice action){

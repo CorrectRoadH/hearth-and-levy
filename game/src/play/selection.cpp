@@ -165,23 +165,23 @@ void Council::selectionCard(){
   };
   if(!own&&o.owner>=0){
     icon=Mark::Shield;
-    detail=format("{}    {} / {} HP",bandit(o.owner)?"Outlaws":name(w.faction(o.owner)),o.hp,o.maxHp);
+    detail=i18n::trf("{}    {} / {} HP",i18n::tr(bandit(o.owner)?"Outlaws":name(w.faction(o.owner))),o.hp,o.maxHp);
     primary="Inspect";action=where;
     other="War council";second=openPage(Page::War);
   }else if(auto* r=t.find(o.id)){
     title=residentName(o.id);
     icon=military(o.kind)?Mark::Helmet:Mark::Person;
     const auto& f=t.families[r->family];
-    detail=o.load?format("{} {} for {}",o.load,name(o.cargo),goodsOwner(*r)):
-        format("{}    {}",r->job==Job::Auto?objectName(o.kind):std::string(name(r->job)),
-          activity(*r,o));
-    if(o.inside&&o.inside==f.house)detail=format("At home    Household {}",f.id);
+    detail=o.load?i18n::trf("{} {} for {}",o.load,i18n::tr(name(o.cargo)),goodsOwner(*r)):
+        format("{}    {}",r->job==Job::Auto?objectName(o.kind):std::string(i18n::tr(name(r->job))),
+          i18n::tr(activity(*r,o)));
+    if(o.inside&&o.inside==f.house)detail=i18n::trf("At home    Household {}",f.id);
     primary="Details";action=openPage(Page::Residents);
     other="Field orders";second=openPage(Page::Orders);
   }else if(o.owner<0){
     icon=Mark::Flag;
     if(resource(o.kind)){
-      detail=format("{} left to gather",o.amount);
+      detail=i18n::trf("{} left to gather",o.amount);
       if(o.kind==Kind::Ore&&!w.count(session.local,Kind::Depot,false)){
         primary="Plan mine";action=[this]{startPlan(Kind::Depot,true);};
       }else help("Send worker");
@@ -195,7 +195,7 @@ void Council::selectionCard(){
   }else if(!o.complete()){
     int hands=0;
     for(const auto& worker:t.adults)hands+=worker.workplace==o.id&&worker.job==Job::Build;
-    detail=format("{}% built    {} {}",int(o.progress()*100),hands,hands==1?"builder":"builders");
+    detail=i18n::trf("{}% built    {} {}",int(o.progress()*100),hands,i18n::tr(hands==1?"builder":"builders"));
     help("Send builder");
     other="Projects";second=openPage(Page::Projects);
   }else if(residence(o.kind)){
@@ -203,7 +203,7 @@ void Council::selectionCard(){
     auto* stock=t.chest(o.id);
     if(family!=t.families.end()){
       title=format("{} {}",objectName(o.kind),family->id);
-      detail=format("{} meals    {} wood    {} stored",family->pantry,family->firewood,stock?stock->used():0);
+      detail=i18n::trf("{} meals    {} wood    {} stored",family->pantry,family->firewood,stock?stock->used():0);
       primary="Household";action=[this,id=family->id]{openFamily(id);};
       other="Chest";second=[this,id=o.id]{stores(Store::Home,id);};
     }else{
@@ -212,31 +212,31 @@ void Council::selectionCard(){
       other="Projects";second=openPage(Page::Projects);
     }
   }else if(o.kind==Kind::Farm){
-    detail=o.field.empty()?"Ready for sowing":format("{}    {}",name(o.field.planted),
-      o.field.mature(w.tick)?format("{} to gather",o.amount):format("{}% grown",int(o.field.growth(w.tick)*100)));
+    detail=o.field.empty()?std::string(i18n::tr("Ready for sowing")):format("{}    {}",i18n::tr(name(o.field.planted)),
+      o.field.mature(w.tick)?i18n::trf("{} to gather",o.amount):i18n::trf("{}% grown",int(o.field.growth(w.tick)*100)));
     primary="Choose crop";action=[this,id=o.id]{plot=id;setPage(Page::Fields);};
     other="Stores";second=[this]{stores(Store::Town);};
   }else if(o.kind==Kind::Town){
     icon=Mark::Castle;
-    detail=format("{} households    {} adults",t.families.size(),t.adults.size());
+    detail=i18n::trf("{} households    {} adults",t.families.size(),t.adults.size());
     primary="Overview";action=openPage(Page::Town);
     other=t.leader.resident?"Leader":"Appoint leader";second=openPage(Page::Leader);
   }else if(o.kind==Kind::Wharf){
     const auto* boat=w.skiff(o.id);
-    detail=boat?format("{} landed   /   {} fish in the boat",boat->landed,boat->cargo):"Available landing";
+    detail=boat?i18n::trf("{} landed   /   {} fish in the boat",boat->landed,boat->cargo):std::string(i18n::tr("Available landing"));
     primary="Fishing";action=[this,id=o.id]{portId=id;setPage(Page::Docks);};
     other="Stores";second=[this]{stores(Store::Town);};
   }else if(o.kind==Kind::Armoury){
     icon=Mark::Helmet;
-    detail=format("{} swords   /   {} spears   /   {} bows",t.armoury[Resource::Sword],t.armoury[Resource::WarSpear],t.armoury[Resource::Bow]);
+    detail=i18n::trf("{} swords   /   {} spears   /   {} bows",t.armoury[Resource::Sword],t.armoury[Resource::WarSpear],t.armoury[Resource::Bow]);
     primary="Armoury";action=openPage(Page::Armoury);
     other="Militia";second=openPage(Page::Orders);
   }else if(o.kind==Kind::Market){
-    icon=Mark::Coin;detail=format("{} trips    {} earned",side().trips,side().earned);
+    icon=Mark::Coin;detail=i18n::trf("{} trips    {} earned",side().trips,side().earned);
     primary="Market";action=openPage(Page::Market);other="Trader";second=openPage(Page::Trader);
   }else if(fortification(o.kind)||o.kind==Kind::Tower||o.kind==Kind::Range||o.kind==Kind::Barracks){
-    icon=Mark::Shield;detail=format("{} / {} HP",o.hp,o.maxHp);
-    if(o.kind==Kind::Gate)detail+=o.gateOpen()?"    Open":"    Barred";
+    icon=Mark::Shield;detail=i18n::trf("{} / {} HP",o.hp,o.maxHp);
+    if(o.kind==Kind::Gate)detail+="    "+std::string(i18n::tr(o.gateOpen()?"Open":"Barred"));
     primary="Watch";action=[this]{roster=false;setPage(Page::Watch);};
     if(barrier(o.kind)){
       other="Extend";second=[this,k=o.kind]{startPlan(k,true);};
@@ -247,8 +247,8 @@ void Council::selectionCard(){
   }else{
     const bool textile=o.kind==Kind::Weaver||o.kind==Kind::Tannery||o.kind==Kind::Tailor||o.kind==Kind::Pasture;
     auto assigned=std::ranges::count(t.adults,o.id,&Resident::workplace);
-    detail=format("{} assigned    {} inside",assigned,o.sheltered.size());
-    if(o.kind==Kind::Pasture)detail=format("{} sheep    {} wool in stores",
+    detail=i18n::trf("{} assigned    {} inside",assigned,o.sheltered.size());
+    if(o.kind==Kind::Pasture)detail=i18n::trf("{} sheep    {} wool in stores",
        std::ranges::count(w.sheep,o.id,&Sheep::pen),t.textiles.stock[Resource::Wool]);
     primary="Work & pay";action=openPage(Page::Contracts);
     other=textile?"Clothing":"Market";second=openPage(textile?Page::Clothing:Page::Market);

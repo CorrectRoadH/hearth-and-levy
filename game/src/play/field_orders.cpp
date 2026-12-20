@@ -3,6 +3,7 @@
 #include "town/armoury.hpp"
 #include "town/perimeter.hpp"
 #include "town/siege.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -90,21 +91,21 @@ void Council::orders(){
   const Box banner{42,225,349,59};
   g.rect(banner,blue,.54f);
   g.mark(Mark::Flag,{67,244},23,brass);
-  const auto heading=n==1?residentName(selected.front()):n?format("{} selected",n):"Choose a group";
+  const auto heading=n==1?residentName(selected.front()):n?i18n::trf("{} selected",n):std::string(i18n::tr("Choose a group"));
   g.text(88,244,heading,cream,Font::Button);
-  if(n)g.text(376,244,format("{} armed",armed),gold,Font::Bold,Aln::Right);
-  g.text(57,268,n?format("{} civilians    /    {} militia    /    {} trained",n-trained-levied,levied,trained):
-      "Drag around people or choose a group above",muted,Font::Body);
+  if(n)g.text(376,244,i18n::trf("{} armed",armed),gold,Font::Bold,Aln::Right);
+  g.text(57,268,n?i18n::trf("{} civilians    /    {} militia    /    {} trained",n-trained-levied,levied,trained):
+      std::string(i18n::tr("Drag around people or choose a group above")),muted,Font::Body);
 
   button({42,291,221,38},"Raise militia   M",[this]{field(FieldOrder::Muster);},ready,
       "Leave work immediately. Bring personal arms and wait for your orders.",ready);
   button({269,291,122,38},"Stand down",[this]{field(FieldOrder::Release);},false,
       "Return borrowed equipment and resume ordinary life   R",ready);
-  g.text(42,345,working?format("Interrupting {} on duty can cost family trust.",working):
-      "Militia stay under your command until released.",working?red:muted,Font::Tiny);
+  g.text(42,345,working?i18n::trf("Interrupting {} on duty can cost family trust.",working):
+      std::string(i18n::tr("Militia stay under your command until released.")),working?red:muted,Font::Tiny);
   divider(359);
   g.label(42,378,"FIGHTING STYLE");
-  g.text(391,378,format("{} can train",eligible),muted,Font::Tiny,Aln::Right);
+  g.text(391,378,i18n::trf("{} can train",eligible),muted,Font::Tiny,Aln::Right);
   for(int i=0;i<3;++i){
     const auto role=std::array{FieldRole::Brawler,FieldRole::Club,FieldRole::Thrower}[i];
     const char* title=std::array{"Fists","Clubs","Stones"}[i];
@@ -145,12 +146,12 @@ void Council::orders(){
     button({42,512,349,31},"Plan an armoury to begin training",
         [this]{startPlan(Kind::Armoury,true);},true,"Build an armoury or the training yard for this role.");
   }else{
-    const auto status=preparing?format("{} collecting supplies. New orders interrupt.",preparing):
-        waiting||drilling?format("{} drilling    /    {} waiting for equipment",drilling,waiting):
-        styles[2]||throwers?format("Clubs {}     Throwers {}     Stones left {}",clubs,throwers,missiles):
-        clubs||styles[0]?format("Clubs {}     Unarmed {}     Other arms {}",clubs,n-armed,armed-clubs):
-        armed||scouts?format("Swords {}    Spears {}    Bows {}    Scouts {}",blades,spears,bows,scouts):
-        "One wood makes a club. One stone gives six throws.";
+    const auto status=preparing?i18n::trf("{} collecting supplies. New orders interrupt.",preparing):
+        waiting||drilling?i18n::trf("{} drilling    /    {} waiting for equipment",drilling,waiting):
+        styles[2]||throwers?i18n::trf("Clubs {}     Throwers {}     Stones left {}",clubs,throwers,missiles):
+        clubs||styles[0]?i18n::trf("Clubs {}     Unarmed {}     Other arms {}",clubs,n-armed,armed-clubs):
+        armed||scouts?i18n::trf("Swords {}    Spears {}    Bows {}    Scouts {}",blades,spears,bows,scouts):
+        std::string(i18n::tr("One wood makes a club. One stone gives six throws."));
     g.text(42,528,fit(status,349,Font::Tiny),waiting?gold:muted,Font::Tiny);
   }
   divider(546);
@@ -167,12 +168,13 @@ void Council::orders(){
     },i==1&&ready,hint,ready);
   }
   const auto perimeter=curtainProgress(world(),session.local);
-  const auto note=perimeter.total?format("{}   {} / {} built    {} gates",perimeter.extension?"Outer ward":"Perimeter",
-      perimeter.complete,perimeter.total,perimeter.gates):"Watch posts and patrol routes";
+  const auto note=perimeter.total?i18n::trf("{}   {} / {} built    {} gates",
+      i18n::tr(perimeter.extension?"Outer ward":"Perimeter"),
+      perimeter.complete,perimeter.total,perimeter.gates):std::string(i18n::tr("Watch posts and patrol routes"));
   if(station){
     auto& object=world().objects[station];
-    const auto caption=object.kind==Kind::Ram?format("Find ram     {} / {} HP",object.hp,object.maxHp):
-      format("Assembling ram     {} s left",(object.amount+tickRate-1)/tickRate);
+    const auto caption=object.kind==Kind::Ram?i18n::trf("Find ram     {} / {} HP",object.hp,object.maxHp):
+      i18n::trf("Assembling ram     {} s left",(object.amount+tickRate-1)/tickRate);
     button({42,669,349,36},caption,[this,station]{
       if(world().valid(station)){follow=false;centre(world().objects[station].p);}
     },true,"Select any crew member to move the ram. Stand down to disband its crew.");
@@ -183,8 +185,8 @@ void Council::orders(){
       if(!hall){startPlan(Kind::Armoury,true);return;}
       command({Verb::Train,int(Kind::Ram),0,{},selected});
     },capable,"A ram takes three selected soldiers at the armoury. Its crew stays on the town roll.",!hall||capable);
-    const auto costText=readyCrew<3?format("{} / 3 available soldiers",readyCrew):
-       format("{} wood   {} gold",bill[1],bill[3]);
+    const auto costText=readyCrew<3?i18n::trf("{} / 3 available soldiers",readyCrew):
+       i18n::trf("{} wood   {} gold",bill[1],bill[3]);
     g.text(391,687,costText,capable?cream:muted,Font::Tiny,Aln::Right);
   }else g.text(42,688,fit(note,349,Font::Body),muted,Font::Body);
   button({42,713,111,43},"Armoury",[this]{setPage(Page::Armoury);},false,"Buy, borrow or order a specific article");
@@ -205,7 +207,7 @@ void Council::armoury(){
   const bool hall=world().count(session.local,Kind::Armoury)>0;
   const bool market=world().count(session.local,Kind::Market)>0;
   g.label(42,239,"TOWN STOCK");
-  g.text(391,239,format("Purse {}   /   Family {} coins",r->pocket,f.coins),gold,Font::Body,Aln::Right);
+  g.text(391,239,i18n::trf("Purse {}   /   Family {} coins",r->pocket,f.coins),gold,Font::Body,Aln::Right);
   for(int i=0;i<int(std::size(militaryGoods));++i){
     auto item=militaryGoods[i];
     Box b{42+88.f*(i%4),257+80.f*(i/4),84,75};
@@ -229,9 +231,9 @@ void Council::armoury(){
   };
   const bool stock=t.armoury[item]>0;
   g.text(42,436,name(item),cream,Font::Button);
-  g.text(391,436,format("{} coins each",price),gold,Font::Bold,Aln::Right);
-  const auto state=r->visit.active()?std::string(name(r->visit.action)):
-      have?(loan?"On loan from town":"Equipped from own bag"):!fits?"Can own this item only":format("{} in personal bag",inBag);
+  g.text(391,436,i18n::trf("{} coins each",price),gold,Font::Bold,Aln::Right);
+  const auto state=r->visit.active()?std::string(i18n::tr(name(r->visit.action))):
+      have?std::string(i18n::tr(loan?"On loan from town":"Equipped from own bag")):!fits?std::string(i18n::tr("Can own this item only")):i18n::trf("{} in personal bag",inBag);
   g.text(42,462,fit(state,346,Font::Body),have?green:muted,Font::Body);
   const bool free=!r->visit.active()&&!r->equipping&&!u.controlled()&&!r->agreement.training()&&!u.enemy;
   button({42,485,170,36},loan?"Return loan":"Borrow",[issue,loan]{issue(loan?Ordnance::Return:Ordnance::Borrow);},
@@ -252,7 +254,7 @@ void Council::armoury(){
   armRecipe(item)->materials(inputs,1);
   std::string recipe;
   for(auto input:{Resource::Wood,Resource::Ore,Resource::Hide,Resource::Cloth,Resource::Leather})
-    if(inputs[input])recipe+=format("{}{} {}",recipe.empty()?"":"   /   ",inputs[input],name(input));
+    if(inputs[input])recipe+=format("{}{} {}",recipe.empty()?"":"   /   ",inputs[input],i18n::tr(name(input)));
   g.text(42,648,fit(recipe,348),cream,Font::Bold);
   g.text(42,675,!hall?"Build an armoury to lend individual items.":!market?"Open a market for private purchases.":
          "The smith and trader replenish this reserve.",muted,Font::Tiny);

@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "item_art.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -45,7 +46,7 @@ void Council::fields() {
       {358, 180, 33, 36}, ">", [choose, id = farms[(pos + 1) % size]] { choose(id); }, false, "Next field",
       size > 1);
   button(
-      {85, 180, 263, 36}, format("Field {} of {}", pos + 1, size), [choose, id = plot] { choose(id); },
+      {85, 180, 263, 36}, i18n::trf("Field {} of {}", pos + 1, size), [choose, id = plot] { choose(id); },
       false, "Locate this field");
   auto &farm = w.objects[plot];
   auto &field = farm.field;
@@ -54,11 +55,11 @@ void Council::fields() {
   auto crop = field.planted;
   g.portrait(free ? portraits::seed : int(crop), {84, 273}, 78);
   g.text(144, 256, free ? "Seedbed" : name(crop), cream, Font::Heading);
-  std::string stage = !farm.complete() ? "Under construction"
-                      : field.sower    ? "Sowing"
-                      : free           ? "Waiting for a planter"
-                      : ripe ? format("{} left to harvest", farm.amount)
-                             : format("{}s to harvest", (field.ready - w.tick + tickRate - 1) / tickRate);
+  std::string stage = !farm.complete() ? std::string(i18n::tr("Under construction"))
+                      : field.sower    ? std::string(i18n::tr("Sowing"))
+                      : free           ? std::string(i18n::tr("Waiting for a planter"))
+                      : ripe ? i18n::trf("{} left to harvest", farm.amount)
+                             : i18n::trf("{}s to harvest", (field.ready - w.tick + tickRate - 1) / tickRate);
   g.text(144, 287, stage, ripe ? green : gold);
   g.rect({42, 328, 348, 5}, blue);
   float progress = !farm.complete() ? farm.progress()
@@ -81,14 +82,14 @@ void Council::fields() {
     float y = row.centre().z;
     g.portrait(int(seed), {74, y}, 52);
     g.text(109, y - 10, name(seed), chosen ? gold : cream, Font::Bold);
-    g.text(109, y + 12, format("{} seconds   /   {} yield", info.seconds, info.yield), muted, Font::Tiny);
-    g.text(378, y - 10, format("{} stored", t.granary[seed]), t.granary[seed] ? green : red, Font::Tiny,
+    g.text(109, y + 12, i18n::trf("{} seconds   /   {} yield", info.seconds, info.yield), muted, Font::Tiny);
+    g.text(378, y - 10, i18n::trf("{} stored", t.granary[seed]), t.granary[seed] ? green : red, Font::Tiny,
            Aln::Right);
-    g.text(378, y + 12, format("{} meals", info.meals), cream, Font::Tiny, Aln::Right);
+    g.text(378, y + 12, i18n::trf("{} meals", info.meals), cream, Font::Tiny, Aln::Right);
     if (farm.complete())
       hit(
           row, [this, id = plot, seed] { command({Verb::CropPlan, int(seed), id}); },
-          format("One seed per plot. Cook 4 {} and 1 wood into {} meals.", name(seed), info.meals));
+          i18n::trf("One seed per plot. Cook 4 {} and 1 wood into {} meals.", i18n::tr(name(seed)), info.meals));
   }
   divider(600);
   label(627, "Harvests in this field", std::to_string(field.harvests), green);

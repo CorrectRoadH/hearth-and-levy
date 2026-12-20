@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "item_art.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -43,10 +44,10 @@ void Council::clothing() {
   g.portrait(portraits::garment(slot, s), {93, 319}, 93);
   g.text(151, 293, people::cutName(slot, s), cream, Font::Heading);
   g.text(151, 321,
-         format("{}    /    {} order{}", people::name(s.fit), t.textiles.demand[int(slot)],
-                t.textiles.demand[int(slot)] == 1 ? "" : "s"),
+         i18n::trf(t.textiles.demand[int(slot)] == 1 ? "{}    /    {} order" : "{}    /    {} orders",
+                   i18n::tr(people::name(s.fit)), t.textiles.demand[int(slot)]),
          gold);
-  g.text(151, 348, format("Wearing {}   {}%", people::cutName(slot, worn.style), worn.condition), muted,
+  g.text(151, 348, i18n::trf("Wearing {}   {}%", i18n::tr(people::cutName(slot, worn.style)), worn.condition), muted,
          Font::Tiny);
   divider(374);
   auto choice = [this](float y, std::string_view title, std::string_view value, auto toggle) {
@@ -84,18 +85,18 @@ void Council::clothing() {
       bool ok = have >= cost[key];
       materials &= ok;
       g.portrait(int(key), {x + 17, 585}, 38);
-      g.text(x + 39, 584, format("{} {}", cost[key], name(key)), ok ? cream : red, Font::Tiny);
+      g.text(x + 39, 584, format("{} {}", cost[key], i18n::tr(name(key))), ok ? cream : red, Font::Tiny);
       hit(
           {x, 562, 113, 44},
           [this, key] {
             good = key;
             setPage(Page::Market);
           },
-          format("{} in town stores. View market demand.", have));
+          i18n::trf("{} in town stores. View market demand.", have));
       x += 116;
     }
-  g.text(42, 621, format("{} coins", price), gold, Font::Bold);
-  g.text(391, 621, format("{} available after meals", r->budget), r->budget >= price ? green : muted,
+  g.text(42, 621, i18n::trf("{} coins", price), gold, Font::Bold);
+  g.text(391, 621, i18n::trf("{} available after meals", r->budget), r->budget >= price ? green : muted,
          Font::Body, Aln::Right);
   auto &visit = r->visit;
   bool locked = r->fitting || visit.changing();
@@ -108,9 +109,9 @@ void Council::clothing() {
                        : !materials                                  ? "Waiting for materials"
                                                                      : "Materials available";
   g.text(42, 654, status, locked ? green : cream);
-  std::string current = r->want.active() ? format("Wanted   /   {} {}", people::name(r->want.style.tier),
-                                                  people::cutName(r->want.slot, r->want.style))
-                                         : "No outstanding order";
+  std::string current = r->want.active() ? i18n::trf("Wanted   /   {} {}", i18n::tr(people::name(r->want.style.tier)),
+                                                  i18n::tr(people::cutName(r->want.slot, r->want.style)))
+                                         : std::string(i18n::tr("No outstanding order"));
   g.text(42, 678, current, muted, Font::Tiny);
   button(
       {42, 700, 202, 38},
