@@ -490,6 +490,15 @@ std::filesystem::path userDataDir() {
   return {};
 }
 
+std::string systemLocale() {
+  @autoreleasepool {
+    NSArray<NSString*>* langs = [NSLocale preferredLanguages];
+    if (langs.count > 0 && langs.firstObject.UTF8String) return std::string(langs.firstObject.UTF8String);
+  }
+  if (const char* lang = std::getenv("LANG"); lang && *lang) return std::string(lang);
+  return "en";
+}
+
 uint64_t processId() { return uint64_t(getpid()); }
 
 uint64_t tickCountMs() {

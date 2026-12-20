@@ -27,7 +27,7 @@ if(WIN32)
 endif()
 
 
-add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp src/rts/gardens.cpp
+add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/ui/i18n.cpp src/rts/woodland.cpp src/rts/gardens.cpp
   src/rts/actors.cpp src/rts/loadouts.cpp src/play/architecture.cpp src/play/daylight.cpp)
 target_link_libraries(battle_art PUBLIC people strategy iso realm)
 if(WIN32)
@@ -56,6 +56,7 @@ add_custom_target(battle_assets
   COMMAND ${CMAKE_COMMAND} -E make_directory "${BATTLE_ART_DIR}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/settlement.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/grips.pack"
     "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/inventory.rgba" "${BATTLE_ART_DIR}/"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/art/lang" "${BATTLE_ART_DIR}/lang"
   VERBATIM)
 add_dependencies(battle battle_assets)
 set_target_properties(battle PROPERTIES OUTPUT_NAME "HearthAndLevy")
@@ -73,6 +74,10 @@ if(BUILD_TESTING)
   add_executable(test_handoff tests/test_handoff.cpp src/play/handoff.cpp)
   target_link_libraries(test_handoff PRIVATE battle_art multiplayer)
   add_test(NAME handoff COMMAND test_handoff)
+  add_executable(test_i18n tests/test_i18n.cpp)
+  target_link_libraries(test_i18n PRIVATE battle_art)
+  add_dependencies(test_i18n battle_assets)
+  add_test(NAME i18n COMMAND test_i18n "$<TARGET_FILE_DIR:test_i18n>/art/lang")
   foreach(case IN ITEMS hero clock_vote scouts interruption personal bandits levy_battle siege survey estuary_network hunger_network food_war hand_arms field_orders fish_meals borders fishery)
     add_executable(test_${case} tests/test_${case}.cpp)
     target_link_libraries(test_${case} PRIVATE multiplayer)

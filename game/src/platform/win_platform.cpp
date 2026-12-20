@@ -272,6 +272,16 @@ std::filesystem::path userDataDir() {
   return chars >= 2 ? std::filesystem::path(root.get()) : std::filesystem::path{};
 }
 
+std::string systemLocale() {
+  wchar_t name[LOCALE_NAME_MAX_LENGTH]{};
+  if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) <= 0) return "en";
+  int len = WideCharToMultiByte(CP_UTF8, 0, name, -1, nullptr, 0, nullptr, nullptr);
+  if (len <= 1) return "en";
+  std::string result(size_t(len - 1), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, name, -1, result.data(), len, nullptr, nullptr);
+  return result;
+}
+
 uint64_t processId() { return uint64_t(GetCurrentProcessId()); }
 uint64_t tickCountMs() { return uint64_t(GetTickCount64()); }
 void setStdoutBinary() { _setmode(_fileno(stdout), _O_BINARY); }

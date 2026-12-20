@@ -88,6 +88,7 @@ bool setRelativeMouse(Window* window, bool enabled);
 void sleepMs(int ms);
 std::filesystem::path executableDir();
 std::filesystem::path userDataDir();
+std::string systemLocale();
 uint64_t processId();
 uint64_t tickCountMs();
 void setStdoutBinary();
