@@ -26,6 +26,14 @@ class GrayCanvas {
   void drawFontRow(FontFamily family, FontWeight weight, int pixelSize,
                    int& x, int& y, int padX, int padY, int wrapX, GlyphBox out[128]);
 
+  // Draws a single Unicode code point on demand into the dynamic region [minY, maxY).
+  // Returns {0,0,0,0} if the region is full (caller may clear & reset shelf).
+  GlyphBox drawGlyph(FontFamily family, FontWeight weight, int pixelSize, uint32_t codepoint,
+                     int& x, int& y, int& rowH, int padX, int padY, int wrapX, int maxY);
+
+  // Clears a horizontal strip [y0, y1) in both backing buffer and pixels (used when resetting dynamic shelf).
+  void clearRows(int y0, int y1);
+
   void setOrigin(int ox, int oy);
   void setFill(bool white);
   void fillPolygon(std::initializer_list<RasterPoint> pts);

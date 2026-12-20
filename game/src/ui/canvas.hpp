@@ -1,7 +1,11 @@
 #pragma once
 #include "hud.hpp"
 #include <filesystem>
+#include <memory>
 #include <string_view>
+#include <unordered_map>
+
+namespace battle::platform { class GrayCanvas; }
 
 namespace battle::rts {
 namespace ink {
@@ -24,6 +28,9 @@ enum class Mark { Castle,Eagle,Helmet,Swords,Down,Left,Right,Check,Plus,Cross,Pl
 class Canvas {
  public:
   explicit Canvas(const std::filesystem::path& path={});
+  ~Canvas();
+  Canvas(const Canvas&)=delete;
+  Canvas& operator=(const Canvas&)=delete;
   void begin(const Screen& screen);
   iso_overlay finish();
   void rect(Box r,Colour colour,float alpha=1);
@@ -46,7 +53,7 @@ class Canvas {
  private:
   static constexpr int tileSize=72,sheetColumns=28,sheetRows=26;
   static constexpr int sheetWidth=tileSize*sheetColumns,sheetHeight=tileSize*sheetRows;
-  static constexpr int atlasWidth=2048,atlasHeight=2048;
+  static constexpr int atlasWidth=2048,atlasHeight=4096;
   static constexpr float dpi=1.45f;
   // Last tile before the first clothing row is reserved for the app icon.
   static constexpr int crestTile=2*sheetColumns-1;
@@ -55,6 +62,10 @@ class Canvas {
   std::vector<iso_sprite> sprites;
   Box glyphs[int(Font::Count)][128]{},marks[int(Mark::Count)]{};
   Box gradient[2][2]{},circle{},blur{},oval{};
+  std::unique_ptr<platform::GrayCanvas> raster;
+  mutable int dynStartY=0,dynX=3,dynY=0,dynRowH=0;
+  mutable std::unordered_map<uint64_t,Box> unicodeGlyphs;
+  Box glyphFor(Font f,uint32_t cp)const;
   void stamp(Box r,Box texture,Colour colour,float opacity);
   void masks();
 };

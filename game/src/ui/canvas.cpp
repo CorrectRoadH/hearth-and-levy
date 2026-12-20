@@ -1,4 +1,5 @@
 #include "canvas.hpp"
+#include "i18n.hpp"
 #include "platform/raster.hpp"
 #include <cmath>
 #include <fstream>
@@ -103,8 +104,10 @@ Canvas::Canvas(const std::filesystem::path& file):atlas(atlasWidth*atlasHeight){
   }
   masks();
 }
+Canvas::~Canvas()=default;
 void Canvas::masks(){
-  platform::GrayCanvas gc(atlas.data(), atlasWidth, atlasHeight);
+  raster=std::make_unique<platform::GrayCanvas>(atlas.data(), atlasWidth, atlasHeight);
+  auto& gc=*raster;
   if(!sheet.empty()){
     constexpr int size=64;
     constexpr int left=(crestTile%sheetColumns)*tileSize+(tileSize-size)/2;
@@ -149,6 +152,32 @@ void Canvas::masks(){
     atlas[start+812]=uint8_t(255*(1-ease(r)));
     atlas[start+980]=uint8_t(255*ease((.034f-std::abs(.966f-r))*88));
   }
+  dynStartY=y+264;
+  dynX=3;
+  dynY=dynStartY;
+  dynRowH=0;
+}
+Box Canvas::glyphFor(Font f,uint32_t cp)const{
+  const int fi=int(f);
+  if(cp>=32&&cp<127)return glyphs[fi][cp];
+  if(cp<32)return glyphs[fi]['?'];
+  const uint64_t key=(uint64_t(fi)<<32)|uint64_t(cp);
+  if(auto it=unicodeGlyphs.find(key);it!=unicodeGlyphs.end())return it->second;
+  constexpr int sizes[]{13,14,16,16,20,26,39,54};
+  const int size=int(dpi*sizes[fi]+.5f);
+  const auto family=fi>=4?platform::FontFamily::Serif:platform::FontFamily::Sans;
+  const auto weight=fi==1||fi==3?platform::FontWeight::Semibold:platform::FontWeight::Regular;
+  constexpr int dynMaxY=atlasHeight-280;
+  auto gb=raster->drawGlyph(family,weight,size,cp,dynX,dynY,dynRowH,6,6,3,dynMaxY);
+  if(gb.w==0){
+    unicodeGlyphs.clear();
+    raster->clearRows(dynStartY,dynMaxY);
+    dynX=3;dynY=dynStartY;dynRowH=0;
+    gb=raster->drawGlyph(family,weight,size,cp,dynX,dynY,dynRowH,6,6,3,dynMaxY);
+  }
+  Box box=gb.w?Box{float(gb.x),float(gb.y),float(gb.w),float(gb.h)}:glyphs[fi]['?'];
+  unicodeGlyphs.emplace(key,box);
+  return box;
 }
 void Canvas::begin(const Screen& s){
   sprites.clear();
@@ -201,19 +230,25 @@ void Canvas::portrait(int tile,Point p,float size,float alpha){
 }
 float Canvas::length(std::string_view s,Font f,float spacing)const{
   float w=0;
-  for(unsigned char ch:s)w+=glyphs[int(f)][ch<32||ch>126?'?':ch].w/dpi+spacing;
-  return s.empty()?0:w-spacing;
+  int count=0;
+  for(size_t i=0;i<s.size();){
+    uint32_t cp=i18n::decodeUtf8(s,i);
+    w+=glyphFor(f,cp).w/dpi+spacing;
+    ++count;
+  }
+  return count?w-spacing:0;
 }
 void Canvas::text(float x,float y,std::string_view str,Colour c,Font f,Aln a,float spacing,float alpha){
   if(a!=Aln::Left)x-=length(str,f,spacing)*(a==Aln::Right?1:.5f);
-  for(unsigned char ch:str){
-    auto g=glyphs[int(f)][ch<32||ch>126?'?':ch];
+  for(size_t i=0;i<str.size();){
+    uint32_t cp=i18n::decodeUtf8(str,i);
+    auto g=glyphFor(f,cp);
     float w=g.w/dpi,h=g.h/dpi;
-    if(ch!=' ')stamp({x,y-h*.5f,w,h},g,c,alpha);
+    if(cp!=' ')stamp({x,y-h*.5f,w,h},g,c,alpha);
     x+=w+spacing;
   }
 }
-void Canvas::label(float x,float y,std::string_view str,Colour c,Aln a){text(x,y,str,c,Font::Label,a,1.65f);}
+void Canvas::label(float x,float y,std::string_view str,Colour c,Aln a){text(x,y,i18n::tr(str),c,Font::Label,a,1.65f);}
 
 void Canvas::fog(const Screen& s,const uint8_t* pixels,int side){
   // Smooth just the visible boundary in world space before projection.

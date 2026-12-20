@@ -1,5 +1,6 @@
 #include "hud.hpp"
 #include "platform/raster.hpp"
+#include "ui/i18n.hpp"
 #include <format>
 
 namespace battle {
@@ -8,17 +9,21 @@ constexpr uint32_t ink = 0x101518, gold = 0xE2BD77, pale = 0xFCF1D9, blue = 0x73
 }
 
 Hud::Hud() : coverage(width * height) {
-  platform::GrayCanvas canvas(coverage.data(), width, height);
+  raster = std::make_unique<platform::GrayCanvas>(coverage.data(), width, height);
   int x = 0, y = 0;
   for (int f = 0; f < 3; f++) {
     const int size = f == 0 ? 15 : f == 1 ? 24 : 13;
     platform::GlyphBox row[128]{};
-    canvas.drawFontRow(f == 1 ? platform::FontFamily::Serif : platform::FontFamily::Sans,
-                       f == 1 ? platform::FontWeight::Regular : platform::FontWeight::Medium,
-                       size, x, y, 4, 10, 0, row);
+    raster->drawFontRow(f == 1 ? platform::FontFamily::Serif : platform::FontFamily::Sans,
+                        f == 1 ? platform::FontWeight::Regular : platform::FontWeight::Medium,
+                        size, x, y, 4, 10, 0, row);
     for (int c = 32; c < 127; c++) chars[f][c] = {row[c].x, row[c].y, row[c].w, row[c].h};
   }
-  canvas.flush();
+  raster->flush();
+  dynStartY = y + 4;
+  dynX = 0;
+  dynY = dynStartY;
+  dynRowH = 0;
   // Feathered disc for dust and impacts.
   for (int j = 0; j < 64; j++)
     for (int i = 0; i < 64; i++) {
@@ -37,17 +42,49 @@ void Hud::outline(float x, float y, float w, float h, uint32_t c, float a) {
   rect(x, y, 1, h, c, a);
   rect(x + w - 1, y, 1, h, c, a);
 }
+Hud::~Hud() = default;
+
+Hud::Glyph Hud::glyphFor(int font, uint32_t cp) {
+  if (cp >= 32 && cp < 127) return chars[font][cp];
+  if (cp < 32) return chars[font]['?'];
+  const uint64_t key = (uint64_t(font) << 32) | uint64_t(cp);
+  if (auto it = unicodeChars.find(key); it != unicodeChars.end()) return it->second;
+  const int size = font == 0 ? 15 : font == 1 ? 24 : 13;
+  const auto family = font == 1 ? platform::FontFamily::Serif : platform::FontFamily::Sans;
+  const auto weight = font == 1 ? platform::FontWeight::Regular : platform::FontWeight::Medium;
+  constexpr int dynMaxY = height - 68;
+  auto gb = raster->drawGlyph(family, weight, size, cp, dynX, dynY, dynRowH, 4, 6, 0, dynMaxY);
+  if (gb.w == 0) {
+    unicodeChars.clear();
+    raster->clearRows(dynStartY, dynMaxY);
+    dynX = 0;
+    dynY = dynStartY;
+    dynRowH = 0;
+    gb = raster->drawGlyph(family, weight, size, cp, dynX, dynY, dynRowH, 4, 6, 0, dynMaxY);
+  }
+  Glyph g = gb.w ? Glyph{gb.x, gb.y, gb.w, gb.h} : chars[font]['?'];
+  unicodeChars.emplace(key, g);
+  return g;
+}
+
 void Hud::text(float x, float y, const std::string& label, uint32_t c, int font, bool center) {
-  if (center)
-    for (unsigned char a : label) x -= chars[font][a].width * .5f;
-  for (unsigned char a : label) {
-    const auto& g = chars[font][a];
-    rect(std::round(x), std::round(y), float(g.width), float(g.height), c);
-    auto& q = sprites.back();
-    q.atlas[0] = float(g.x);
-    q.atlas[1] = float(g.y);
-    q.atlas[2] = float(g.width);
-    q.atlas[3] = float(g.height);
+  if (center) {
+    for (size_t i = 0; i < label.size();) {
+      uint32_t cp = i18n::decodeUtf8(label, i);
+      x -= glyphFor(font, cp).width * .5f;
+    }
+  }
+  for (size_t i = 0; i < label.size();) {
+    uint32_t cp = i18n::decodeUtf8(label, i);
+    const auto g = glyphFor(font, cp);
+    if (cp != ' ') {
+      rect(std::round(x), std::round(y), float(g.width), float(g.height), c);
+      auto& q = sprites.back();
+      q.atlas[0] = float(g.x);
+      q.atlas[1] = float(g.y);
+      q.atlas[2] = float(g.width);
+      q.atlas[3] = float(g.height);
+    }
     x += g.width;
   }
 }
@@ -100,16 +137,16 @@ iso_overlay Hud::draw(const Battle& sim, const Screen& screen, const Controls& u
     const float friendly = 183.f * sim.alive[0] / sim.each, hostile = 183.f * sim.alive[1] / sim.each;
     rect(mid - 47 - friendly, 65, friendly, 3, blue);
     rect(mid + 47, 65, hostile, 3, red);
-    text(mid - 228, 35, "AZURE", blue);
+    text(mid - 228, 35, std::string(i18n::tr("AZURE")), blue);
     text(mid - 92, 27, std::to_string(sim.alive[0]), pale, 1, true);
     text(mid + 92, 27, std::to_string(sim.alive[1]), pale, 1, true);
-    text(mid + 159, 35, "CRIMSON", red);
+    text(mid + 159, 35, std::string(i18n::tr("CRIMSON")), red);
     text(mid, 25, std::format("{:02}:{:02}", seconds / 60, seconds % 60), pale, 0, true);
-    text(mid, 48, ui.paused ? "PAUSED" : std::format("{:g}x", ui.speed), gold, 2, true);
+    text(mid, 48, ui.paused ? std::string(i18n::tr("PAUSED")) : std::format("{:g}x", ui.speed), gold, 2, true);
     if (w > 920 && ui.fps > 0) {
       panel(w - 194, 16, 176, 48);
-      text(w - 106, 22, std::format("{:.0f} FPS    {:.2f} ms GPU", ui.fps, ui.gpu), pale, 2, true);
-      text(w - 106, 41, std::format("{} hits   {} blocks", sim.hits, sim.blocks), gold, 2, true);
+      text(w - 106, 22, i18n::trf("{:.0f} FPS    {:.2f} ms GPU", ui.fps, ui.gpu), pale, 2, true);
+      text(w - 106, 41, i18n::trf("{} hits   {} blocks", sim.hits, sim.blocks), gold, 2, true);
     }
     if (ui.dragging) {
       const float left = std::min(ui.down.x, ui.mouse.x), top = std::min(ui.down.z, ui.mouse.z);
@@ -144,26 +181,25 @@ iso_overlay Hud::draw(const Battle& sim, const Screen& screen, const Controls& u
     const float anchor = w < 1070 && w >= 920 ? mid + 78 : mid;
     panel(anchor - 309, h - 82, 618, 64);
     text(anchor, h - 72,
-         n ? std::format("{} SELECTED      Right click   Move      F   Attack move      H   Hold      C   Charge",
-                         n)
-           : "Drag to select Azure      1 / 2 / 3   Wings      4   Entire army      Right click   Move",
+         n ? i18n::trf("{} SELECTED      Right click   Move      F   Attack move      H   Hold      C   Charge", n)
+           : std::string(i18n::tr("Drag to select Azure      1 / 2 / 3   Wings      4   Entire army      Right click   Move")),
          pale, 0, true);
     text(anchor, h - 47,
-         "WASD   Pan    Wheel   Zoom    Q/E   Turn    Space   Pause    +/-   Speed    R   Restart    Tab   Hide",
+         std::string(i18n::tr("WASD   Pan    Wheel   Zoom    Q/E   Turn    Space   Pause    +/-   Speed    R   Restart    Tab   Hide")),
          gold, 2, true);
     if (ui.attack || ui.flash > 0) {
       panel(mid - 146, 93, 292, 33);
-      text(mid, 99, ui.attack ? "Choose an attack destination" : ui.message, pale, 0, true);
+      text(mid, 99, std::string(i18n::tr(ui.attack ? "Choose an attack destination" : ui.message)), pale, 0, true);
     }
   }
   if (sim.ended() && ui.show) {
     panel(mid - 166, h * .34f, 332, 84);
     text(mid, h * .34f + 12,
-         sim.alive[0]   ? "Azure victory"
-         : sim.alive[1] ? "Crimson victory"
-                        : "Draw",
+         std::string(i18n::tr(sim.alive[0]   ? "Azure victory"
+                              : sim.alive[1] ? "Crimson victory"
+                                             : "Draw")),
          pale, 1, true);
-    text(mid, h * .34f + 51, "R    Start another battle", gold, 0, true);
+    text(mid, h * .34f + 51, std::string(i18n::tr("R    Start another battle")), gold, 0, true);
   }
   return {sizeof(iso_overlay), sprites.data(), uint32_t(sprites.size()), coverage.data(), width, height};
 }

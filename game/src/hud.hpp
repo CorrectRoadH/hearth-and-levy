@@ -1,7 +1,11 @@
 #pragma once
 #include "battle.hpp"
 #include "field.hpp"
+#include <memory>
 #include <string>
+#include <unordered_map>
+
+namespace battle::platform { class GrayCanvas; }
 namespace battle {
 struct Screen {
   int w = 1600, h = 900;
@@ -40,16 +44,23 @@ struct Controls {
 class Hud {
  public:
   Hud();
+  ~Hud();
+  Hud(const Hud&) = delete;
+  Hud& operator=(const Hud&) = delete;
   iso_overlay draw(const Battle& sim, const Screen& screen, const Controls& ui);
 
  private:
-  static constexpr int width = 1024, height = 256;
+  static constexpr int width = 1024, height = 1024;
   struct Glyph {
     int x, y, width, height;
   };
   Glyph chars[3][128]{};
   std::vector<uint8_t> coverage;
   std::vector<iso_sprite> sprites;
+  std::unique_ptr<platform::GrayCanvas> raster;
+  int dynStartY = 0, dynX = 0, dynY = 0, dynRowH = 0;
+  std::unordered_map<uint64_t, Glyph> unicodeChars;
+  Glyph glyphFor(int font, uint32_t cp);
   void rect(float x, float y, float w, float h, uint32_t rgb, float alpha = 1);
   void text(float x, float y, const std::string& label, uint32_t rgb, int font = 0, bool center = false);
   void outline(float x, float y, float w, float h, uint32_t rgb, float alpha);

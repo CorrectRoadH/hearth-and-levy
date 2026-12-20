@@ -9,7 +9,9 @@
 #include <windows.h>
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <stdexcept>
+#include <tuple>
 
 namespace battle::platform {
 
@@ -20,6 +22,20 @@ struct GrayCanvas::Impl {
   void* buf = nullptr;
   uint8_t* pixels = nullptr;
   int width = 0, height = 0;
+  std::map<std::tuple<int, int, int>, HFONT> fonts;
+
+  HFONT fontFor(FontFamily family, FontWeight weight, int pixelSize) {
+    auto key = std::make_tuple(int(family), int(weight), pixelSize);
+    if (auto it = fonts.find(key); it != fonts.end()) return it->second;
+    const int w = weight == FontWeight::Semibold ? FW_SEMIBOLD
+                : weight == FontWeight::Medium   ? FW_MEDIUM
+                                                 : FW_NORMAL;
+    const wchar_t* face = family == FontFamily::Serif ? L"Georgia" : L"Segoe UI";
+    HFONT font = CreateFontW(-pixelSize, 0, 0, 0, w, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
+    fonts.emplace(key, font);
+    return font;
+  }
 };
 
 GrayCanvas::GrayCanvas(uint8_t* pixels, int width, int height) : impl(new Impl) {
@@ -45,20 +61,63 @@ GrayCanvas::GrayCanvas(uint8_t* pixels, int width, int height) : impl(new Impl) 
 
 GrayCanvas::~GrayCanvas() {
   if (!impl) return;
+  for (auto& [k, f] : impl->fonts) DeleteObject(f);
   SelectObject(impl->dc, impl->prev);
   DeleteObject(impl->bitmap);
   DeleteDC(impl->dc);
   delete impl;
 }
 
+GlyphBox GrayCanvas::drawGlyph(FontFamily family, FontWeight weight, int pixelSize, uint32_t codepoint,
+                               int& x, int& y, int& rowH, int padX, int padY, int wrapX, int maxY) {
+  HFONT font = impl->fontFor(family, weight, pixelSize);
+  HGDIOBJ old = SelectObject(impl->dc, font);
+  wchar_t utf16[2]{};
+  int utf16Len = 0;
+  if (codepoint <= 0xFFFF) {
+    utf16[0] = wchar_t(codepoint);
+    utf16Len = 1;
+  } else if (codepoint <= 0x10FFFF) {
+    uint32_t cp = codepoint - 0x10000;
+    utf16[0] = wchar_t(0xD800 + (cp >> 10));
+    utf16[1] = wchar_t(0xDC00 + (cp & 0x3FF));
+    utf16Len = 2;
+  } else {
+    utf16[0] = L'?';
+    utf16Len = 1;
+  }
+  SIZE s{};
+  GetTextExtentPoint32W(impl->dc, utf16, utf16Len, &s);
+  const int cw = std::max(1, int(s.cx));
+  const int ch = std::max(1, int(s.cy));
+  if (x + cw + padX >= impl->width) {
+    x = wrapX;
+    y += std::max(rowH, ch) + padY;
+    rowH = 0;
+  }
+  if (y + ch + 1 >= maxY) {
+    SelectObject(impl->dc, old);
+    return {};
+  }
+  rowH = std::max(rowH, ch);
+  GlyphBox box{x, y, cw, ch};
+  TextOutW(impl->dc, x, y, utf16, utf16Len);
+  SelectObject(impl->dc, old);
+  GdiFlush();
+  auto* bytes = static_cast<uint8_t*>(impl->buf);
+  const int copyW = std::min(cw + 2, impl->width - x);
+  const int copyH = std::min(ch + 2, impl->height - y);
+  for (int row = 0; row < copyH; ++row) {
+    const size_t base = size_t(y + row) * size_t(impl->width) + size_t(x);
+    for (int col = 0; col < copyW; ++col) impl->pixels[base + col] = bytes[(base + col) * 4];
+  }
+  x += cw + padX;
+  return box;
+}
+
 void GrayCanvas::drawFontRow(FontFamily family, FontWeight weight, int pixelSize,
                              int& x, int& y, int padX, int padY, int wrapX, GlyphBox out[128]) {
-  const int w = weight == FontWeight::Semibold ? FW_SEMIBOLD
-              : weight == FontWeight::Medium   ? FW_MEDIUM
-                                               : FW_NORMAL;
-  const wchar_t* face = family == FontFamily::Serif ? L"Georgia" : L"Segoe UI";
-  HFONT font = CreateFontW(-pixelSize, 0, 0, 0, w, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                           CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
+  HFONT font = impl->fontFor(family, weight, pixelSize);
   HGDIOBJ old = SelectObject(impl->dc, font);
   int h = 0;
   for (int ch = 32; ch < 127; ++ch) {
@@ -78,7 +137,16 @@ void GrayCanvas::drawFontRow(FontFamily family, FontWeight weight, int pixelSize
   x = wrapX;
   y += (h ? h : pixelSize) + padY;
   SelectObject(impl->dc, old);
-  DeleteObject(font);
+}
+
+void GrayCanvas::clearRows(int y0, int y1) {
+  y0 = std::clamp(y0, 0, impl->height);
+  y1 = std::clamp(y1, y0, impl->height);
+  if (y1 <= y0) return;
+  const size_t start = size_t(y0) * size_t(impl->width);
+  const size_t count = size_t(y1 - y0) * size_t(impl->width);
+  std::memset(impl->pixels + start, 0, count);
+  std::memset(static_cast<uint8_t*>(impl->buf) + start * 4, 0, count * 4);
 }
 
 void GrayCanvas::setOrigin(int ox, int oy) {
