@@ -4,7 +4,7 @@
 
 namespace battle::rts {
 namespace {
-int button(UINT code) {
+int button(int code) {
   switch (code) {
   case 'W':
     return drive::Forward;
@@ -20,11 +20,11 @@ int button(UINT code) {
     return drive::Personal;
   case 'Q':
     return drive::Thrust;
-  case VK_SHIFT:
+  case KeyShift:
     return drive::Sprint;
-  case VK_LBUTTON:
+  case KeyLeftButton:
     return drive::Attack;
-  case VK_RBUTTON:
+  case KeyRightButton:
     return drive::Guard;
   }
   return 0;
@@ -34,35 +34,20 @@ int button(UINT code) {
 void FirstPerson::releaseMouse() {
   if (!captured)
     return;
-  RAWINPUTDEVICE mouse{1, 2, RIDEV_REMOVE, nullptr};
-  RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
-  RemovePropW(window, L"iso.relative");
-  ClipCursor(nullptr);
-  if (GetForegroundWindow() == window)
-    SetCursorPos(savedMouse.x, savedMouse.y);
-  SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
+  platform::setRelativeMouse(window, false);
   captured = false;
 }
 void FirstPerson::captureMouse() {
-  if (!window || GetForegroundWindow() != window)
+  if (!window || !platform::windowForeground(window))
     return;
-  if (!captured) {
-    RAWINPUTDEVICE mouse{1, 2, 0, window};
-    if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse))) {
+  if (!platform::setRelativeMouse(window, true)) {
+    if (!captured) {
       session.message("Mouse capture failed. Returned to town.");
       stop();
-      return;
     }
-    GetCursorPos(&savedMouse);
-    SetPropW(window, L"iso.relative", window);
-    SetCursor(nullptr);
-    captured = true;
+    return;
   }
-  RECT rect;
-  if (GetClientRect(window, &rect) && rect.right > 0 && rect.bottom > 0) {
-    MapWindowPoints(window, nullptr, reinterpret_cast<POINT *>(&rect), 2);
-    ClipCursor(&rect);
-  }
+  captured = true;
 }
 
 void FirstPerson::reset() {
@@ -121,23 +106,23 @@ void FirstPerson::stop() {
 }
 
 bool FirstPerson::counterInput(const Input &e) {
-  const bool down = e.event == WM_KEYDOWN;
-  if (!counterSite && !(down && e.key == 'R'))
+  const bool down = e.event == InputEvent::KeyDown;
+  if (!counterSite && !(down && e.value == 'R'))
     return false;
-  if (down && (e.key == VK_ESCAPE || (counterSite && e.key == 'R'))) {
+  if (down && (e.value == KeyEscape || (counterSite && e.value == 'R'))) {
     counterSite = 0;
     return true;
   }
   if ((down &&
-       (e.key == VK_TAB || e.key == VK_SPACE ||
-        (button(UINT(e.key)) & ~(drive::Use | drive::Personal | drive::Thrust)))) ||
-      e.event == WM_LBUTTONDOWN || e.event == WM_RBUTTONDOWN) {
+       (e.value == KeyTab || e.value == KeySpace ||
+        (button(e.value) & ~(drive::Use | drive::Personal | drive::Thrust)))) ||
+      e.event == InputEvent::LeftDown || e.event == InputEvent::RightDown) {
     counterSite = 0;
     return false;
   }
-  bool cycle = e.event == WM_MOUSEWHEEL || (down && (e.key == VK_LEFT || e.key == VK_RIGHT));
-  bool action = down && (e.key == 'E' || e.key == 'F' || e.key == 'Q');
-  if (!cycle && !action && !(down && e.key == 'R'))
+  bool cycle = e.event == InputEvent::Wheel || (down && (e.value == KeyLeft || e.value == KeyRight));
+  bool action = down && (e.value == 'E' || e.value == 'F' || e.value == 'Q');
+  if (!cycle && !action && !(down && e.value == 'R'))
     return false;
   const auto *t = session.ledger();
   if (!t || session.paused || keys || !session.world->valid(screen.subject)) {
@@ -147,7 +132,7 @@ bool FirstPerson::counterInput(const Input &e) {
   const auto &w = *session.world;
   const auto &u = w.objects[screen.subject];
   const int site = counterAt(w, *t, u, yaw, pitch);
-  if (down && e.key == 'R') {
+  if (down && e.value == 'R') {
     counterSite = site;
     counterIndex = 0;
     return true;
@@ -158,11 +143,11 @@ bool FirstPerson::counterInput(const Input &e) {
   }
   const auto page = counterPage(w, *t, u, site, counterIndex);
   if (cycle) {
-    bool prev = down ? e.key == VK_LEFT : GET_WHEEL_DELTA_WPARAM(e.key) > 0;
+    bool prev = down ? e.value == KeyLeft : e.value > 0;
     counterIndex = (page.index + (prev ? page.count - 1 : 1)) % page.count;
-  } else if (auto next = page.jump(int(e.key)); next >= 0) {
+  } else if (auto next = page.jump(e.value); next >= 0) {
     counterIndex = next;
-  } else if (auto *command = page.order(int(e.key))) {
+  } else if (auto *command = page.order(e.value)) {
     // Align the host's most recent input with the reticle, even for a turn
     // and a purchase arriving in the same TCP batch.
     send();
@@ -178,22 +163,22 @@ bool FirstPerson::input(const Input &e, bool hud) {
     counterSite = 0;
   if (active() && !exiting && hud && session.ledger() && !session.ledger()->hero.outlaw && counterInput(e))
     return true;
-  if (e.event == WM_KILLFOCUS || (e.event == WM_KEYDOWN && (e.key == 'V' || e.key == VK_ESCAPE))) {
+  if (e.event == InputEvent::FocusLost || (e.event == InputEvent::KeyDown && (e.value == 'V' || e.value == KeyEscape))) {
     stop();
     return true;
   }
   if (!active() || exiting)
     return true;
-  if (e.event == WM_KEYDOWN && e.key == VK_TAB)
+  if (e.event == InputEvent::KeyDown && e.value == KeyTab)
     return false;
-  if (e.event == WM_KEYDOWN && e.key == VK_SPACE && session.authority()) {
+  if (e.event == InputEvent::KeyDown && e.value == KeySpace && session.authority()) {
     session.pause(!session.paused);
     if (!session.paused)
       send();
     return true;
   }
   if (session.world->valid(screen.subject) && session.world->objects[screen.subject].inside) {
-    if (e.event == WM_KEYDOWN && e.key == 'E' && !session.paused) {
+    if (e.event == InputEvent::KeyDown && e.value == 'E' && !session.paused) {
       if (const auto *t = session.ledger())
         if (const auto *r = t->find(screen.subject))
           session.command(
@@ -201,7 +186,7 @@ bool FirstPerson::input(const Input &e, bool hud) {
     }
     return true;
   }
-  if (e.event == WM_INPUT) {
+  if (e.event == InputEvent::RawMouse) {
     float dx = -.00184f * e.at.x, dy = -.00184f * e.at.z;
     yaw = std::remainder(yaw + dx, 2 * pi);
     pitch = std::clamp(pitch + dy, -drive::pitchLimit, drive::pitchLimit);
@@ -209,13 +194,13 @@ bool FirstPerson::input(const Input &e, bool hud) {
     screen.sway.z = std::clamp(screen.sway.z - dy * .064f, -.023f, .023f);
     return true;
   }
-  bool down = e.event == WM_KEYDOWN || e.event == WM_LBUTTONDOWN || e.event == WM_RBUTTONDOWN;
-  bool up = e.event == WM_KEYUP || e.event == WM_LBUTTONUP || e.event == WM_RBUTTONUP;
+  bool down = e.event == InputEvent::KeyDown || e.event == InputEvent::LeftDown || e.event == InputEvent::RightDown;
+  bool up = e.event == InputEvent::KeyUp || e.event == InputEvent::LeftUp || e.event == InputEvent::RightUp;
   if (!up && !down)
     return true;
-  UINT key = e.event == WM_KEYUP || e.event == WM_KEYDOWN           ? UINT(e.key)
-             : e.event == WM_LBUTTONDOWN || e.event == WM_LBUTTONUP ? VK_LBUTTON
-                                                                    : VK_RBUTTON;
+  int key = e.event == InputEvent::KeyUp || e.event == InputEvent::KeyDown           ? e.value
+          : e.event == InputEvent::LeftDown || e.event == InputEvent::LeftUp         ? KeyLeftButton
+                                                                           : KeyRightButton;
   int mask = button(key);
   if (!mask)
     return true;

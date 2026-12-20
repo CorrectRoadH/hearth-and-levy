@@ -197,7 +197,7 @@ void Council::groupButtons() {
     button(
         b, "",
         [this, i] {
-          if (keys[VK_CONTROL] || controlGroups[i].empty())
+          if (keys[KeyControl] || controlGroups[i].empty())
             saveGroup(i);
           else
             recallGroup(i);
@@ -390,7 +390,7 @@ void Council::watch() {
       }
       const int limit = w.config.limit - (bows ? orders.guards : orders.archers);
       auto change = [this, rule, minimum, limit](int direction) {
-        const int increment = keys[VK_SHIFT] ? 5 : 1;
+        const int increment = keys[KeyShift] ? 5 : 1;
         command({Verb::WatchPlan, int(rule), std::clamp(minimum + direction * increment, 0, limit)});
       };
       const auto hint =

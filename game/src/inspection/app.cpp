@@ -77,9 +77,7 @@ struct Options {
   }
 };
 std::filesystem::path installDirectory(){
-  wchar_t path[32768]{};
-  GetModuleFileNameW(nullptr,path,32768);
-  return std::filesystem::path(path).parent_path();
+  return platform::executableDir();
 }
 void screenshot(iso_engine* engine,const Screen& s,const std::string& path){
   std::vector<uint8_t> image(size_t(s.w)*s.h*4);
@@ -106,10 +104,10 @@ int inspectCharacters(int argc,char** argv){
   }
 
   const bool interactive=o.review.empty() && (o.smoke||(o.shot.empty() && !o.bench));
-  HWND hwnd=interactive?windowFor(s,o.smoke):nullptr;
+  Window* hwnd=interactive?windowFor(s,o.smoke):nullptr;
   auto before=Timer::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
-  d.width=s.w;d.height=s.h;d.window=hwnd;
+  d.width=s.w;d.height=s.h;d.window=platform::nativeVulkanSurface(hwnd);
   if(o.validate)d.flags=ISO_ENGINE_VALIDATE;
   d.log=[](void*,iso_log_level level,const char* text){
     if(level!=ISO_LOG_INFO||std::string_view(text).find("threads")!=std::string_view::npos)
@@ -157,7 +155,7 @@ int inspectCharacters(int argc,char** argv){
   frame.sun_elevation=.609f;frame.sun_azimuth=-2.163f;
   Landscape landscape(engine,frame,[]{pump();if(!open)throw std::runtime_error("Closed during load");});
   Woodland woods(landscape);
-  if(hwnd)SetWindowTextW(hwnd,player?L"Hearth & Levy  |  Motion":fitting?L"Hearth & Levy  |  Wardrobe":L"Hearth & Levy  |  Battlefield");
+  if(hwnd)platform::setWindowTitle(hwnd,player?"Hearth & Levy  |  Motion":fitting?"Hearth & Levy  |  Wardrobe":"Hearth & Levy  |  Battlefield");
   if(o.screen=="clash" || o.screen=="company"){
       const bool duel=o.screen=="clash";
       world.config.fog=false;
@@ -237,37 +235,37 @@ int inspectCharacters(int argc,char** argv){
     clock+=dt;last=now;
     if(interactive){
       if(studio&&o.smoke&&i>=0){
-        // Exercise the Windows event queue and real panel hit targets.
-        auto key=[&](WPARAM k){SendMessageW(hwnd,WM_KEYDOWN,k,0);};
+        // Exercise the native event queue and real panel hit targets.
+        auto key=[&](int k){platform::postInput(hwnd,{InputEvent::KeyDown,k,{}});};
         auto click=[&](float x,float y){
           float scale=std::min(s.w/1460.f,s.h/900.f);
-          LPARAM at=MAKELPARAM(int(x*scale),int(y*scale));
-          SendMessageW(hwnd,WM_LBUTTONDOWN,0,at);
-          SendMessageW(hwnd,WM_LBUTTONUP,0,at);
+          Point at{float(int(x*scale)),float(int(y*scale))};
+          platform::postInput(hwnd,{InputEvent::LeftDown,0,at});
+          platform::postInput(hwnd,{InputEvent::LeftUp,0,at});
         };
         switch(i){
           case 0:key('1');break;
           case 1:click(326,s.h/std::min(s.w/1460.f,s.h/900.f)*.5f-327+64+43*2+21);break;
           case 2:if(studio->current.clothes.head!=people::Headwear::Cap)throw std::runtime_error("Hat control failed");
-            key('F');key(VK_SPACE);key(VK_LEFT);break;
+            key('F');key(KeySpace);key(KeyLeft);break;
           case 3:if(studio->row!=1||!studio->moving||studio->heading>=0)throw std::runtime_error("Preview input failed");
             key('6');break;
           case 4:if(studio->current.gear.weapon!=people::Weapon::Bow)throw std::runtime_error("Bow control failed");
             key('M');key('4');break;
-          case 5:key('B');key(VK_TAB);break;
-          case 6:key('A');key(VK_TAB);break;
+          case 5:key('B');key(KeyTab);break;
+          case 6:key('A');key(KeyTab);break;
         }
       }
       pump();
       for(const auto& event:events){
         if(player)player->input(event);
         else if(studio)studio->input(event);
-        else if(event.event==WM_KEYDOWN){
-          if(event.key==VK_ESCAPE)open=false;
-          if(event.key==VK_SPACE)o.paused=!o.paused;
-          if(event.key==VK_LEFT||event.key==VK_RIGHT)s.cam.heading=(s.cam.heading+(event.key==VK_LEFT?7:1))&7;
-        }else if(event.event==WM_MOUSEWHEEL)
-          s.cam.view_height=std::clamp(s.cam.view_height*(GET_WHEEL_DELTA_WPARAM(event.key)>0?.86f:1.163f),1.f,32.f);
+        else if(event.event==InputEvent::KeyDown){
+          if(event.value==KeyEscape)open=false;
+          if(event.value==KeySpace)o.paused=!o.paused;
+          if(event.value==KeyLeft||event.value==KeyRight)s.cam.heading=(s.cam.heading+(event.value==KeyLeft?7:1))&7;
+        }else if(event.event==InputEvent::Wheel)
+          s.cam.view_height=std::clamp(s.cam.view_height*(event.value>0?.86f:1.163f),1.f,32.f);
       }
       events.clear();
     }

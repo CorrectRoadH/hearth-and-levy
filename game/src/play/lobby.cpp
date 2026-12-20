@@ -8,12 +8,9 @@ using std::format;
 namespace {
 std::filesystem::path townSlot(Mode mode){
   static const auto folder=[]()->std::filesystem::path{
-    wchar_t* value=nullptr;
-    size_t chars=0;
-    if(_wdupenv_s(&value,&chars,L"LOCALAPPDATA")||!value)return {};
-    const std::unique_ptr<wchar_t,decltype(&std::free)> root(value,&std::free);
-    if(chars<2)return {};
-    return std::filesystem::path(root.get())/"HearthAndLevy"/"saves";
+    auto root=platform::userDataDir();
+    if(root.empty())return {};
+    return root/"HearthAndLevy"/"saves";
   }();
   if(folder.empty())return {};
   // Managed campaigns replay the founding seed. Keep incompatible

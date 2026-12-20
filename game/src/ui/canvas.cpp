@@ -1,18 +1,18 @@
 #include "canvas.hpp"
-#include <windows.h>
+#include "platform/raster.hpp"
+#include <cmath>
 #include <fstream>
 #include <stdexcept>
 
 namespace battle::rts {
 namespace {
-void symbol(HDC dc,Mark mark,int x,int y){
-  SetViewportOrgEx(dc,x,y,nullptr);
-  auto white=GetStockObject(WHITE_BRUSH),black=GetStockObject(BLACK_BRUSH);
-  auto fill=[&](bool on){SelectObject(dc,on?white:black);};
-  SelectObject(dc,GetStockObject(NULL_PEN));fill(true);
-  auto poly=[&](std::initializer_list<POINT> pts){Polygon(dc,pts.begin(),int(pts.size()));};
-  auto box=[&](int l,int t,int r,int b){Rectangle(dc,l,t,r,b);};
-  auto oval=[&](int l,int t,int r,int b){Ellipse(dc,l,t,r,b);};
+void symbol(platform::GrayCanvas& gc, Mark mark, int ox, int oy) {
+  gc.setOrigin(ox, oy);
+  auto fill = [&](bool on) { gc.setFill(on); };
+  auto poly = [&](std::initializer_list<platform::RasterPoint> pts) { gc.fillPolygon(pts); };
+  auto box = [&](int l, int t, int r, int b) { gc.fillRect(l, t, r, b); };
+  auto oval = [&](int l, int t, int r, int b) { gc.fillOval(l, t, r, b); };
+  fill(true);
   auto blade=[&](){
     poly({{13,76},{27,62},{17,51},{20,47},{32,54},{72,13},{85,9},{81,23},{41,64},
           {49,76},{44,79},{33,68},{18,82},{21,89},{10,88},{8,78}});
@@ -89,7 +89,7 @@ void symbol(HDC dc,Mark mark,int x,int y){
       break;
     default:break;
   }
-  SetViewportOrgEx(dc,0,0,nullptr);
+  gc.setOrigin(0, 0);
 }
 }
 
@@ -104,65 +104,29 @@ Canvas::Canvas(const std::filesystem::path& file):atlas(atlasWidth*atlasHeight){
   masks();
 }
 void Canvas::masks(){
-  HDC dc=CreateCompatibleDC(nullptr);
-  BITMAPINFO info{};
-  info.bmiHeader={sizeof(BITMAPINFOHEADER),atlasWidth,-atlasHeight,1,32,BI_RGB};
-  void* buf=nullptr;
-  auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&buf,nullptr,0);
-  if(!bitmap)throw std::runtime_error("Could not create the interface atlas.");
-  auto prev=SelectObject(dc,bitmap);
-  std::memset(buf,0,atlas.size()*4);
+  platform::GrayCanvas gc(atlas.data(), atlasWidth, atlasHeight);
   if(!sheet.empty()){
-    // Use the same embedded Blender render in the taskbar and lobby.
-    // Windows draws premultiplied BGRA. The item sheet uses straight RGBA.
     constexpr int size=64;
-    auto icon=static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),
-                                          IMAGE_ICON,size,size,LR_DEFAULTCOLOR));
-    if(icon){
-      hasCrest=DrawIconEx(dc,0,0,icon,size,size,0,nullptr,DI_NORMAL)!=0;
-      GdiFlush();
-      constexpr int left=(crestTile%sheetColumns)*tileSize+(tileSize-size)/2;
-      constexpr int top=(crestTile/sheetColumns)*tileSize+(tileSize-size)/2;
-      for(int j=0;j<size;++j)for(int i=0;i<size;++i){
-        auto* src=static_cast<uint8_t*>(buf)+4*(j*atlasWidth+i);
-        auto* dst=sheet.data()+4*((top+j)*sheetWidth+left+i);
-        dst[3]=src[3];
-        for(int k=0;k<3;++k)dst[k]=src[3]?uint8_t(std::min(255,src[2-k]*255/src[3])):0;
-      }
-      DestroyIcon(icon);
-      std::memset(buf,0,atlasWidth*size*4);
-    }
+    constexpr int left=(crestTile%sheetColumns)*tileSize+(tileSize-size)/2;
+    constexpr int top=(crestTile/sheetColumns)*tileSize+(tileSize-size)/2;
+    hasCrest=gc.loadAppIconRGBA(sheet.data(),sheetWidth,left,top,size);
   }
-  SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
   int y=3,x=2;
   constexpr int sizes[]{13,14,16,16,20,26,39,54};
   for(int f=0;f<int(Font::Count);f++){
     int size=int(dpi*sizes[f]+.5f);
-    int weight=f==1||f==3?FW_SEMIBOLD:FW_NORMAL;
-    auto font=CreateFontW(-size,0,0,0,weight,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
-      CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,f>=4?L"Georgia":L"Segoe UI");
-    auto previous=SelectObject(dc,font);
-    int h=0;
-    for(int ch=32;ch<127;ch++){
-      wchar_t letter=wchar_t(ch);
-      SIZE s{};GetTextExtentPoint32W(dc,&letter,1,&s);
-      if(x+s.cx+5>=atlasWidth){x=3;y+=h+6;h=0;}
-      h=std::max(h,int(s.cy));
-      glyphs[f][ch]={float(x),float(y),float(s.cx),float(s.cy)};
-      TextOutW(dc,x,y,&letter,1);x+=s.cx+6;
-    }
-    x=3;y+=h+6;
-    SelectObject(dc,previous);DeleteObject(font);
+    platform::GlyphBox row[128]{};
+    gc.drawFontRow(f>=4?platform::FontFamily::Serif:platform::FontFamily::Sans,
+                   f==1||f==3?platform::FontWeight::Semibold:platform::FontWeight::Regular,
+                   size,x,y,6,6,3,row);
+    for(int ch=32;ch<127;ch++)glyphs[f][ch]={float(row[ch].x),float(row[ch].y),float(row[ch].w),float(row[ch].h)};
   }
   for(int i=0;i<int(Mark::Count);i++){
     if(x+103>=atlasWidth){x=3;y+=103;}
     marks[i]={float(x),float(y),96,96};
-    symbol(dc,Mark(i),x,y);x+=103;
+    symbol(gc,Mark(i),x,y);x+=103;
   }
-  GdiFlush();
-  auto* bytes=static_cast<uint8_t*>(buf);
-  for(int i=0;i<int(atlas.size());i++)atlas[i]=bytes[i*4];
-  SelectObject(dc,prev);DeleteObject(bitmap);DeleteDC(dc);
+  gc.flush();
   y+=106;
   if(y+258>atlasHeight-304)throw std::runtime_error("Interface atlas overflow.");
   for(int j=0;j<2;j++)for(int k=0;k<2;k++){

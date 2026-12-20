@@ -1,5 +1,5 @@
 #include "hud.hpp"
-#include <windows.h>
+#include "platform/raster.hpp"
 #include <format>
 
 namespace battle {
@@ -8,43 +8,17 @@ constexpr uint32_t ink = 0x101518, gold = 0xE2BD77, pale = 0xFCF1D9, blue = 0x73
 }
 
 Hud::Hud() : coverage(width * height) {
-  HDC dc = CreateCompatibleDC(nullptr);
-  BITMAPINFO info{};
-  info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB};
-  void* data = nullptr;
-  HBITMAP image = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &data, nullptr, 0);
-  auto prev = SelectObject(dc, image);
-  SetBkMode(dc, TRANSPARENT);
-  SetTextColor(dc, RGB(255, 255, 255));
+  platform::GrayCanvas canvas(coverage.data(), width, height);
   int x = 0, y = 0;
   for (int f = 0; f < 3; f++) {
     const int size = f == 0 ? 15 : f == 1 ? 24 : 13;
-    auto font =
-        CreateFontW(-size, 0, 0, 0, f == 1 ? FW_NORMAL : FW_MEDIUM, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, f == 1 ? L"Georgia" : L"Segoe UI");
-    auto old = SelectObject(dc, font);
-    for (int c = 32; c < 127; c++) {
-      wchar_t letter = wchar_t(c);
-      SIZE s{};
-      GetTextExtentPoint32W(dc, &letter, 1, &s);
-      if (x + s.cx + 4 >= width) {
-        x = 0;
-        y += size + 12;
-      }
-      chars[f][c] = {x, y, s.cx, s.cy};
-      TextOutW(dc, x, y, &letter, 1);
-      x += s.cx + 4;
-    }
-    SelectObject(dc, old);
-    DeleteObject(font);
-    y += size + 12;
-    x = 0;
+    platform::GlyphBox row[128]{};
+    canvas.drawFontRow(f == 1 ? platform::FontFamily::Serif : platform::FontFamily::Sans,
+                       f == 1 ? platform::FontWeight::Regular : platform::FontWeight::Medium,
+                       size, x, y, 4, 10, 0, row);
+    for (int c = 32; c < 127; c++) chars[f][c] = {row[c].x, row[c].y, row[c].w, row[c].h};
   }
-  GdiFlush();
-  for (int i = 0; i < width * height; i++) coverage[i] = static_cast<uint8_t*>(data)[i * 4];
-  SelectObject(dc, prev);
-  DeleteObject(image);
-  DeleteDC(dc);
+  canvas.flush();
   // Feathered disc for dust and impacts.
   for (int j = 0; j < 64; j++)
     for (int i = 0; i < 64; i++) {

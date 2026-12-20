@@ -78,22 +78,22 @@ void Fitting::activate(Control control,int d){
   }
 }
 void Fitting::input(const Input& ev) {
-  auto key=ev.key;
-  if(ev.event==WM_MOUSEWHEEL){
+  auto key=ev.value;
+  if(ev.event==InputEvent::Wheel){
     float height=zoom?zoom:outfit>=0?2.73f:row<0?5.f:4.36f;
-    zoom=std::clamp(height*(GET_WHEEL_DELTA_WPARAM(key)>0?.86f:1.163f),.66f,12.f);
+    zoom=std::clamp(height*(key>0?.86f:1.163f),.66f,12.f);
   }
-  if(ev.event==WM_MOUSEMOVE||ev.event==WM_LBUTTONDOWN||ev.event==WM_RBUTTONDOWN){
+  if(ev.event==InputEvent::MouseMove||ev.event==InputEvent::LeftDown||ev.event==InputEvent::RightDown){
     mouse=canvas.ui(ev.at);
-    if(hud&&ev.event!=WM_MOUSEMOVE)for(auto b:buttons)if(b.rect.has(mouse)){
+    if(hud&&ev.event!=InputEvent::MouseMove)for(auto b:buttons)if(b.rect.has(mouse)){
       activate(b.control,b.value);return;
     }
   }
-  if(ev.event!=WM_KEYDOWN)return;
-  if(key==VK_ESCAPE)open=false;
-  if(key==VK_TAB)hud=!hud;
-  if(key==VK_SPACE)moving=!moving;
-  if(key==VK_LEFT||key==VK_RIGHT)activate(Control::Turn,key==VK_LEFT?-1:1);
+  if(ev.event!=InputEvent::KeyDown)return;
+  if(key==KeyEscape)open=false;
+  if(key==KeyTab)hud=!hud;
+  if(key==KeySpace)moving=!moving;
+  if(key==KeyLeft||key==KeyRight)activate(Control::Turn,key==KeyLeft?-1:1);
   if(key=='M'||key=='F'||key=='B')activate(Control::Row,key=='B'?-1:key=='F');
   if((key>='0'&&key<='9')||key=='A')select(key=='A'?-1:int(key-'0'));
   if(key=='R')activate(Control::Reset,0);

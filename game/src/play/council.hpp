@@ -26,7 +26,7 @@ class Council {
   iso_overlay draw(const Screen* transit=nullptr);
   std::vector<int> selected;
   bool hud=true;
-  void smoke(HWND,int frame);
+  void smoke(Window*,int frame);
   bool smokeComplete=false;
 
  private:

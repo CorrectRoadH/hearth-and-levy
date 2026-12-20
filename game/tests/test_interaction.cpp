@@ -672,7 +672,7 @@ void screenKeys() {
     session.update(.051);
     fp.update(.051f);
   };
-  auto key = [&](int code) { fp.input({WM_KEYDOWN, WPARAM(code), {}}); };
+  auto key = [&](int code) { fp.input({InputEvent::KeyDown, code, {}}); };
   fp.request(id);
   advanceFrame();
   check(fp.active(), "live possession");
@@ -682,11 +682,11 @@ void screenKeys() {
   w.rebuild();
   fp.look(0, -.1f);
   advanceFrame();
-  fp.input({WM_KEYDOWN, 'R', {}}, false);
+  fp.input({InputEvent::KeyDown, 'R', {}}, false);
   check(!fp.counter(), "hidden HUD cannot open an invisible interface");
   key('R');
   check(fp.counter() == store && fp.selection() == 0, "open counter");
-  key(VK_RIGHT);
+  key(KeyRight);
   check(fp.selection() == 1, "next item");
   int before = session.ledger()->find(id)->possessions[Resource::Wood];
   key('E');
@@ -694,7 +694,7 @@ void screenKeys() {
   check(session.ledger()->find(id)->possessions[Resource::Wood] == before + 1,
         "live key made exactly one allocation");
   check(u.stance == Stance::Ready, "counter key did not start work");
-  key(VK_ESCAPE);
+  key(KeyEscape);
   check(!fp.counter() && fp.active(), "escape closes counter first");
   key('R');
   check(!fp.selection(), "fresh panel starts on first item");
@@ -705,7 +705,7 @@ void screenKeys() {
   key('R');
   key('W');
   check(!fp.counter(), "moving closes panel");
-  fp.input({WM_KEYUP, 'W', {}});
+  fp.input({InputEvent::KeyUp, 'W', {}});
   int market = w.spawn(Market, 0, {18, -31});
   int tower = w.spawn(Tower, 0, {31, -31});
   auto stand = [&](int site) {
@@ -718,27 +718,27 @@ void screenKeys() {
   for (int i = 0; i < 5; i++)
     advanceFrame();
   key('R');
-  key(VK_RIGHT);
+  key(KeyRight);
   key('F');
   advanceFrame();
   check(session.ledger()->find(id)->possessions[Resource::Wood] == before,
         "encampment can donate without a house");
-  key(VK_ESCAPE);
+  key(KeyEscape);
   stand(market);
   key('R');
-  key(VK_RIGHT);
+  key(KeyRight);
   key('Q');
   check(fp.counter() == market && fp.selection() == int(std::size(goods)) + 1, "jump to town freight");
   key('Q');
   check(fp.selection() == 1, "freight return did not preserve the chosen item");
-  key(VK_ESCAPE);
+  key(KeyEscape);
   for (int i = 0; i < 4; i++)
     advanceFrame();
   stand(tower);
   key('R');
   key('Q');
   check(fp.selection() == 2, "tower offers shelter without scrolling");
-  key(VK_ESCAPE);
+  key(KeyEscape);
   --w.objects[tower].hp;
   key('R');
   key('Q');
@@ -748,7 +748,7 @@ void screenKeys() {
   check(fp.active() && !fp.counter() && u.inside == tower, "E took shelter at the tower");
   auto threshold = u.p;
   key('W');
-  fp.input({WM_LBUTTONDOWN, 0, {}});
+  fp.input({InputEvent::LeftDown, 0, {}});
   advanceFrame();
   check(u.inside == tower && u.p == threshold && u.stance == Stance::Ready,
         "movement or attack while sheltered");

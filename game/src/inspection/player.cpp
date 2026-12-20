@@ -18,31 +18,31 @@ MotionPlayer::MotionPlayer(std::string_view name, bool stop, double time) : paus
   cursor = std::fmod(time * 60, frames(selected));
 }
 void MotionPlayer::input(const Input &ev) {
-  auto k = ev.key;
-  if (ev.event == WM_MOUSEWHEEL) {
-    zoom = std::clamp((zoom ? zoom : 3.85f) * (GET_WHEEL_DELTA_WPARAM(k) > 0 ? .86f : 1.163f), .7f, 10.f);
+  auto k = ev.value;
+  if (ev.event == InputEvent::Wheel) {
+    zoom = std::clamp((zoom ? zoom : 3.85f) * (k > 0 ? .86f : 1.163f), .7f, 10.f);
     return;
   }
-  if (ev.event == WM_MOUSEMOVE || ev.event == WM_LBUTTONDOWN) {
+  if (ev.event == InputEvent::MouseMove || ev.event == InputEvent::LeftDown) {
     mouse = canvas.ui(ev.at);
     if (!hud)
       return;
-    if (ev.event == WM_LBUTTONDOWN || (ev.key & MK_LBUTTON)) {
+    if (ev.event == InputEvent::LeftDown || (ev.value & Mod::LeftButton)) {
       if (track.has(mouse)) {
         paused = true;
         cursor = std::round((mouse.x - track.x) / track.w * (frames(selected) - 1));
         return;
       }
-      if (ev.event == WM_LBUTTONDOWN)
+      if (ev.event == InputEvent::LeftDown)
         for (auto &[box, key] : buttons)
           if (box.has(mouse)) {
-            input({WM_KEYDOWN, key, {}});
+            input({InputEvent::KeyDown, key, {}});
             return;
           }
     }
     return;
   }
-  if (ev.event != WM_KEYDOWN)
+  if (ev.event != InputEvent::KeyDown)
     return;
   auto choose = [&](int n) {
     selected = (n + count) % count;
@@ -51,13 +51,13 @@ void MotionPlayer::input(const Input &ev) {
     zoom = 0;
   };
   switch (k) {
-  case VK_ESCAPE:
+  case KeyEscape:
     open = false;
     break;
-  case VK_TAB:
+  case KeyTab:
     hud = !hud;
     break;
-  case VK_SPACE:
+  case KeySpace:
     paused = !paused;
     break;
   case 'D':
@@ -70,9 +70,9 @@ void MotionPlayer::input(const Input &ev) {
   case 'E':
     turn = (turn + (k == 'Q' ? 7 : 1)) & 7;
     break;
-  case VK_UP:
-  case VK_DOWN:
-    choose(selected + (k == VK_UP ? -1 : 1));
+  case KeyUp:
+  case KeyDown:
+    choose(selected + (k == KeyUp ? -1 : 1));
     break;
   case 'B':
   case 'C':
@@ -80,12 +80,12 @@ void MotionPlayer::input(const Input &ev) {
       if (std::string_view(clips[i].name) == (k == 'B' ? "bow" : "cut-right"))
         choose(i);
     break;
-  case VK_LEFT:
-  case VK_RIGHT:
+  case KeyLeft:
+  case KeyRight:
     paused = true;
-    cursor = (int(cursor) + (k == VK_LEFT ? -1 : 1) + frames(selected)) % frames(selected);
+    cursor = (int(cursor) + (k == KeyLeft ? -1 : 1) + frames(selected)) % frames(selected);
     break;
-  case VK_HOME:
+  case KeyHome:
     paused = true;
     cursor = 0;
     break;
@@ -131,7 +131,7 @@ iso_overlay MotionPlayer::draw(const Screen &screen) {
   g.begin(screen);
   buttons.clear();
   float x = g.width * .5f, y = g.height - 101;
-  auto button = [&](Box b, std::string_view text, WPARAM key, bool active = false) {
+  auto button = [&](Box b, std::string_view text, int key, bool active = false) {
     g.rect(b, active ? gold : b.has(mouse) ? 0x44575c : 0x1b292f);
     g.border(b, active || b.has(mouse) ? gold : line);
     g.text(b.centre().x, b.centre().z, text, active ? dark : cream, Font::Bold, Aln::Middle);
@@ -145,17 +145,17 @@ iso_overlay MotionPlayer::draw(const Screen &screen) {
   std::replace(name.begin(), name.end(), '-', ' ');
   name[0] = char(std::toupper(name[0]));
   g.text(104, 74, name, cream, Font::Heading);
-  button({x - 206, 38, 56, 44}, "<", VK_UP);
+  button({x - 206, 38, 56, 44}, "<", KeyUp);
   button({x - 144, 38, 140, 44}, "Sword   C", 'C');
   button({x + 2, 38, 140, 44}, "Bow   B", 'B');
-  button({x + 148, 38, 56, 44}, ">", VK_DOWN);
+  button({x + 148, 38, 56, 44}, ">", KeyDown);
   button({g.width - 319, 38, 132, 44}, "Depth   D", 'D', depth);
   button({g.width - 181, 38, 151, 44}, "Turn   Q / E", 'E');
   g.fade({0, g.height - 167, g.width, 167}, 0x040809, .72f, true, true);
   g.panel({x - 656, y - 16, 1312, 80});
-  button({x - 640, y, 67, 46}, "-1", VK_LEFT);
-  button({x - 567, y, 106, 46}, paused ? "Play" : "Pause", VK_SPACE);
-  button({x - 455, y, 67, 46}, "+1", VK_RIGHT);
+  button({x - 640, y, 67, 46}, "-1", KeyLeft);
+  button({x - 567, y, 106, 46}, paused ? "Play" : "Pause", KeySpace);
+  button({x - 455, y, 67, 46}, "+1", KeyRight);
   button({x - 382, y, 88, 46}, std::array{"0.25x", "0.5x", "1x"}[rate], 'S');
   track = {x - 270, y, 632, 46};
   float pos = track.x + track.w * int(cursor) / (frames(selected) - 1);

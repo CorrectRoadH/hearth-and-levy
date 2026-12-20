@@ -20,7 +20,7 @@ private:
   Canvas canvas;
   Point mouse{};
   Box track{};
-  std::vector<std::pair<Box, WPARAM>> buttons;
+  std::vector<std::pair<Box, int>> buttons;
 };
 void review(iso_engine *, Actors &, iso_frame &, Screen &, const std::filesystem::path &,bool fallsOnly);
 } // namespace battle::rts

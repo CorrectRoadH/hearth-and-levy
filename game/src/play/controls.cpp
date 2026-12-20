@@ -191,7 +191,7 @@ void Council::rightClick(Point p){
   }
   if(selected.empty()&&manoeuvre!=Verb::Fishery)return;
   if(map.has(p)){
-    if(keys[VK_CONTROL])manoeuvre=Verb::AttackMove;
+    if(keys[KeyControl])manoeuvre=Verb::AttackMove;
     direct(chart.locate(map,p));
     return;
   }
@@ -209,21 +209,21 @@ void Council::rightClick(Point p){
     if(world().enemy(session.local,target.owner)){field(FieldOrder::Attack,{},id);return;}
     // Resource and construction clicks still create paid shifts. Ctrl
     // always orders an advance even if the destination is a work site.
-    if(!keys[VK_CONTROL]&&
+    if(!keys[KeyControl]&&
        (resource(target.kind)||(building(target.kind)&&target.owner==session.local))&&
        std::ranges::none_of(selected,[this](int unit){return ownSoldier(unit);})){
       command({Verb::Target,0,id,target.p,selected});
       return;
     }
   }
-  field(keys[VK_CONTROL]?FieldOrder::Advance:FieldOrder::Move,clampToMap(ground(p)));
+  field(keys[KeyControl]?FieldOrder::Advance:FieldOrder::Move,clampToMap(ground(p)));
 }
 void Council::key(int v){
   if(session.restoring()){
-    if(v==VK_ESCAPE)session.cancelRestore();
+    if(v==KeyEscape)session.cancelRestore();
     return;
   }
-  if(v==VK_ESCAPE){
+  if(v==KeyEscape){
     if(drawer>=0){drawer=-1;return;}
     if(quick){quick=false;selected.clear();site=0;follow=false;return;}
     if(confirmSave){confirmSave=false;return;}
@@ -242,25 +242,25 @@ void Council::key(int v){
   if(!playing())return;
   if(heroMode()){
     if(v=='V'&&town().hero.resident)viewControl.request(town().hero.resident);
-    if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
-    if(v==VK_OEM_PLUS||v==VK_ADD)session.cycleRate();
-    if(v==VK_OEM_MINUS||v==VK_SUBTRACT)session.cycleRate(-1);
-    if(v==VK_TAB)hud=!hud;
+    if(v==KeySpace&&session.authority())session.pause(!session.paused);
+    if(v==KeyPlus||v==KeyAdd)session.cycleRate();
+    if(v==KeyMinus||v==KeySubtract)session.cycleRate(-1);
+    if(v==KeyTab)hud=!hud;
     if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
     return;
   }
-  if(v>='1'&&v<='4'&&keys[VK_CONTROL]){
+  if(v>='1'&&v<='4'&&keys[KeyControl]){
     if(hud)saveGroup(v-'1');
     return;
   }
-  if(v>=VK_F1&&v<=VK_F4&&formationVisible()){
-    command({Verb::Formation,v-VK_F1});
+  if(v>=KeyF1&&v<=KeyF4&&formationVisible()){
+    command({Verb::Formation,v-KeyF1});
     return;
   }
-  if(v==VK_TAB){hud=!hud;plan=Kind::Count;bag.menu={};}
-  if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
-  if(v==VK_OEM_PLUS||v==VK_ADD)session.cycleRate();
-  if(v==VK_OEM_MINUS||v==VK_SUBTRACT)session.cycleRate(-1);
+  if(v==KeyTab){hud=!hud;plan=Kind::Count;bag.menu={};}
+  if(v==KeySpace&&session.authority())session.pause(!session.paused);
+  if(v==KeyPlus||v==KeyAdd)session.cycleRate();
+  if(v==KeyMinus||v==KeySubtract)session.cycleRate(-1);
   if(v>='1'&&v<='9')setPage(Page(v-'0'));
   if(v=='I')setPage(page==Page::Inventory?Page::None:Page::Inventory);
   if(v=='L')setPage(Page::Skills);
@@ -271,33 +271,33 @@ void Council::key(int v){
     if(onDelivery(*person()))session.message("Wait for this soldier to finish the delivery.");
     else viewControl.request(person()->id);
   }
-  if(v=='A'&&keys[VK_CONTROL]){chooseGroup(0);keys['A']=false;return;}
+  if(v=='A'&&keys[KeyControl]){chooseGroup(0);keys['A']=false;return;}
   if(v=='B')setPage(page==Page::Orders?Page::None:Page::Orders);
   if(v=='M'&&!selected.empty()){field(FieldOrder::Muster);setPage(Page::Orders);}
-  if(v=='G'){roster=false;setPage(keys[VK_SHIFT]?Page::War:Page::Watch);}
+  if(v=='G'){roster=false;setPage(keys[KeyShift]?Page::War:Page::Watch);}
   if(v=='P'&&!selected.empty()){setPage(Page::None);manoeuvre=Verb::Patrol;follow=false;}
-  if(v==VK_HOME){follow=false;centre(side().capital);}
+  if(v==KeyHome){follow=false;centre(side().capital);}
   if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
   if(v=='F'&&person()){setPage(Page::Residents);follow=!follow;}
   if(v=='H'&&!selected.empty())field(FieldOrder::Hold);
   if(v=='X'&&!selected.empty())field(FieldOrder::Halt);
-  if(v=='R'&&!selected.empty())field(keys[VK_CONTROL]?FieldOrder::Recall:FieldOrder::Release);
+  if(v=='R'&&!selected.empty())field(keys[KeyControl]?FieldOrder::Recall:FieldOrder::Release);
 }
 void Council::input(const Input& e){
-  if(e.event==WM_KEYDOWN&&playing()){
-    if(e.key=='0'||e.key==VK_NUMPAD0){session.requestNormal();return;}
-    if(session.ballot.pending()&&(e.key=='Y'||e.key=='N')){
-      session.voteNormal(e.key=='Y');
+  if(e.event==InputEvent::KeyDown&&playing()){
+    if(e.value=='0'||e.value==KeyNumpad0){session.requestNormal();return;}
+    if(session.ballot.pending()&&(e.value=='Y'||e.value=='N')){
+      session.voteNormal(e.value=='Y');
       return;
     }
     if(viewControl.active()&&session.authority()&&
-       (e.key==VK_OEM_PLUS||e.key==VK_ADD||e.key==VK_OEM_MINUS||e.key==VK_SUBTRACT)){
-      session.cycleRate(e.key==VK_OEM_PLUS||e.key==VK_ADD?1:-1);
+       (e.value==KeyPlus||e.value==KeyAdd||e.value==KeyMinus||e.value==KeySubtract)){
+      session.cycleRate(e.value==KeyPlus||e.value==KeyAdd?1:-1);
       return;
     }
   }
   if(heroMode()&&heroInput(e))return;
-  if(e.event==WM_KEYDOWN&&e.key=='J'&&hud&&viewControl.active()&&playing()){
+  if(e.event==InputEvent::KeyDown&&e.value=='J'&&hud&&viewControl.active()&&playing()){
     errandKey();
     return;
   }
@@ -305,36 +305,36 @@ void Council::input(const Input& e){
     drag=mapDrag=pan=false;keys.fill(false);
     return;
   }
-  if(e.event==WM_KILLFOCUS){drag=mapDrag=pan=false;keys.fill(false);offer={};return;}
-  if(e.event==WM_SYSKEYDOWN){
-    if(playing()&&hud&&e.key>='1'&&e.key<='4')recallGroup(int(e.key-'1'));
+  if(e.event==InputEvent::FocusLost){drag=mapDrag=pan=false;keys.fill(false);offer={};return;}
+  if(e.event==InputEvent::AltKeyDown){
+    if(playing()&&hud&&e.value>='1'&&e.value<='4')recallGroup(e.value-'1');
     return;
   }
-  if(e.event==WM_CHAR&&focus!=Field::None&&!playing()){
+  if(e.event==InputEvent::Char&&focus!=Field::None&&!playing()){
     auto& str=focus==Field::Address?address:nickname;
-    if(e.key==VK_BACK){
+    if(e.value==KeyBack){
       if(replace)str.clear();else if(!str.empty())str.pop_back();
       replace=false;
-    }else if(e.key==VK_RETURN)focus=Field::None;
-    else if(e.key>=32&&e.key<127){
+    }else if(e.value==KeyReturn)focus=Field::None;
+    else if(e.value>=32&&e.value<127){
       if(replace)str.clear();replace=false;
-      if(str.size()<(focus==Field::Address?33:18))str+=char(e.key);
+      if(str.size()<(focus==Field::Address?33:18))str+=char(e.value);
     }
     return;
   }
-  if(e.event==WM_KEYUP||e.event==WM_KEYDOWN){
-    if(e.key<keys.size())keys[e.key]=e.event==WM_KEYDOWN;
-    if(e.event==WM_KEYDOWN)key(int(e.key));
+  if(e.event==InputEvent::KeyUp||e.event==InputEvent::KeyDown){
+    if(e.value>=0&&size_t(e.value)<keys.size())keys[size_t(e.value)]=e.event==InputEvent::KeyDown;
+    if(e.event==InputEvent::KeyDown)key(e.value);
     return;
   }
-  if(e.event==WM_MOUSEWHEEL){
+  if(e.event==InputEvent::Wheel){
     if(playing()&&hud&&map.has(mouse)){
-      if(!mapDrag)chart.zoom(chart.level+(GET_WHEEL_DELTA_WPARAM(e.key)>0?-1:1),
+      if(!mapDrag)chart.zoom(chart.level+(e.value>0?-1:1),
                              {float(screen.cam.target[0]),float(screen.cam.target[2])});
       return;
     }
     if(playing()&&hud&&page==Page::Inventory&&covered(mouse)){
-      int scroll=GET_WHEEL_DELTA_WPARAM(e.key)>0?-1:1;
+      int scroll=e.value>0?-1:1;
       if(bag.menu.active()&&bag.popover.has(mouse))
         bag.menu.quantity=std::clamp(bag.menu.quantity-scroll,1,108);
       else{
@@ -346,18 +346,18 @@ void Council::input(const Input& e){
     if(!playing()||covered(mouse))return;
     Point before=ground(mouse);
     auto& c=screen.cam;
-    c.view_height=std::clamp(c.view_height*(GET_WHEEL_DELTA_WPARAM(e.key)>0?.84f:1.19f),2.4f,90.f);
+    c.view_height=std::clamp(c.view_height*(e.value>0?.84f:1.19f),2.4f,90.f);
     if(!follow)centre(Point{float(c.target[0]),float(c.target[2])}+before-ground(mouse));
     return;
   }
-  if(e.event==WM_CHAR)return;
-  if(e.event==WM_MOUSEMOVE){
+  if(e.event==InputEvent::Char)return;
+  if(e.event==InputEvent::MouseMove){
     auto now=g.ui(e.at);
     if(distance(now,hintOrigin)>5){hoverTime=0;hintOrigin=now;}
     showTip=true;
   }
   mouse=g.ui(e.at);
-  if(e.event==WM_LBUTTONDOWN){
+  if(e.event==InputEvent::LeftDown){
     focus=Field::None;
     down=mouse;
     if(bag.menu.active()&&!bag.popover.has(mouse)){
@@ -382,14 +382,14 @@ void Council::input(const Input& e){
   }
   if(!playing())return;
   if(heroMode())return;
-  if(e.event==WM_LBUTTONUP){
-    if(drag&&(plan==Kind::Count||(!covered(mouse)&&!map.has(mouse))))select(mouse,(e.key&MK_SHIFT)!=0);
+  if(e.event==InputEvent::LeftUp){
+    if(drag&&(plan==Kind::Count||(!covered(mouse)&&!map.has(mouse))))select(mouse,(e.value&Mod::Shift)!=0);
     mapDrag=drag=false;
   }
-  if(e.event==WM_RBUTTONDOWN)rightClick(mouse);
-  if(e.event==WM_MBUTTONDOWN){pan=true;follow=false;origin=ground(mouse);}
-  if(e.event==WM_MBUTTONUP)pan=false;
-  if(e.event==WM_MOUSEMOVE){
+  if(e.event==InputEvent::RightDown)rightClick(mouse);
+  if(e.event==InputEvent::MiddleDown){pan=true;follow=false;origin=ground(mouse);}
+  if(e.event==InputEvent::MiddleUp)pan=false;
+  if(e.event==InputEvent::MouseMove){
     if(mapDrag)mapMove(mouse);
     if(pan){
       auto& c=screen.cam;
@@ -427,8 +427,8 @@ void Council::move(float dt){
   }
   auto& c=screen.cam;
   float a=c.heading*pi/4.f;
-  float dx=float(keys['D']||keys[VK_RIGHT])-float(keys['A']||keys[VK_LEFT]);
-  float dz=float(keys['S']||keys[VK_DOWN])-float(keys['W']||keys[VK_UP]);
+  float dx=float(keys['D']||keys[KeyRight])-float(keys['A']||keys[KeyLeft]);
+  float dz=float(keys['S']||keys[KeyDown])-float(keys['W']||keys[KeyUp]);
   if(dx||dz){
     follow=false;
     Point v{dx*std::cos(a)+dz*std::sin(a),dz*std::cos(a)-dx*std::sin(a)};

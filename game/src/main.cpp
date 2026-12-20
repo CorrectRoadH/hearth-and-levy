@@ -1,10 +1,7 @@
-#include <windows.h>
-#include <windowsx.h>
+#include "platform/platform.hpp"
 #include <chrono>
 #include <cstdio>
 #include <iostream>
-#include <fcntl.h>
-#include <io.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -20,108 +17,6 @@ using game::check;
 using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
-std::vector<Input> events;
-bool open = true;
-LRESULT CALLBACK onEvent(HWND window, UINT message, WPARAM w, LPARAM l) {
-  Point m{float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l))};
-  switch (message) {
-    case WM_SETCURSOR:
-      if (LOWORD(l)==HTCLIENT && GetPropW(window,L"iso.relative")){
-        SetCursor(nullptr);
-        return TRUE;
-      }
-      break;
-    case WM_INPUT: {
-      RAWINPUT data{};
-      UINT size=sizeof(data);
-      if(GetPropW(window,L"iso.relative")&&
-         GetRawInputData(reinterpret_cast<HRAWINPUT>(l),RID_INPUT,&data,&size,sizeof(RAWINPUTHEADER))==size&&
-         data.header.dwType==RIM_TYPEMOUSE&&!(data.data.mouse.usFlags&MOUSE_MOVE_ABSOLUTE)){
-        const auto& raw=data.data.mouse;
-        if(raw.lLastX||raw.lLastY)events.push_back({message,w,{float(raw.lLastX),float(raw.lLastY)}});
-      }
-      break;
-    }
-    case WM_SYSKEYDOWN:
-    case WM_SYSKEYUP:
-    case WM_SYSCHAR:
-      // Only the town's Alt+number shortcuts. Other system keys, including
-      // Alt+F4, still go to the default window procedure.
-      if (w >= '1' && w <= '4' && (l & (1 << 29))) {
-        if (message == WM_SYSKEYDOWN && !(l & (1 << 30)))
-          events.push_back({message, w, {}});
-        return 0;
-      }
-      break;
-    case WM_KEYDOWN:
-      if (!(l & (1 << 30))) events.push_back({message, w, {}});
-      return 0;
-    case WM_MOUSEWHEEL:
-      events.push_back({message, w, {}});
-      return 0;
-    case WM_LBUTTONDOWN:
-      SetCapture(window);
-      events.push_back({message, w, m});
-      return 0;
-    case WM_LBUTTONUP:
-      ReleaseCapture();
-      events.push_back({message, w, m});
-      return 0;
-    case WM_KEYUP:
-    case WM_CHAR:
-    case WM_MBUTTONDOWN:
-    case WM_MBUTTONUP:
-    case WM_RBUTTONUP:
-    case WM_MOUSEMOVE:
-    case WM_RBUTTONDOWN:
-      events.push_back({message, w, m});
-      return 0;
-    case WM_KILLFOCUS:
-      if(GetPropW(window,L"iso.relative"))ClipCursor(nullptr);
-      events.push_back({message, 0, {}});
-      break;
-    case WM_CLOSE:
-      open = false;
-      return 0;
-    case WM_DESTROY:
-      open = false;
-      return 0;
-  }
-  return DefWindowProcW(window, message, w, l);
-}
-HWND windowFor(Screen& s, bool smoke) {
-  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-  WNDCLASSW kind{};
-  kind.lpfnWndProc = onEvent;
-  kind.hInstance = GetModuleHandleW(nullptr);
-  kind.hIcon = LoadIconW(kind.hInstance, MAKEINTRESOURCEW(101));
-  kind.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-  kind.lpszClassName = L"HearthAndLevy";
-  RegisterClassW(&kind);
-  // Hidden render checks must retain the requested pixel dimensions
-  // even when the desktop is smaller than the test target.
-  if (!smoke) {
-    s.w = std::min(s.w, GetSystemMetrics(SM_CXSCREEN) - 60);
-    s.h = std::min(s.h, GetSystemMetrics(SM_CYSCREEN) - 125);
-  }
-  RECT r{0, 0, s.w, s.h};
-  const DWORD style = smoke ? WS_POPUP : WS_OVERLAPPEDWINDOW | WS_VISIBLE;
-  AdjustWindowRect(&r, style, FALSE);
-  const int position = smoke ? 0 : CW_USEDEFAULT;
-  HWND hwnd = CreateWindowW(kind.lpszClassName, L"Hearth & Levy  |  Preparing the battlefield",
-                            style, position, position, r.right - r.left, r.bottom - r.top,
-                            nullptr, nullptr, kind.hInstance, nullptr);
-  if (!hwnd) throw std::runtime_error("Window creation failed");
-  if (smoke && (!GetClientRect(hwnd, &r) || r.right != s.w || r.bottom != s.h))
-    throw std::runtime_error("Hidden test window did not match the requested render size");
-  return hwnd;
-}
-void pump() {
-  for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) {
-    TranslateMessage(&m);
-    DispatchMessageW(&m);
-  }
-}
 void announce(Controls& ui, const std::string& what) {
   ui.message = what;
   ui.flash = 1.4f;
@@ -158,13 +53,12 @@ void select(Battle& sim, const Screen& s, const Controls& ui, bool add) {
   if (nearest >= 0) sim.units[nearest].selected = !sim.units[nearest].selected;
 }
 
-void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, float dt) {
+void input(iso_engine* engine, Window* hwnd, Screen& s, Controls& ui, Battle& sim, float dt) {
   auto& c = s.cam;
-  RECT r{};
-  GetClientRect(hwnd, &r);
-  if (r.right >= 2 && r.bottom >= 2) {
-    s.w = r.right;
-    s.h = r.bottom;
+  int cw = 0, ch = 0;
+  if (platform::windowClientSize(hwnd, cw, ch) && cw >= 2 && ch >= 2) {
+    s.w = cw;
+    s.h = ch;
     check(iso_engine_resize(engine, s.w, s.h));
   }
   const auto restart = [&](int each) {
@@ -177,20 +71,20 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
     announce(ui, std::to_string(each * 2) + " soldiers");
   };
   for (auto [event, key, m] : events) {
-    if (event == WM_KILLFOCUS) {
+    if (event == InputEvent::FocusLost) {
       ui.dragging = false;
       continue;
     }
-    if (event == WM_MOUSEWHEEL) c.view_height *= std::pow(.865f, GET_WHEEL_DELTA_WPARAM(key) / 120.f);
-    if (event == WM_MOUSEMOVE) ui.mouse = m;
-    if (event == WM_LBUTTONDOWN || event == WM_RBUTTONDOWN) {
+    if (event == InputEvent::Wheel) c.view_height *= std::pow(.865f, float(key) / WheelNotch);
+    if (event == InputEvent::MouseMove) ui.mouse = m;
+    if (event == InputEvent::LeftDown || event == InputEvent::RightDown) {
       if (ui.show && s.w >= 920 && s.h >= 480 && m.x >= 24 && m.x <= 172 && m.z >= s.h - 168 && m.z <= s.h - 20 &&
-          event == WM_LBUTTONDOWN) {
+          event == InputEvent::LeftDown) {
         c.target[0] = (m.x - 98) / .81;
         c.target[2] = (m.z - s.h + 94) / .81;
         continue;
       }
-      if (ui.attack || event == WM_RBUTTONDOWN) {
+      if (ui.attack || event == InputEvent::RightDown) {
         if (sim.selected()) {
           double target[3];
           check(iso_pick(engine, &c, m.x, m.z, target));
@@ -206,13 +100,13 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
         ui.down = ui.mouse = m;
       }
     }
-    if (event == WM_LBUTTONUP && ui.dragging) {
+    if (event == InputEvent::LeftUp && ui.dragging) {
       ui.mouse = m;
-      select(sim, s, ui, (key & MK_SHIFT) != 0);
+      select(sim, s, ui, (key & Mod::Shift) != 0);
       ui.dragging = false;
     }
-    if (event != WM_KEYDOWN) continue;
-    if (key == VK_ESCAPE) {
+    if (event != InputEvent::KeyDown) continue;
+    if (key == KeyEscape) {
       if (ui.attack)
         ui.attack = false;
       else if (sim.selected())
@@ -220,32 +114,19 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
       else
         open = false;
     }
-    if (key == VK_SPACE) ui.paused = !ui.paused;
-    if (key == VK_TAB) ui.show = !ui.show;
-    if (key == VK_F11) {
-      static WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
+    if (key == KeySpace) ui.paused = !ui.paused;
+    if (key == KeyTab) ui.show = !ui.show;
+    if (key == KeyF11) {
       ui.fullscreen = !ui.fullscreen;
-      if (ui.fullscreen) {
-        GetWindowPlacement(hwnd, &saved);
-        MONITORINFO mi{sizeof(MONITORINFO)};
-        GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
-        const auto area = mi.rcMonitor;
-        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-        SetWindowPos(hwnd, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
-                     SWP_FRAMECHANGED);
-      } else {
-        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        SetWindowPlacement(hwnd, &saved);
-        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
-      }
+      platform::setWindowFullscreen(hwnd, ui.fullscreen);
     }
-    if (key == VK_OEM_PLUS || key == VK_ADD) ui.speed = std::min(2.f, ui.speed * 2);
-    if (key == VK_OEM_MINUS || key == VK_SUBTRACT) ui.speed = std::max(.125f, ui.speed * .5f);
+    if (key == KeyPlus || key == KeyAdd) ui.speed = std::min(2.f, ui.speed * 2);
+    if (key == KeyMinus || key == KeySubtract) ui.speed = std::max(.125f, ui.speed * .5f);
     if (key == 'Q') c.heading = (c.heading + 7) % 8;
     if (key == 'E') c.heading = (c.heading + 1) % 8;
     if (key == 'R') restart(sim.each);
-    if (key == VK_HOME) frameArmies(s, sim);
-    if (key >= VK_F1 && key <= VK_F6) restart(std::array{128, 512, 1024, 4096, 8192, 12288}[key - VK_F1]);
+    if (key == KeyHome) frameArmies(s, sim);
+    if (key >= KeyF1 && key <= KeyF6) restart(std::array{128, 512, 1024, 4096, 8192, 12288}[key - KeyF1]);
     if (key >= '1' && key <= '4') {
       sim.select(key == '4' ? -1 : int(key - '1'));
       ui.attack = false;
@@ -263,11 +144,11 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
   const float x = std::abs(std::cos(half)), z = std::abs(std::sin(half)), aspect = float(s.w) / s.h;
   const float across = .5f * std::max(aspect * x + 1.732f * z, aspect * z + 1.732f * x);
   c.view_height = std::clamp(c.view_height, 3.1f, 124.f / across);
-  if (GetForegroundWindow() == hwnd) {
-    const auto down = [](int k) { return GetAsyncKeyState(k) < 0; };
-    float right = float((down('D') || down(VK_RIGHT)) - (down(VK_LEFT) || down('A')));
-    float up = float((down('W') || down(VK_UP)) - (down('S') || down(VK_DOWN))) * 1.73f;
-    float a = c.heading * pi / 4, v = dt * c.view_height * (down(VK_SHIFT) ? 1.25f : .59f);
+  if (platform::windowForeground(hwnd)) {
+    const auto down = [](int k) { return platform::keyDown(k); };
+    float right = float((down('D') || down(KeyRight)) - (down(KeyLeft) || down('A')));
+    float up = float((down('W') || down(KeyUp)) - (down('S') || down(KeyDown))) * 1.73f;
+    float a = c.heading * pi / 4, v = dt * c.view_height * (down(KeyShift) ? 1.25f : .59f);
     c.target[0] += (right * std::cos(a) - up * std::sin(a)) * v;
     c.target[2] += (-right * std::sin(a) - up * std::cos(a)) * v;
   }
@@ -351,7 +232,7 @@ struct Options {
 int run(Options o) {
   auto boot = Clock::now();
   const bool pipe = o.video == "-";
-  if (pipe) _setmode(_fileno(stdout), _O_BINARY);
+  if (pipe) platform::setStdoutBinary();
   FILE* log = pipe ? stderr : stdout;
   auto& s = o.screen;
   auto& ui = o.ui;
@@ -364,11 +245,11 @@ int run(Options o) {
   } else
     s.cam.view_height = o.zoom;
   bool interactive = o.smoke || (o.shot.empty() && o.video.empty() && !o.bench);
-  HWND hwnd = interactive ? windowFor(s, o.smoke) : nullptr;
+  Window* hwnd = interactive ? windowFor(s, o.smoke) : nullptr;
   iso_engine_desc d = ISO_INIT(iso_engine_desc);
   d.width = s.w;
   d.height = s.h;
-  d.window = hwnd;
+  d.window = platform::nativeVulkanSurface(hwnd);
   if (o.validate) d.flags = ISO_ENGINE_VALIDATE;
   d.log = [](void*, iso_log_level level, const char* message) {
     if (level != ISO_LOG_INFO || std::string_view(message).find("threads") != std::string_view::npos)
@@ -393,7 +274,7 @@ int run(Options o) {
   });
   std::fprintf(log, "Field in %.2f s\n", elapsed(boot));
   std::fflush(stdout);
-  if (hwnd) SetWindowTextW(hwnd, L"Hearth & Levy  |  Battle     F1 - F6   Army size     Home   Overview");
+  if (hwnd) platform::setWindowTitle(hwnd, "Hearth & Levy  |  Battle     F1 - F6   Army size     Home   Overview");
   sim.advance(o.start);
   std::ofstream raw;
   if (!pipe && !o.video.empty()) {
@@ -423,19 +304,21 @@ int run(Options o) {
     if (i == 0) start = now;
     if (interactive) {
       if (o.smoke && i >= 0) {
-        const auto key = [&](WPARAM k) { SendMessageW(hwnd, WM_KEYDOWN, k, 0); };
-        const auto mouse = [&](UINT type, int x, int y) { SendMessageW(hwnd, type, 0, MAKELPARAM(x, y)); };
+        const auto key = [&](int k) { platform::postInput(hwnd, {InputEvent::KeyDown, k, {}}); };
+        const auto mouse = [&](InputEvent type, int x, int y) {
+          platform::postInput(hwnd, {type, 0, {float(x), float(y)}});
+        };
         switch (i) {
           case 0:
-            key(VK_SPACE);
+            key(KeySpace);
             break;
           case 1:
-            mouse(WM_LBUTTONDOWN, 5, 5);
-            mouse(WM_LBUTTONUP, s.w - 5, s.h - 5);
+            mouse(InputEvent::LeftDown, 5, 5);
+            mouse(InputEvent::LeftUp, s.w - 5, s.h - 5);
             break;
           case 2:
             if (!ui.paused || sim.selected() < 1) throw std::runtime_error("Box selection failed");
-            mouse(WM_RBUTTONDOWN, s.w / 3, s.h / 2);
+            mouse(InputEvent::RightDown, s.w / 3, s.h / 2);
             break;
           case 3:
             if (ui.message != "Move into formation") throw std::runtime_error("Move failed");
@@ -445,22 +328,22 @@ int run(Options o) {
           case 4:
             if (ui.message != "Hold position") throw std::runtime_error("Hold failed");
             key('F');
-            mouse(WM_LBUTTONDOWN, s.w / 2, s.h / 2);
+            mouse(InputEvent::LeftDown, s.w / 2, s.h / 2);
             break;
           case 5:
             if (ui.message != "Attack move") throw std::runtime_error("Attack move failed");
             key('E');
-            key(VK_OEM_PLUS);
+            key(KeyPlus);
             key('4');
             key('C');
-            key(VK_SPACE);
+            key(KeySpace);
             break;
           case 6:
             if (ui.paused || sim.selected() != sim.alive[0] || ui.message != "Charge" || ui.speed != 2)
               throw std::runtime_error("Charge or speed failed");
             key('R');
             key('1');
-            SetWindowPos(hwnd, nullptr, 0, 0, s.w + 88, s.h + 72, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER);
+            platform::resizeWindow(hwnd, s.w + 88, s.h + 72);
             break;
           case 12:
             if (!sim.selected() || sim.selected() >= sim.each) throw std::runtime_error("Wing selection failed");
@@ -472,8 +355,8 @@ int run(Options o) {
       pump();
       input(engine, hwnd, s, ui, sim, float(dt));
       if (!open) break;
-      if (IsIconic(hwnd)) {
-        Sleep(30);
+      if (platform::windowMinimized(hwnd)) {
+        platform::sleepMs(30);
         continue;
       }
       ui.flash = std::max(0.f, ui.flash - float(dt));

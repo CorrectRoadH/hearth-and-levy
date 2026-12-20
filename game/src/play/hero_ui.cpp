@@ -17,40 +17,40 @@ std::string_view callName(HeroOrder order){
 
 bool Council::heroInput(const Input& e){
   const auto& h=town().hero;
-  if(e.event==WM_KILLFOCUS)leavingTown=journalOpen=false;
-  if(!viewControl.active()||e.event!=WM_KEYDOWN)return false;
-  if(e.key==VK_ESCAPE&&journalOpen){
+  if(e.event==InputEvent::FocusLost)leavingTown=journalOpen=false;
+  if(!viewControl.active()||e.event!=InputEvent::KeyDown)return false;
+  if(e.value==KeyEscape&&journalOpen){
     journalOpen=leavingTown=false;
     return true;
   }
-  if(e.key=='B'){
+  if(e.value=='B'){
     journalOpen=!journalOpen;
     leavingTown=false;
     return true;
   }
-  if(e.key=='V')journalOpen=leavingTown=false;
+  if(e.value=='V')journalOpen=leavingTown=false;
   if(session.paused||!h.resident)return false;
   auto send=[&](HeroOrder choice){
     command({Verb::Hero,int(choice),h.resident});
   };
   if(journalOpen&&!leavingTown){
-    if(e.key=='G'){send(HeroOrder::Weapon);return true;}
-    if(e.key=='K'){send(HeroOrder::Club);return true;}
-    if(e.key=='P'){send(HeroOrder::Pouch);return true;}
+    if(e.value=='G'){send(HeroOrder::Weapon);return true;}
+    if(e.value=='K'){send(HeroOrder::Club);return true;}
+    if(e.value=='P'){send(HeroOrder::Pouch);return true;}
   }
   if(!h.outlaw){
-    if(journalOpen&&e.key=='L'){leavingTown=true;return true;}
-    if(leavingTown&&e.key==VK_RETURN){
+    if(journalOpen&&e.value=='L'){leavingTown=true;return true;}
+    if(leavingTown&&e.value==KeyReturn){
       leavingTown=journalOpen=false;
       send(HeroOrder::Leave);
       return true;
     }
     return false;
   }
-  if(e.key=='C')send(HeroOrder::Camp);
-  else if(e.key=='R')send(HeroOrder::Recruit);
-  else if(e.key>='1'&&e.key<='5')send(HeroOrder(int(HeroOrder::Follow)+int(e.key-'1')));
-  else if(e.key!='J')return false;
+  if(e.value=='C')send(HeroOrder::Camp);
+  else if(e.value=='R')send(HeroOrder::Recruit);
+  else if(e.value>='1'&&e.value<='5')send(HeroOrder(int(HeroOrder::Follow)+int(e.value-'1')));
+  else if(e.value!='J')return false;
   return true;
 }
 

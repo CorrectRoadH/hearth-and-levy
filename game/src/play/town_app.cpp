@@ -201,9 +201,7 @@ struct Options {
   }
 };
 std::filesystem::path assets(){
-  wchar_t path[32768]{};
-  GetModuleFileNameW(nullptr,path,32768);
-  return std::filesystem::path(path).parent_path()/"art";
+  return platform::executableDir()/"art";
 }
 void capture(iso_engine* engine,const Screen& s,const std::string& file){
   std::vector<uint8_t> image(size_t(s.w)*s.h*4);
@@ -250,12 +248,12 @@ int playTown(int argc,char** argv){
   Options o(argc,argv);
   auto& s=o.screen;
   bool interactive=o.smoke||(o.shot.empty()&&!o.frames);
-  HWND window=interactive?windowFor(s,o.smoke):nullptr;
-  if(window)SetWindowTextW(window,L"Hearth & Levy  |  Preparing the town");
+  Window* window=interactive?windowFor(s,o.smoke):nullptr;
+  if(window)platform::setWindowTitle(window,"Hearth & Levy  |  Preparing the town");
   auto begin=Clock::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
   if(interactive||o.first||o.settings.slots[0].hero)d.flags=ISO_ENGINE_PERSPECTIVE_PLANTS;
-  d.width=s.w;d.height=s.h;d.window=window;
+  d.width=s.w;d.height=s.h;d.window=platform::nativeVulkanSurface(window);
   d.log=[](void*,iso_log_level level,const char* text){
     if(level!=ISO_LOG_INFO||std::string_view(text).find("threads")!=std::string_view::npos)std::fprintf(stderr,"%s\n",text);
   };
@@ -319,7 +317,7 @@ int playTown(int argc,char** argv){
     }
     if(o.paused&&!o.first&&!o.settings.slots[0].hero)session.pause(true);
   }
-  if(window)SetWindowTextW(window,L"Hearth & Levy  |  Town");
+  if(window)platform::setWindowTitle(window,"Hearth & Levy  |  Town");
   std::printf("Town ready in %.2f s\n",std::chrono::duration<double>(Clock::now()-begin).count());
   std::fflush(stdout);
   GameLink link(o.mcp);
@@ -344,17 +342,16 @@ int playTown(int argc,char** argv){
     if(interactive){
       if(o.smoke&&frameId>=0)council.smoke(window,frameId);
       pump();
-      RECT box{};
-      GetClientRect(window,&box);
-      if(box.right>0&&box.bottom>0&&(s.w!=box.right||s.h!=box.bottom)){
-        s.w=box.right;s.h=box.bottom;
+      int cw=0,ch=0;
+      if(platform::windowClientSize(window,cw,ch)&&(s.w!=cw||s.h!=ch)){
+        s.w=cw;s.h=ch;
         check(iso_engine_resize(engine,s.w,s.h));
       }
       for(auto& e:events)council.input(e);
       events.clear();
     }
     session.update(o.smoke&&!reviewClock?tickSeconds:dt);
-    if(window&&IsIconic(window)){
+    if(window&&platform::windowMinimized(window)){
       link.poll(council,nullptr);
       std::this_thread::sleep_for(std::chrono::milliseconds(12));
       continue;

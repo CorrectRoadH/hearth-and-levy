@@ -172,7 +172,7 @@ class GameActions {
     if(o.verb==Verb::Train&&o.value!=int(Kind::Ram))throw std::runtime_error("Select trained soldiers and an armoury for a battering ram");
     if(o.verb==Verb::Possess){lookup(o.target);c.viewControl.request(o.target);return;}
     if(o.verb==Verb::Relinquish){
-      if(c.viewControl.active())c.input({WM_KEYDOWN,'V',{}});
+      if(c.viewControl.active())c.input({InputEvent::KeyDown,'V',{}});
       return;
     }
     // Apply the same packet checks and host-side validation as a player's command.
@@ -191,27 +191,27 @@ class GameActions {
     edgeCheck(p);edgeCheck(end);
     int scroll=r.number(-8,8);
     r.finish();
-    c.input({WM_MOUSEMOVE,0,p});
+    c.input({InputEvent::MouseMove,0,p});
     if(how=="hover")return;
-    if(how=="left_down"){c.input({WM_LBUTTONDOWN,MK_LBUTTON,p});return;}
-    if(how=="left_up"){c.input({WM_LBUTTONUP,0,p});return;}
-    if(how=="right_down"){c.input({WM_RBUTTONDOWN,MK_RBUTTON,p});return;}
-    if(how=="right_up"){c.input({WM_RBUTTONUP,0,p});return;}
+    if(how=="left_down"){c.input({InputEvent::LeftDown,Mod::LeftButton,p});return;}
+    if(how=="left_up"){c.input({InputEvent::LeftUp,0,p});return;}
+    if(how=="right_down"){c.input({InputEvent::RightDown,0,p});return;}
+    if(how=="right_up"){c.input({InputEvent::RightUp,0,p});return;}
     if(how=="scroll"){
       for(int i=0;i<std::abs(scroll);++i)
-        c.input({WM_MOUSEWHEEL,MAKEWPARAM(0,scroll>0?WHEEL_DELTA:-WHEEL_DELTA),p});
+        c.input({InputEvent::Wheel,scroll>0?WheelNotch:-WheelNotch,p});
       return;
     }
     if(how=="right"){
-      c.input({WM_RBUTTONDOWN,MK_RBUTTON,p});
-      c.input({WM_RBUTTONUP,0,p});
+      c.input({InputEvent::RightDown,0,p});
+      c.input({InputEvent::RightUp,0,p});
       return;
     }
     if(how!="click"&&how!="drag"&&how!="extend")throw std::runtime_error("Unknown pointer action");
-    WPARAM keys=how=="extend"?MK_SHIFT:0;
-    c.input({WM_LBUTTONDOWN,keys|MK_LBUTTON,p});
-    if(how=="drag")c.input({WM_MOUSEMOVE,MK_LBUTTON,end});
-    c.input({WM_LBUTTONUP,keys,end});
+    int keys=how=="extend"?Mod::Shift:0;
+    c.input({InputEvent::LeftDown,keys|Mod::LeftButton,p});
+    if(how=="drag")c.input({InputEvent::MouseMove,Mod::LeftButton,end});
+    c.input({InputEvent::LeftUp,keys,end});
   }
 
  public:
@@ -222,9 +222,9 @@ class GameActions {
     if(op=="buttons"){r.finish();return controls();}
     if(op=="pointer"){pointer();return state();}
     if(op=="key"){
-      WPARAM v=r.number(1,255);int event=r.number(0,2);r.finish();
-      if(event!=2)c.input({WM_KEYDOWN,v,{}});
-      if(event!=1)c.input({WM_KEYUP,v,{}});
+      int v=r.number(1,255);int event=r.number(0,2);r.finish();
+      if(event!=2)c.input({InputEvent::KeyDown,v,{}});
+      if(event!=1)c.input({InputEvent::KeyUp,v,{}});
       return state();
     }
     if(op=="lobby_text"){
@@ -238,8 +238,8 @@ class GameActions {
          std::any_of(text.begin(),text.end(),[](unsigned char ch){return ch<32||ch>126;}))
         throw std::runtime_error("Use a printable player name up to 18 characters or an address up to 33");
       c.replace=true;
-      for(unsigned char ch:text)c.input({WM_CHAR,ch,{}});
-      c.input({WM_CHAR,VK_RETURN,{}});
+      for(unsigned char ch:text)c.input({InputEvent::Char,int(ch),{}});
+      c.input({InputEvent::Char,KeyReturn,{}});
       return state();
     }
     if(!c.playing())throw std::runtime_error("A running town is required");
@@ -248,10 +248,10 @@ class GameActions {
     if(c.town().hero.outlaw&&(op=="council"||op=="harbour"||op=="market"||op=="family"))
       throw std::runtime_error("A band has no access to the former town's books.");
     if(op=="recall"){
-      WPARAM v='0'+r.number(1,4);r.finish();
+      int v='0'+r.number(1,4);r.finish();
       if(screen.subject||!c.hud)throw std::runtime_error("Return to command view with the HUD visible");
-      c.input({WM_SYSKEYDOWN,v,{}});
-      c.input({WM_SYSKEYUP,v,{}});
+      c.input({InputEvent::AltKeyDown,v,{}});
+      c.input({InputEvent::AltKeyUp,v,{}});
       return state();
     }
     if(op=="objects")return objects();
