@@ -6,7 +6,9 @@
 #endif
 #include <vulkan/vulkan.h>
 
-#define ISO_VK_GLOBAL(X) X(vkCreateInstance) X(vkEnumerateInstanceLayerProperties) X(vkEnumerateInstanceVersion)
+#define ISO_VK_GLOBAL(X)                                                                                     \
+  X(vkCreateInstance) X(vkEnumerateInstanceExtensionProperties) X(vkEnumerateInstanceLayerProperties)        \
+  X(vkEnumerateInstanceVersion)
 
 #define ISO_VK_INSTANCE(X)                                                                                   \
   X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties2)                       \
@@ -21,6 +23,8 @@
 
 #ifdef VK_USE_PLATFORM_WIN32_KHR
 #define ISO_VK_PLATFORM(X) X(vkCreateWin32SurfaceKHR)
+#elif defined(VK_USE_PLATFORM_METAL_EXT)
+#define ISO_VK_PLATFORM(X) X(vkCreateMetalSurfaceEXT)
 #else
 #define ISO_VK_PLATFORM(X)
 #endif
@@ -42,7 +46,7 @@
   X(vkCmdPushConstants) X(vkCmdDispatch) X(vkCmdDispatchIndirect) X(vkCmdBeginRendering)                     \
   X(vkCmdEndRendering) X(vkCmdSetViewport) X(vkCmdSetScissor) X(vkCmdSetViewportWithCount)                   \
   X(vkCmdSetScissorWithCount) X(vkCmdBindVertexBuffers) X(vkCmdBindIndexBuffer) X(vkCmdDraw)                 \
-  X(vkCmdDrawIndexed) X(vkCmdDrawIndirect) X(vkCmdDrawIndirectCount) X(vkCmdCopyBuffer) X(vkCmdCopyImage)    \
+  X(vkCmdDrawIndexed) X(vkCmdDrawIndirect) X(vkCmdCopyBuffer) X(vkCmdCopyImage)                              \
   X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdBlitImage)  X(vkCmdFillBuffer)                  \
   X(vkCmdUpdateBuffer) X(vkCmdClearColorImage) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp2)
 
@@ -52,7 +56,7 @@
   X(vkGetAccelerationStructureBuildSizesKHR) X(vkGetAccelerationStructureDeviceAddressKHR)                   \
   X(vkCmdBuildAccelerationStructuresKHR) X(vkCmdCopyAccelerationStructureKHR)                                \
   X(vkCmdWriteAccelerationStructuresPropertiesKHR) X(vkCreateMicromapEXT) X(vkDestroyMicromapEXT)            \
-  X(vkGetMicromapBuildSizesEXT) X(vkCmdBuildMicromapsEXT)
+  X(vkGetMicromapBuildSizesEXT) X(vkCmdBuildMicromapsEXT) X(vkCmdDrawIndirectCount)
 
 #define ISO_VK_DECLARE(name) inline PFN_##name name = nullptr;
 namespace iso::vk {

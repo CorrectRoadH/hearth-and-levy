@@ -69,11 +69,31 @@ void Device::createInstance(const Options& options) {
   vkEnumerateInstanceVersion(&version);
   if (version < VK_API_VERSION_1_4) fail(ISO_ERROR_DEVICE, "Vulkan 1.4 is needed. Please update the graphics driver");
 
+  uint32_t ext_count = 0;
+  std::vector<VkExtensionProperties> available_exts;
+  if (vkEnumerateInstanceExtensionProperties &&
+      vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, nullptr) == VK_SUCCESS && ext_count) {
+    available_exts.resize(ext_count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, available_exts.data());
+  }
+  const auto has_ext = [&](const char* wanted) {
+    return std::ranges::any_of(available_exts, [&](const auto& item) { return !std::strcmp(item.extensionName, wanted); });
+  };
+
   std::vector<const char*> extensions, layers;
+  VkInstanceCreateFlags flags = 0;
+#ifdef VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME
+  if (has_ext(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
+    extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+    flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+  }
+#endif
   if (options.window) {
     extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
 #ifdef VK_USE_PLATFORM_WIN32_KHR
     extensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+#elif defined(VK_USE_PLATFORM_METAL_EXT)
+    extensions.push_back(VK_EXT_METAL_SURFACE_EXTENSION_NAME);
 #endif
   }
   if (options.validate) {
@@ -92,6 +112,7 @@ void Device::createInstance(const Options& options) {
   application.engineVersion = ISO_VERSION;
   application.apiVersion = VK_API_VERSION_1_4;
   VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+  info.flags = flags;
   info.pNext = options.validate ? &messages : nullptr;
   info.pApplicationInfo = &application;
   info.enabledLayerCount = uint32_t(layers.size());
@@ -107,6 +128,12 @@ void Device::createInstance(const Options& options) {
     window.hinstance = GetModuleHandle(nullptr);
     window.hwnd = static_cast<HWND>(options.window);
     check(vkCreateWin32SurfaceKHR(instance, &window, nullptr, &surface), "Connecting to the window");
+  }
+#elif defined(VK_USE_PLATFORM_METAL_EXT)
+  if (options.window) {
+    VkMetalSurfaceCreateInfoEXT window{VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT};
+    window.pLayer = options.window;
+    check(vkCreateMetalSurfaceEXT(instance, &window, nullptr, &surface), "Connecting to the window");
   }
 #endif
 }
@@ -221,6 +248,7 @@ void Device::createLogical(const Options& options) {
   }
 
   std::vector<const char*> extensions;
+  if (has("VK_KHR_portability_subset")) extensions.push_back("VK_KHR_portability_subset");
   if (options.window) extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
   if (has_rays) {
     extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);

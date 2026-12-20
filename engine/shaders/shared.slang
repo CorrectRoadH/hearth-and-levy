@@ -3,6 +3,12 @@
 // plain constants, and structures that fill up every sixteen bytes.
 #pragma once
 
+#ifdef __cplusplus
+#define ISO_CONST constexpr
+#else
+#define ISO_CONST const
+#endif
+
 struct CrowdPose {
   float4 foot;
   float4 tint;
@@ -17,17 +23,17 @@ struct Sprite {
 
 // --- The world, see src/world/chunk.hpp ---------------------------------------------------------
 
-static const float CHUNK = 32.0; // metres
-static const uint WINDOW_CHUNKS = 8; // per side of what is in memory
-static const float WINDOW = 256.0; // metres
-static const uint CHUNK_TEXELS = 96; // of the terrain, along one side
-static const float CELL = 4.0; // metres
-static const int CHUNK_CELLS = 8; // along one side
-static const int WINDOW_CELLS = 64; // a power of two, so that wrapping is a single mask
-static const uint MAX_SPECIES = 256;
-static const uint MAX_PLANTS = 4096; // per chunk
-static const uint MAX_PARTS = 6144; // of bricks, per chunk
-static const uint GROUND_LAYERS = 8;
+static ISO_CONST float CHUNK = 32.0; // metres
+static ISO_CONST uint WINDOW_CHUNKS = 8; // per side of what is in memory
+static ISO_CONST float WINDOW = 256.0; // metres
+static ISO_CONST uint CHUNK_TEXELS = 96; // of the terrain, along one side
+static ISO_CONST float CELL = 4.0; // metres
+static ISO_CONST int CHUNK_CELLS = 8; // along one side
+static ISO_CONST int WINDOW_CELLS = 64; // a power of two, so that wrapping is a single mask
+static ISO_CONST uint MAX_SPECIES = 256;
+static ISO_CONST uint MAX_PLANTS = 4096; // per chunk
+static ISO_CONST uint MAX_PARTS = 6144; // of bricks, per chunk
+static ISO_CONST uint GROUND_LAYERS = 8;
 
 // The part of the world that is in memory. A square window of it follows the camera, and everything
 // stored per place wraps around: a spot always lives at its position modulo the window, so moving the
@@ -111,11 +117,11 @@ struct CardJob {
 
 // --- Light --------------------------------------------------------------------------------------
 
-static const float STILL_FRAMES = 256.0; // samples after which a pixel rests
-static const float CACHE_CELL = 1.5; // metres
-static const int CACHE_SIDE = 128; // cells, a power of two
-static const int CACHE_LAYERS = 24;
-static const uint CACHE_SLICES = 8; // frames needed to refresh the whole cache
+static ISO_CONST float STILL_FRAMES = 256.0; // samples after which a pixel rests
+static ISO_CONST float CACHE_CELL = 1.5; // metres
+static ISO_CONST int CACHE_SIDE = 128; // cells, a power of two
+static ISO_CONST int CACHE_LAYERS = 24;
+static ISO_CONST uint CACHE_SLICES = 8; // frames needed to refresh the whole cache
 
 // The light at one place, see radiance.slang.
 struct CacheCell {
@@ -132,15 +138,15 @@ static const uint QUEUE_PIXELS = 4;
 
 // --- Water --------------------------------------------------------------------------------------
 
-static const uint WAVE_TEXELS = 256; // per side of a tile of waves, see waves.slang
-static const uint WAVES = 56; // per tile
-static const float WAVE_TILES[2] = { 21.0, 5.3 }; // metres. They share no common size, so the repeat does not show
+static ISO_CONST uint WAVE_TEXELS = 256; // per side of a tile of waves, see waves.slang
+static ISO_CONST uint WAVES = 56; // per tile
+static ISO_CONST float WAVE_TILES[2] = { 21.0, 5.3 }; // metres. They share no common size, so the repeat does not show
 
 struct Wave { float2 fits; float steepness; float speed; };
 
-static const float WAKE_CELL = 0.04; // metres, of the water and ground around the hero, see wake.slang
-static const int WAKE_CELLS = 512; // per side, a power of two
-static const uint WAKE_MARKS = 32; // things that can happen to them per frame
+static ISO_CONST float WAKE_CELL = 0.04; // metres, of the water and ground around the hero, see wake.slang
+static ISO_CONST int WAKE_CELLS = 512; // per side, a power of two
+static ISO_CONST uint WAKE_MARKS = 32; // things that can happen to them per frame
 
 struct Mark {
   float2 place; float2 before;
@@ -160,12 +166,12 @@ struct Drop { float3 place; float start; float3 speed; float size; };
 
 // --- Characters ---------------------------------------------------------------------------------
 
-static const uint MAX_ACTORS = 8;
-static const uint MAX_JOINTS = 32;
-static const float TILE_METRES = 3.0; // shown by the tile of a character in each direction
-static const int SUPERSAMPLE = 2;
-static const uint SUN_TEXELS = 1024; // per side of the tile that the sun sees
-static const float WET_BAND = 0.22; // metres of the standing body that each of eight bands of wetness covers
+static ISO_CONST uint MAX_ACTORS = 8;
+static ISO_CONST uint MAX_JOINTS = 32;
+static ISO_CONST float TILE_METRES = 3.0; // shown by the tile of a character in each direction
+static ISO_CONST int SUPERSAMPLE = 2;
+static ISO_CONST uint SUN_TEXELS = 1024; // per side of the tile that the sun sees
+static ISO_CONST float WET_BAND = 0.22; // metres of the standing body that each of eight bands of wetness covers
 
 struct ActorTile {
   float3 middle; uint layer;
@@ -231,3 +237,5 @@ struct View {
   float4 lampPosition[MAX_LAMPS]; // centre, radius in metres
   float4 lampColour[MAX_LAMPS];
 };
+
+#undef ISO_CONST
