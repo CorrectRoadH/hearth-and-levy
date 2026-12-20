@@ -21,22 +21,41 @@ add_library(strategy STATIC
 target_link_libraries(strategy PUBLIC tactics)
 
 add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/clock_vote.cpp src/rts/wire.cpp src/rts/save.cpp src/rts/town_save.cpp)
-target_link_libraries(multiplayer PUBLIC strategy ws2_32 iphlpapi)
+target_link_libraries(multiplayer PUBLIC strategy)
+if(WIN32)
+  target_link_libraries(multiplayer PUBLIC ws2_32 iphlpapi)
+endif()
 
 
 add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp src/rts/gardens.cpp
   src/rts/actors.cpp src/rts/loadouts.cpp src/play/architecture.cpp src/play/daylight.cpp)
-target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
+target_link_libraries(battle_art PUBLIC people strategy iso realm)
+if(WIN32)
+  target_sources(battle_art PRIVATE src/platform/win_platform.cpp src/platform/raster_win32.cpp)
+  target_link_libraries(battle_art PUBLIC gdi32 user32)
+elseif(APPLE)
+  target_sources(battle_art PRIVATE src/platform/macos_window.mm src/platform/raster_macos.mm)
+  set_source_files_properties(src/platform/macos_window.mm src/platform/raster_macos.mm
+    PROPERTIES COMPILE_OPTIONS "-std=c++23;-fobjc-arc")
+  target_link_libraries(battle_art PUBLIC
+    "-framework Cocoa" "-framework Metal" "-framework QuartzCore"
+    "-framework CoreGraphics" "-framework CoreText" "-framework CoreFoundation")
+endif()
 add_executable(battle src/main.cpp
   src/play/field_orders.cpp src/play/diplomacy.cpp src/play/docks.cpp src/play/navigation.cpp src/play/selection.cpp src/play/game_link.cpp src/play/game_actions.cpp
   src/play/town_app.cpp src/play/first_person.cpp src/play/handoff.cpp src/play/eye_hud.cpp src/play/hero_ui.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
   src/play/households.cpp src/play/residents.cpp src/play/errands.cpp src/play/leadership.cpp src/play/watch.cpp src/play/war.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
   src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
+if(CMAKE_CONFIGURATION_TYPES)
+  set(BATTLE_ART_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art")
+else()
+  set(BATTLE_ART_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/art")
+endif()
 add_custom_target(battle_assets
-  COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BATTLE_ART_DIR}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/settlement.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/grips.pack"
-    "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/inventory.rgba" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
+    "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/inventory.rgba" "${BATTLE_ART_DIR}/"
   VERBATIM)
 add_dependencies(battle battle_assets)
 set_target_properties(battle PROPERTIES OUTPUT_NAME "HearthAndLevy")
@@ -45,7 +64,10 @@ if(WIN32)
   configure_file(src/ui/windows.rc.in "${CMAKE_CURRENT_BINARY_DIR}/windows.rc" @ONLY)
   target_sources(battle PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows.rc")
 endif()
-target_link_libraries(battle PRIVATE battle_art multiplayer advapi32)
+target_link_libraries(battle PRIVATE battle_art multiplayer)
+if(WIN32)
+  target_link_libraries(battle PRIVATE advapi32)
+endif()
 
 if(BUILD_TESTING)
   add_executable(test_handoff tests/test_handoff.cpp src/play/handoff.cpp)

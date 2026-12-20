@@ -284,7 +284,7 @@ void networkExit() {
   guest.ready(profile);
   until([&] { return host.settings.slots[1].ready; });
   check(host.start(), "lifecycle start");
-  until([&] { return guest.ledger(); });
+  until([&] { return guest.verified && guest.ledger(); });
   const int resident = guest.ledger()->adults.front().id;
   guest.command({Verb::Possess, 0, resident});
   until([&] { return guest.ledger() && guest.ledger()->control.resident == resident; }, 1. / tickRate);

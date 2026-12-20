@@ -64,17 +64,17 @@ struct Pilot {
   int enemy = 0, buttons = 0, swings = 0, feedback = -1;
   int hits = 0, parries = 0, blocks = 0, flights = 0;
   int previous = -1, returned = 0;
-  bool requested = false, active = false, killed = false;
+  bool requested = false, active = false, killed = false, relinquishing = false;
   Pilot(Session &s, Scenario mode) : scenario(mode), camera(s, view) { camera.configure(nullptr, true); }
   void press(int keys) {
-    auto key = [&](int mask, UINT down, UINT up, WPARAM code) {
+    auto key = [&](int mask, InputEvent down, InputEvent up, int code) {
       if ((keys ^ buttons) & mask)
         check(camera.input({keys & mask ? down : up, code, {}}), "input ignored");
     };
-    key(drive::Forward, WM_KEYDOWN, WM_KEYUP, 'W');
-    key(drive::Back, WM_KEYDOWN, WM_KEYUP, 'S');
-    key(drive::Guard, WM_RBUTTONDOWN, WM_RBUTTONUP, 0);
-    key(drive::Attack, WM_LBUTTONDOWN, WM_LBUTTONUP, 0);
+    key(drive::Forward, InputEvent::KeyDown, InputEvent::KeyUp, 'W');
+    key(drive::Back, InputEvent::KeyDown, InputEvent::KeyUp, 'S');
+    key(drive::Guard, InputEvent::RightDown, InputEvent::RightUp, 0);
+    key(drive::Attack, InputEvent::LeftDown, InputEvent::LeftUp, 0);
     buttons = keys;
   }
   int fight(const Object &u, const Object &v, int tick) {
@@ -181,6 +181,10 @@ struct Pilot {
         check(!m.damage && !m.target, "private hit data in flight");
         ++flights;
       }
+    if (relinquishing) {
+      check(!camera.update(tickSeconds), "camera stayed engaged after relinquish");
+      return;
+    }
     int keys = 0;
     if (!enemy) {
       const auto aim = Point{9, -15} - u.p;
@@ -190,8 +194,10 @@ struct Pilot {
       keys = fight(u, w.objects[enemy], w.tick);
     check(camera.update(tickSeconds), "camera disengaged");
     press(keys);
-    if (killed || (scenario == Scenario::Shield && blocks >= 2) || (scenario == Scenario::Bow && hits >= 2))
-      check(camera.input({WM_KEYDOWN, 'V', {}}), "return to town ignored");
+    if (killed || (scenario == Scenario::Shield && blocks >= 2) || (scenario == Scenario::Bow && hits >= 2)) {
+      check(camera.input({InputEvent::KeyDown, 'V', {}}), "return to town ignored");
+      relinquishing = true;
+    }
   }
 };
 
@@ -381,6 +387,8 @@ int main(int argc, char **argv) {
       army.update(guest, scenario == Scenario::Bow ? Kind::Bowman : Kind::Guard,
                   scenario == Scenario::Shield || scenario == Scenario::Melee);
       pilot.update(guest, army.resident);
+      if (both && host.world && host.world->tick >= march)
+        std::this_thread::sleep_for(200us);
     }
     if ((!server || report.returned >= 5) &&
         (!client || (pilot.returned && guest.world->tick >= pilot.returned + 4))) {

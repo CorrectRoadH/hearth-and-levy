@@ -1,6 +1,6 @@
 #include "land/planter.hpp"
 
-#include <execution>
+#include "base/parallel.hpp"
 #include <set>
 #include <unordered_map>
 
@@ -327,12 +327,11 @@ void Planter::grow(const std::vector<Place2>& wanted) {
   for (const Place2 chunk : wanted) add(add, chunk);
   std::vector<std::pair<Place2, Planted*>> fresh;
   for (const Place2 chunk : seen) fresh.emplace_back(chunk, (chunks_[chunk] = std::make_unique<Planted>()).get());
-  std::for_each(std::execution::par, fresh.begin(), fresh.end(), [](auto& item) {
+  game::parallelForEach(fresh, [](auto& item) {
     item.second->patch = std::make_unique<Patch>(item.first.first, item.first.second);
   });
   for (const auto& turn : turns)
-    std::for_each(std::execution::par, turn.begin(), turn.end(),
-                  [this](Place2 chunk) { plant(chunk, *chunks_.at(chunk)); });
+    game::parallelForEach(turn, [this](Place2 chunk) { plant(chunk, *chunks_.at(chunk)); });
 }
 
 void Planter::forget(Place2 middle, int distance) {

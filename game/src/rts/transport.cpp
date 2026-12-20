@@ -1,7 +1,20 @@
 #include "transport.hpp"
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 #include <chrono>
 #include <charconv>
 #include <stdexcept>
@@ -12,22 +25,42 @@ using Clock=std::chrono::steady_clock;
 using wire::Bytes;
 constexpr size_t backlogLimit=512u*1024u;
 constexpr int maxPeers=8;
+#ifdef _WIN32
+using NativeSocket = SOCKET;
+constexpr NativeSocket invalidSocket = INVALID_SOCKET;
+inline void closeSocket(NativeSocket s) { closesocket(s); }
+inline bool wouldBlock() { return WSAGetLastError() == WSAEWOULDBLOCK; }
+#else
+using NativeSocket = int;
+constexpr NativeSocket invalidSocket = -1;
+inline void closeSocket(NativeSocket s) { ::close(s); }
+inline bool wouldBlock() { return errno == EWOULDBLOCK || errno == EAGAIN || errno == EINPROGRESS; }
+#endif
 struct Socket {
-  SOCKET fd=INVALID_SOCKET;
+  NativeSocket fd=invalidSocket;
   Socket()=default;
   Socket(const Socket&)=delete;
   Socket& operator=(const Socket&)=delete;
-  void reset(SOCKET s=INVALID_SOCKET){
-    if(fd!=INVALID_SOCKET)closesocket(fd);
+  void reset(NativeSocket s=invalidSocket){
+    if(fd!=invalidSocket)closeSocket(fd);
     fd=s;
-    if(fd!=INVALID_SOCKET){
+    if(fd!=invalidSocket){
+#ifdef _WIN32
       u_long nonblock=1;
-      if(ioctlsocket(fd,FIONBIO,&nonblock)==SOCKET_ERROR){closesocket(fd);fd=INVALID_SOCKET;return;}
+      if(ioctlsocket(fd,FIONBIO,&nonblock)==SOCKET_ERROR){closeSocket(fd);fd=invalidSocket;return;}
+#else
+      int flags=fcntl(fd,F_GETFL,0);
+      if(flags<0||fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0){closeSocket(fd);fd=invalidSocket;return;}
+#ifdef SO_NOSIGPIPE
+      int noSigPipe=1;
+      setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&noSigPipe,sizeof(noSigPipe));
+#endif
+#endif
       int yes=1;setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&yes),sizeof(yes));
     }
   }
   ~Socket(){reset();}
-  explicit operator bool()const{return fd!=INVALID_SOCKET;}
+  explicit operator bool()const{return fd!=invalidSocket;}
 };
 struct Peer {
   Socket socket;
@@ -35,11 +68,12 @@ struct Peer {
   size_t sent=0;
   bool connecting=false,fail=false,fresh=false;
   Clock::time_point start;
-  void init(SOCKET fd,bool dial=false){
+  void init(NativeSocket fd,bool dial=false){
     socket.reset(fd);input.clear();output.clear();sent=0;connecting=dial;fail=false;fresh=true;start=Clock::now();
   }
   bool connected(){
     if(!connecting)return true;
+#ifdef _WIN32
     WSAPOLLFD p{socket.fd,POLLWRNORM,0};
     if(WSAPoll(&p,1,0)>0){
       int err=0,bytes=sizeof(err);
@@ -47,15 +81,29 @@ struct Peer {
          (p.revents&(POLLHUP|POLLERR|POLLNVAL)))fail=true;
       else connecting=false;
     }
+#else
+    pollfd p{socket.fd,POLLOUT,0};
+    if(::poll(&p,1,0)>0){
+      int err=0;socklen_t bytes=sizeof(err);
+      if(getsockopt(socket.fd,SOL_SOCKET,SO_ERROR,&err,&bytes)<0 || err ||
+         (p.revents&(POLLHUP|POLLERR|POLLNVAL)))fail=true;
+      else connecting=false;
+    }
+#endif
     if(connecting && Clock::now()-start>std::chrono::seconds(7))fail=true;
     return !connecting;
   }
   void flush(){
     if(fail||connecting)return;
     while(sent<output.size()){
-      int n=::send(socket.fd,reinterpret_cast<const char*>(output.data()+sent),int(output.size()-sent),0);
+#if defined(_WIN32) || defined(SO_NOSIGPIPE)
+      constexpr int sendFlags = 0;
+#else
+      constexpr int sendFlags = MSG_NOSIGNAL;
+#endif
+      auto n=::send(socket.fd,reinterpret_cast<const char*>(output.data()+sent),int(output.size()-sent),sendFlags);
       if(n<=0){
-        if(n==0||WSAGetLastError()!=WSAEWOULDBLOCK)fail=true;
+        if(n==0||!wouldBlock())fail=true;
         return;
       }
       sent+=size_t(n);
@@ -70,9 +118,9 @@ struct Peer {
     const int reads=fromHost?int(backlogLimit/sizeof(buffer)):4;
     for(int j=0;j<reads;j++){
       if(fromHost&&input.size()+sizeof(buffer)>backlogLimit)break;
-      int n=recv(socket.fd,reinterpret_cast<char*>(buffer),sizeof(buffer),0);
+      auto n=recv(socket.fd,reinterpret_cast<char*>(buffer),sizeof(buffer),0);
       if(n<=0){
-        if(n==0||WSAGetLastError()!=WSAEWOULDBLOCK)fail=true;
+        if(n==0||!wouldBlock())fail=true;
         break;
       }
       input.insert(input.end(),buffer,buffer+n);
@@ -100,10 +148,15 @@ std::vector<std::string> Transport::joinAddresses()const{
   // Advertise only addresses accepted by this listener. In particular a
   // local test must not list LAN adapters when it binds only to loopback.
   sockaddr_in bound{};
+#ifdef _WIN32
   int bytes=sizeof(bound);
+#else
+  socklen_t bytes=sizeof(bound);
+#endif
   if(!state->listener||getsockname(state->listener.fd,reinterpret_cast<sockaddr*>(&bound),&bytes)!=0)return {};
   if(bound.sin_addr.s_addr==htonl(INADDR_LOOPBACK))return {"127.0.0.1"};
   std::vector<std::string> result;
+#ifdef _WIN32
   ULONG size=16384;
   std::vector<uint8_t> buf(size);
   for(int attempt=0;attempt<3;attempt++){
@@ -123,14 +176,35 @@ std::vector<std::string> Transport::joinAddresses()const{
     }
     break;
   }
+#else
+  ifaddrs* list=nullptr;
+  if(getifaddrs(&list)==0){
+    for(auto* a=list;a;a=a->ifa_next){
+      if(!a->ifa_addr||a->ifa_addr->sa_family!=AF_INET)continue;
+      if(!(a->ifa_flags&IFF_UP)||(a->ifa_flags&IFF_LOOPBACK))continue;
+      auto* addr=reinterpret_cast<sockaddr_in*>(a->ifa_addr);
+      char text[INET_ADDRSTRLEN]{};
+      if(inet_ntop(AF_INET,&addr->sin_addr,text,sizeof(text)) && !std::string_view(text).starts_with("169.254."))
+        result.emplace_back(text);
+    }
+    freeifaddrs(list);
+  }
+#endif
   if(result.empty())result.emplace_back("127.0.0.1");
   return result;
 }
 Transport::Transport():state(std::make_unique<State>()){
+#ifdef _WIN32
   WSADATA data{};
   if(WSAStartup(MAKEWORD(2,2),&data))throw std::runtime_error("Could not initialise Windows sockets.");
+#endif
 }
-Transport::~Transport(){close();WSACleanup();}
+Transport::~Transport(){
+  close();
+#ifdef _WIN32
+  WSACleanup();
+#endif
+}
 void Transport::close(){
   state->listener.reset();
   for(auto& p:state->peers)p.socket.reset();
@@ -143,7 +217,11 @@ bool Transport::listen(int port,bool loopback){
   s.reset(socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
   if(!s)return false;
   int yes=1;
+#ifdef _WIN32
   setsockopt(s.fd,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<const char*>(&yes),sizeof(yes));
+#else
+  setsockopt(s.fd,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
+#endif
   sockaddr_in addr{};
   addr.sin_family=AF_INET;
   addr.sin_port=htons(uint16_t(port));addr.sin_addr.s_addr=htonl(loopback?INADDR_LOOPBACK:INADDR_ANY);
@@ -151,7 +229,12 @@ bool Transport::listen(int port,bool loopback){
   s.reset();return false;
 }
 int Transport::port()const{
-  sockaddr_in addr{};int n=sizeof(addr);
+  sockaddr_in addr{};
+#ifdef _WIN32
+  int n=sizeof(addr);
+#else
+  socklen_t n=sizeof(addr);
+#endif
   if(getsockname(state->listener.fd,reinterpret_cast<sockaddr*>(&addr),&n)!=0)return 0;
   return ntohs(addr.sin_port);
 }
@@ -167,12 +250,16 @@ bool Transport::dial(const std::string& address){
     if(r.ec!=std::errc{}||r.ptr!=end||port<1||port>65535)return false;
   }
   sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(uint16_t(port));
+#ifdef _WIN32
   if(InetPtonA(AF_INET,host.c_str(),&addr.sin_addr)!=1)return false;
+#else
+  if(inet_pton(AF_INET,host.c_str(),&addr.sin_addr)!=1)return false;
+#endif
   auto& p=state->peers[0];
   p.init(socket(AF_INET,SOCK_STREAM,IPPROTO_TCP),true);
   if(!p.socket)return false;
   if(::connect(p.socket.fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0)p.connecting=false;
-  else if(WSAGetLastError()!=WSAEWOULDBLOCK){p.socket.reset();return false;}
+  else if(!wouldBlock()){p.socket.reset();return false;}
   return true;
 }
 void Transport::send(int idx,const Bytes& body){
@@ -185,10 +272,10 @@ void Transport::send(int idx,const Bytes& body){
 std::vector<Transport::Packet> Transport::poll(){
   std::vector<Packet> events;
   if(state->listener)for(int i=0;i<maxPeers;i++){
-    SOCKET s=accept(state->listener.fd,nullptr,nullptr);
-    if(s==INVALID_SOCKET)break;
+    NativeSocket s=accept(state->listener.fd,nullptr,nullptr);
+    if(s==invalidSocket)break;
     auto it=std::ranges::find_if(state->peers,[](auto& p){return !p.socket;});
-    if(it==state->peers.end())closesocket(s);else it->init(s);
+    if(it==state->peers.end())closeSocket(s);else it->init(s);
   }
   for(int idx=0;idx<maxPeers;idx++){
     auto& p=state->peers[idx];if(!p.socket)continue;

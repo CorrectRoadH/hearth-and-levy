@@ -5,7 +5,7 @@
 #include "people/combat_pose.hpp"
 #include "people/rowing.hpp"
 #include <cstring>
-#include <execution>
+#include "base/parallel.hpp"
 namespace battle::rts {
 using enum Kind;
 namespace {
@@ -400,7 +400,7 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
     const auto count=(visible.size()+group-1)/group;
     if(batches.size()<count)batches.resize(count);
     std::span work(batches.data(),count);
-    std::for_each(std::execution::par,work.begin(),work.end(),[&](Batch& batch){
+    game::parallelForEach(work,[&](Batch& batch){
       batch.parts.clear();
       batch.failure=nullptr;
       const auto first=(&batch-work.data())*group;

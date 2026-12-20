@@ -6,7 +6,7 @@
 #include "realm/realm.hpp"
 #include "land/noise.hpp"
 #include <array>
-#include <execution>
+#include "base/parallel.hpp"
 #include <thread>
 #include <bitset>
 #include <unordered_map>
@@ -401,7 +401,7 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
   auto& ground=state->ground;
-  std::for_each(std::execution::par, ground.begin(), ground.end(), [&](Ground& g) {
+  game::parallelForEach(ground, [&](Ground& g) {
     const int k = int(&g - ground.data());
     if(!settlement&&!state->window.live[k])return;
     g.paint(Grid::column(k),Grid::row(k),types,settlement);
@@ -413,7 +413,7 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
 void Landscape::reset(std::span<const Track> tracks,const rts::Settings* map) {
   auto& s=*state;
   s.patches.clear();
-  std::for_each(std::execution::par,s.ground.begin(),s.ground.end(),[&](Ground& g){
+  game::parallelForEach(s.ground,[&](Ground& g){
     int k=int(&g-s.ground.data());
     if(g.heights.empty())return;
     g.soil=g.untouched;

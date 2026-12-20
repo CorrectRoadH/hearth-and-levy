@@ -2,7 +2,7 @@
 #include "people/character.hpp"
 #include "people/body.hpp"
 #include "field.hpp"
-#include <execution>
+#include "base/parallel.hpp"
 namespace battle {
 Army::Army() {
   models[0] = armourMesh(10);
@@ -23,7 +23,7 @@ iso_crowd Army::pose(const Battle& sim, const iso_camera& camera, int width, int
     visible.push_back(i);
   }
   poses.resize(visible.size());
-  std::for_each(std::execution::par, poses.begin(), poses.end(), [&](iso_crowd_instance& pose) {
+  game::parallelForEach(poses, [&](iso_crowd_instance& pose) {
     int id = visible[&pose - poses.data()];
     animate(sim.units[id], pose, sim.alpha, sim.time(), id,people::Equipment::infantry(id).grip(people::Action::Ready));
     people::dressInfantry(pose,id);
