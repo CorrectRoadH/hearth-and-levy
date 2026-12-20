@@ -29,6 +29,12 @@ In **Hearth & Levy** you decide which work the town will pay for, who leads it a
 
 Use this release on every computer and start a fresh town. The Alpha changes the network and save formats used by Preview 1. For multiplayer, choose **Host on LAN** and share the displayed IPv4 address and port. Guests use **Join town** with the same build. The host runs the clock, economy, movement and combat. [LAN setup, controls and saves →](docs/play.md#playing-together)
 
+## Development build
+
+The current source includes [Hero mode](docs/play.md#hero-mode). Start as a single resident, earn a living in town or leave with your own equipment and lead a band. First person and the command view share the same rolling terrain, roads and TreeGen meadows. On LAN, entering first person keeps the host's clock running. Press **0** to propose 1× and **Y** or **N** to vote.
+
+These changes are newer than the 0.1 Alpha download. [Build from source](docs/development.md), start a fresh town and use the same revision on every PC. Keep existing Alpha saves with the Alpha executable.
+
 ## From the first house to the town watch
 
 | Found a settlement | Lay out the streets |

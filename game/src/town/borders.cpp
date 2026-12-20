@@ -77,7 +77,7 @@ void Community::pact(int player,int other,bool yes){
     if(signedPact){
       w.tradePacts[a]|=uint8_t(1u<<b);
       entry.until=w.tick+tickRate*4;
-      if(w.config.slots[a].bot())entry.policy=botPolicy(w,a,towns[a]);
+      if(w.config.slots[a].delegated())entry.policy=botPolicy(w,a,towns[a]);
     }else{
       w.tradePacts[a]&=uint8_t(~(1u<<b));
       entry.policy=Travel::Stay;
@@ -215,7 +215,7 @@ void Community::borders(){
         if(link.invited||link.proposed)pact(a,b,false);
         continue;
       }
-      if(!w.config.slots[a].bot())continue;
+      if(!w.config.slots[a].delegated())continue;
       if(link.signedPact()){
         link.policy=botPolicy(w,a,t);
         continue;

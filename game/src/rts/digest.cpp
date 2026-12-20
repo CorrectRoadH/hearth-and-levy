@@ -8,6 +8,7 @@ uint64_t World::digest() const{
   auto put=[&](auto n){value=(value^uint64_t(n))*1099511628211ull;};
   auto point=[&](Point p){put(std::bit_cast<uint32_t>(p.x));put(std::bit_cast<uint32_t>(p.z));};
   put(tick);put(winner);put(objects.size());
+  for(int i=0;i<players;++i)if(ledBands[i])put(bandVictory(i));
   for(auto n:rates)put(n);
   for(auto& s:sides){
     for(auto r:s.stock)put(r);

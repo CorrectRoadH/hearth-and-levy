@@ -33,11 +33,34 @@ int Community::project(int player, Kind k, Point point) {
 }
 
 std::string Community::request(int player, const Command &c) {
-  if(player<0||player>=players||w.sides[player].defeated>=0||w.finished()||c.value<0||
+  return applyOrder(player,c,false);
+}
+
+std::string Community::applyOrder(int player,const Command& c,bool opening){
+  if(player<0||player>=players||(!camps[player]&&w.sides[player].defeated>=0)||w.finished()||c.value<0||
      c.target<0||c.target>65535||c.value>65535||c.ids.size()>maxSelection||c.append)
     return "Invalid town request.";
   if(!std::isfinite(c.p.x)||!std::isfinite(c.p.z)||std::abs(c.p.x)>edge||std::abs(c.p.z)>edge)
     return "Outside the map.";
+  if(c.verb==Verb::Hero)return heroOrder(player,c);
+  // A hero has one identity, never a second command channel into the town.
+  if(w.config.slots[player].hero&&!opening){
+    const auto& life=view(player);
+    const int id=life.hero.resident;
+    if(!id)return "Your journey has ended.";
+    if(c.verb==Verb::Possess||c.verb==Verb::Direct||c.verb==Verb::Relinquish){
+      if(c.target!=id)return "You can only control your hero.";
+      return control(player,c);
+    }
+    if(camps[player]||life.control.resident!=id)return "Take control of your hero first.";
+    const bool personal=(c.verb==Verb::SwapGarment||
+        (c.verb==Verb::Allocate&&c.target!=int(Allocation::Grant)&&c.target!=int(Allocation::ProvisionHome)))&&
+        c.ids.size()==3&&c.ids[0]==id;
+    const bool counter=c.verb==Verb::Counter&&c.value!=int(CounterAction::Import)&&
+                       c.value!=int(CounterAction::Export);
+    if(!counter&&!(c.verb==Verb::Errand&&c.target==id)&&!personal)
+      return "Your town is governed by its council.";
+  }
   auto& t=towns[player];
   auto& m=t.market;
   if(!machines[player].empty()&&c.verb!=Verb::FieldOrder&&c.verb!=Verb::Train){

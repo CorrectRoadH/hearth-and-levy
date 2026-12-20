@@ -14,7 +14,7 @@ std::string_view name(Duty duty) {
 }
 WatchReport TownView::watchReport(const World &w, int player) const {
   WatchReport report;
-  bool bot = w.config.slots[player].bot();
+  bool bot = w.config.slots[player].delegated();
   bool alarm = std::ranges::any_of(families, [](const Family &f) { return f.memory > 25; });
   int n = int(adults.size());
   int guardOrders = 0, bowOrders = 0;
@@ -384,7 +384,7 @@ void Community::watch(int player, TownView &t) {
       payWatch(t, r, u);
     // The crew rows home on the alarm. A shelter order out on the river
     // would cancel the live contract before the fish reach the landing.
-    if (u.controlled() || u.afloat || u.countering() || r.manualUntil > w.tick || r.post.duty == Duty::Field ||
+    if (r.id==t.hero.resident || u.controlled() || u.afloat || u.countering() || r.manualUntil > w.tick || r.post.duty == Duty::Field ||
         r.post.duty == Duty::Expedition)
       continue;
     if (soldier && r.post.duty == Duty::Shelter) {

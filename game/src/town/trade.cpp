@@ -141,7 +141,7 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
     if(chosen.quantity)return chosen;
     if(m.office.abroad(TradePolicy::Tax))return {};
   }
-  if(w.config.slots[player].bot() && purse>0){
+  if(w.config.slots[player].delegated() && purse>0){
     // Ordinary purchases can also fill real orders from neighbouring
     // markets. A bot only knows the listings exposed by its own traders.
     for(auto good:warGoods){

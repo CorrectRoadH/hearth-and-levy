@@ -72,7 +72,7 @@ void Council::eyeHud() {
             n % 8 == 0 ? cream : muted, n % 8 == 0 ? Font::Button : Font::Tiny, fade);
   }
   g.mark(Mark::Diamond, {mid, 47}, 9, gold);
-  errandHud(r, u);
+  if(!heroMode()||(!journalOpen&&!town().hero.outlaw))errandHud(r, u);
   const bool delivery = u.order.task == Task::Deposit || u.order.task == Task::Trade;
   const auto &errand = town().errand;
   const auto objective =
@@ -165,7 +165,8 @@ void Council::eyeHud() {
   else if (recent && state.result == Result::NoShipment)
     prompt = {"No shipment for this resident", "R   Market and freight"};
   else if (recent && state.result == Result::Parry)
-    prompt.caption = "Parried";
+    prompt.caption = u.arms.weapon == Resource::Sword && w.tick - u.parrying <= 7
+                         ? "Parried    /    Q   Riposte" : "Parried";
   else if (recent && state.result == Result::Deflected)
     prompt.caption = "Deflected";
   else if (recent && state.result == Result::Delivered)
@@ -177,7 +178,7 @@ void Council::eyeHud() {
   else if (!enemy || u.stance == Stance::Work) {
     const auto aimed = focusAt(w, u, lens.yaw, lens.pitch, 3.f);
     prompt = handPrompt(w, town(), u, aimed);
-    if (recent && state.result == Result::Unavailable && aimed.ready() &&
+    if (!town().hero.outlaw && recent && state.result == Result::Unavailable && aimed.ready() &&
         prompt.caption.starts_with("Hold E"))
       prompt.caption = "No funded work available here";
     if (recent && state.result == Result::Unavailable && !aimed.site)
@@ -217,16 +218,18 @@ void Council::eyeHud() {
       equipment += format("  /  {}", name(u.arms.coat));
   }
   title(mid + 144, low - 17,
-        u.load ? format("{} {}   /   {}", u.load, name(u.cargo), goodsOwner(r)) : equipment,
+        u.load ? format("{} {}   /   {}", u.load, name(u.cargo), town().hero.outlaw?"Spoils":goodsOwner(r)) : equipment,
         cream, Font::Bold);
   if (viewControl.elapsed() < 9.f) {
     std::string_view action = delivery ? "Follow the gold marker    /    E   Deliver"
                               : bow    ? "Hold to draw    /    Right click to lower"
                               : stone  ? "Click to throw    /    Hold for distance    /    Right click to lower"
+                              : u.arms.weapon == Resource::Sword
+                                  ? "Click   Cut    /    Hold   Power    /    Q   Thrust    /    Right click   Guard"
                               : soldier
                                   ? "Click to strike    /    Hold for power    /    Right click to block"
                                   : "E   Town work    /    F   Private    /    R   Inspect";
-    title(mid, g.height - 18, format("Shift   Run       {}       V   Town", action), cream, Font::Tiny,
+    title(mid, g.height - 18, format("Shift   Run       {}       V   {}", action,heroMode()?"Map":"Town"), cream, Font::Tiny,
           1 - ease((viewControl.elapsed() - 7.f) / 2));
   }
 }

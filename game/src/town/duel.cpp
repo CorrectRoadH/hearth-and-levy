@@ -13,9 +13,12 @@ void spend(Object &u, int cost, int now) {
 void Community::fight(Object &u, Controller &in) {
   const bool archer = u.bow();
   const bool throwing = u.throwing();
+  const bool sword = u.arms.weapon == Resource::Sword;
   const bool blocking = (in.buttons & drive::Guard) && !archer && !throwing && w.tick >= in.guardUntil;
-  if (in.pressed & drive::Attack)
+  if ((in.pressed & drive::Attack) || (sword && (in.pressed & drive::Thrust))) {
+    in.thrustQueued = sword && (in.pressed & drive::Thrust);
     in.buffered = w.tick + 3;
+  }
   if (striking(u.stance)) {
     const int elapsed = w.tick - u.swing;
     if (throwing && u.stone() && !u.loosedStone && elapsed == contactTick(u)) {
@@ -25,11 +28,10 @@ void Community::fight(Object &u, Controller &in) {
       shoot(u, std::max(1, charge));
     } else if (!archer && !throwing && elapsed == contactTick(u)) {
       const bool heavy = u.stance == Stance::Power, bash = u.stance == Stance::Bash;
-      const int target =
-          aimedEnemy(w, u, u.angle, u.lookPitch, bash ? 1.02f : w.range(u) + (heavy ? .24f : .08f),
-                     bash    ? .28f
-                     : heavy ? .32f
-                             : .47f);
+      const bool point = sword && !bash && u.strike == Strike::thrust;
+      const float reach = bash ? 1.02f : w.range(u) + (point ? .29f : heavy ? .24f : .08f);
+      const float breadth = point ? .145f : bash ? .28f : heavy ? .32f : .47f;
+      const int target = aimedEnemy(w, u, u.angle, u.lookPitch, reach, breadth);
       if (target) {
         auto &victim = w.objects[target];
         const bool stopped = !victim.controlled() && victim.shieldCovers(u.p) &&
@@ -68,7 +70,8 @@ void Community::fight(Object &u, Controller &in) {
       return;
     u.pose(Stance::Ready, w.tick);
   }
-  if ((archer || throwing) && (in.buttons & drive::Guard)) {
+  if (((archer || throwing) && (in.buttons & drive::Guard)) ||
+      (u.stance == Stance::WindUp && (in.pressed & drive::Guard))) {
     in.buffered = -1;
     if (u.stance == Stance::WindUp)
       u.pose(Stance::LetDown, w.tick);
@@ -76,6 +79,16 @@ void Community::fight(Object &u, Controller &in) {
   }
   if (!u.delay && in.buffered >= w.tick && u.stance != Stance::WindUp) {
     in.buffered = -1;
+    if (in.thrustQueued && sword) {
+      // A timely parry leaves the opponent open. A counter still has to
+      // reach its own contact frame and pass the normal line-of-sight test.
+      const int cost = w.tick - u.parrying <= 7 ? 35 : 80;
+      if (u.endurance >= cost)
+        strike(Stance::Quick, Strike::thrust, cost);
+      else
+        feedback(u, Result::Exhausted);
+      return;
+    }
     if (blocking && u.shield() && u.endurance >= 185) {
       strike(Stance::Bash, Strike::thrust, 185);
       return;
@@ -84,7 +97,10 @@ void Community::fight(Object &u, Controller &in) {
       feedback(u, Result::Exhausted);
     } else {
       u.pose(Stance::WindUp, w.tick);
-      u.strike = archer || u.spear() ? Strike::thrust : Strike::overhead;
+      const int side = (in.buttons | in.pressed) & (drive::Left | drive::Right);
+      const bool left = side == drive::Left || (side != drive::Right && in.alternate);
+      u.strike = archer || u.spear() ? Strike::thrust : throwing ? Strike::overhead
+                     : left ? Strike::left : Strike::right;
     }
   }
   if (u.stance == Stance::WindUp) {
@@ -106,12 +122,8 @@ void Community::fight(Object &u, Controller &in) {
     } else if (held >= drive::heavyTicks && u.endurance >= 265) {
       strike(Stance::Power, u.spear() ? Strike::thrust : Strike::overhead, 265);
     } else {
-      in.alternate = !in.alternate;
-      strike(Stance::Quick,
-             u.spear() ? Strike::thrust
-             : in.alternate        ? Strike::right
-                                   : Strike::left,
-             65);
+      in.alternate = u.strike == Strike::right;
+      strike(Stance::Quick, u.strike, 65);
     }
     return;
   }
@@ -123,7 +135,7 @@ void Community::fight(Object &u, Controller &in) {
 }
 
 // Called in World::hurt after both players have taken their tick. A rear
-// strike lands normally. A timed shield block can interrupt a melee attack.
+// strike lands normally. A timed shield or sword parry can interrupt melee.
 int Community::defend(Object &victim, Object &striker, int damage, bool projectile, Point release) {
   if (victim.stance != Stance::Guard || victim.endurance <= 0)
     return damage;
@@ -131,14 +143,16 @@ int Community::defend(Object &victim, Object &striker, int damage, bool projecti
   if (armed ? !victim.shieldCovers(projectile ? release : striker.p)
             : projectile || dot((striker.p - victim.p).unit(), drive::forward(victim.angle)) < .53f)
     return damage;
-  const bool perfect = armed && !projectile && w.tick - victim.stanceSince <= 3;
+  const bool blade = victim.arms.weapon == Resource::Sword;
+  const bool perfect = (armed || blade) && !projectile &&
+                       w.tick - victim.stanceSince <= (armed ? 3 : 2);
   const int cost = std::max(55, damage * (perfect ? 4 : armed ? 7 : 12));
   const float coverage = std::min(1.f, float(victim.endurance) / cost);
   spend(victim, cost, w.tick);
-  towns[victim.owner].control.stamina = victim.endurance;
+  playerView(seatOf(victim.owner)).control.stamina = victim.endurance;
   if (!victim.endurance) {
     victim.pose(Stance::Ready, w.tick);
-    controllers[victim.owner].guardUntil = w.tick + 14;
+    controllers[seatOf(victim.owner)].guardUntil = w.tick + 14;
   }
   w.effect(Effect::Parry, victim);
   if (perfect && coverage == 1) {

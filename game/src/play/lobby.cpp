@@ -106,6 +106,12 @@ void Council::lobby(){
   auto& s=session.settings;
   float y=(g.height-740)*.5f;
   auto own=s.slots[session.local];
+  const bool heroAvailable=viewControl.supported();
+  auto role=[this]{
+    auto p=session.settings.slots[session.local];p.hero=!p.hero;p.ready=false;
+    if(session.mode==Mode::Local)session.settings.slots[0].hero=p.hero;
+    else session.ready(p);
+  };
   auto pickFaction=[this]{
     auto p=session.settings.slots[session.local];nextFaction(p);p.ready=false;
     session.ready(p);
@@ -117,7 +123,8 @@ void Council::lobby(){
   g.fade({0,0,860,g.height},0x071217,.83f);
   panel({78,y,543,740});
   g.crest({140,y+73},83);
-  auto headingText=mode==Mode::Local?(s.muster?"Lead an army":s.map==Map::Frontier?"Lead a town":"Found a town"):
+  auto headingText=mode==Mode::Local&&localSetup&&own.hero?"One life in the realm":
+             mode==Mode::Local?(s.muster?"Lead an army":s.map==Map::Frontier?"Lead a town":"Found a town"):
              mode==Mode::Connecting?"Connecting":"Town lobby";
   g.label(191,y+46,headingText);
   g.text(188,y+88,"Hearth & Levy",cream,Font::Large);
@@ -166,10 +173,12 @@ void Council::lobby(){
       configureLocalRivals(session.settings,localRivals);
       session.startFromLobby();
     };
-    button({117,y+268,228,42},"Multiplayer",[this]{localSetup=false;focus=Field::None;},!localSetup,
+    button({117,y+268,151,42},"Multiplayer",[this]{localSetup=false;focus=Field::None;},!localSetup,
            "Host or join a town on your network");
-    button({354,y+268,228,42},"Local game",[this]{localSetup=true;focus=Field::None;},localSetup,
-           "Choose a map and rival towns");
+    button({275,y+268,150,42},"Local game",[this]{localSetup=true;focus=Field::None;session.settings.slots[0].hero=false;},localSetup&&!own.hero,
+           "Lead a town against other settlements");
+    button({432,y+268,150,42},"Hero mode",[this]{localSetup=true;focus=Field::None;session.settings.slots[0].hero=true;},localSetup&&own.hero,
+           heroAvailable?"Play as one resident. Serve your town or leave to lead an outlaw band.":"First person requires hardware ray tracing.",heroAvailable);
     if(!localSetup){
       g.mark(Mark::Castle,{141,y+361},37);
       g.text(181,y+351,"Host a match",cream,Font::Button);
@@ -195,7 +204,7 @@ void Council::lobby(){
       button({421,y+563,161,46},"Join town",[this,changeName]{
         changeName();session.join(address,nickname,session.settings.slots[0].faction);
       },false,"Get the address from the host's town lobby",!address.empty());
-      button({117,y+636,319,50},format("Quick game    /    {}",s.muster?"Muster":name(s.map)),
+      button({117,y+636,319,50},format("{}    /    {}",own.hero?"Play hero":"Quick game",s.muster?"Muster":name(s.map)),
              launch,false,"Play locally with the current settings");
     }else{
       auto &rival=s.slots[1];
@@ -203,11 +212,13 @@ void Council::lobby(){
       button({241,y+333,165,38},format("{}   >",name(rival.faction)),[this]{
         auto& ai=session.settings.slots[1];ai.seat=Seat::Normal;ai.ready=true;nextFaction(ai);
       },false,"Cycle the first AI rival's culture. Barbarian is an AI faction.");
-      g.text(117,y+392,rival.raiders()?"Barbarian raiders favour timber and an early watch.":
+      g.text(117,y+392,own.hero?"Work for your town or leave to lead a band.":
+        rival.raiders()?"Barbarian raiders favour timber and an early watch.":
         s.muster?"Begin with troops trained and ready for orders.":
         s.map==Map::Frontier?"Start with 64 adults, workshops and a timber shortage.":
         "Found a town with eight people in four households.",cream);
-      g.text(117,y+422,s.muster&&localRivals==3?"Two teams of two towns face each other across the map.":objective(s.map),
+      g.text(117,y+422,own.hero?"Enter the world on foot. Press B to see your choices.":
+             s.muster&&localRivals==3?"Two teams of two towns face each other across the map.":objective(s.map),
              muted,Font::Tiny);
       g.rect({117,y+449,465,1},line,.65f);
       matchRules(y+465);
@@ -219,7 +230,7 @@ void Council::lobby(){
                               format("Lead one of {} independent towns in local play",n+1));
       }
       g.text(582,y+605,s.muster&&localRivals==3?"Two vs two":"Independent towns",muted,Font::Tiny,Aln::Right);
-      button({117,y+636,319,50},format("{}   /   {} towns",s.muster?"Muster armies":"Start local game",
+      button({117,y+636,319,50},format("{}   /   {} towns",own.hero?"Start as hero":s.muster?"Muster armies":"Start local game",
               localRivals+1),launch,true);
     }
     button({451,y+636,131,50},"Quit",[]{open=false;});
@@ -239,7 +250,10 @@ void Council::lobby(){
     if(addresses.empty())g.text(117,y+205,format("Local port {}",session.port()),cream,Font::Button);
     for(int n=0;n<std::min(2,int(addresses.size()));n++)
       g.text(117,y+199+27*n,format("{}:{}",addresses[n],session.port()),cream,Font::Button);
-  }else g.text(117,y+208,"Choose your faction, then ready up.",cream,Font::Button);
+  }else g.text(117,y+208,"Choose your role, then ready up.",cream,Font::Button);
+  button({422,y+180,160,45},own.hero?"Hero mode   >":"Town leader   >",role,own.hero,
+         heroAvailable?"Choose who you play. Each seat picks its own role.":"Hero mode requires hardware ray tracing.",
+         heroAvailable||own.hero);
   g.label(117,y+271,"PLAYER");
   g.label(278,y+271,"FACTION");
   g.label(429,y+271,"TEAM");
@@ -247,7 +261,7 @@ void Council::lobby(){
   for(int i=0;i<players;i++){
     auto& p=s.slots[i];float row=y+295+53*i;
     if(p.seat==Seat::Human){
-      const auto title=fit(p.name,141);
+      const auto title=p.hero?fit(p.name,81)+"   Hero":fit(p.name,141);
       g.text(117,row+18,title,session.local==i?gold:cream,Font::Bold);
       if(title!=p.name)hit({117,row,142,38},{},p.name);
     }else{

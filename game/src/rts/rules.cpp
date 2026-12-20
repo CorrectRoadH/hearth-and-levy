@@ -103,7 +103,7 @@ bool Settings::valid()const{
   if((muster&&map!=Map::Frontier)||!skills.valid()||map>=Map::Count||(limit!=80 && limit!=120 && limit!=200)||slots[0].seat!=Seat::Human)return false;
   bool rival=false;
   for(auto& seat:slots){
-    if(seat.seat>=Seat::Count||!seat.validFaction()||seat.team<0||seat.team>=players||seat.name.size()>18)return false;
+    if((seat.hero&&seat.seat!=Seat::Human)||seat.seat>=Seat::Count||!seat.validFaction()||seat.team<0||seat.team>=players||seat.name.size()>18)return false;
     if(seat.active() && seat.team!=slots[0].team)rival=true;
   }
   return rival;

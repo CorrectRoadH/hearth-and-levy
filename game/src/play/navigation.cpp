@@ -94,8 +94,10 @@ void Council::top(){
   button(pause,"",[this]{session.pause(!session.paused);},session.paused,
      host?(session.paused?"Resume   Space":"Pause   Space"):"The host controls time",host);
   g.mark(session.paused?Mark::Play:Mark::Pause,pause.centre(),20,host?(session.paused?dark:cream):dim);
-  button({x+137,25,63,41},format("{:g}x",session.speed),[this]{session.cycleRate();},false,
-    host?"Change pace   Left or right click   0 for normal":"The host sets the pace",host,[this]{session.cycleRate(-1);});
+  button({x+137,25,63,41},format("{:g}x",session.speed),[this,host]{
+    if(host)session.cycleRate();else session.requestNormal();
+  },false,host?"Change pace   Left or right click   0 for normal":"Request normal speed   0",
+    host||session.speed!=1.f,[this,host]{if(host)session.cycleRate(-1);});
   button(menu,"",[this]{setPage(page==Page::Menu?Page::None:Page::Menu);},page==Page::Menu,
     "Match settings and controls   Esc");
   g.mark(Mark::Cog,menu.centre(),24,page==Page::Menu?dark:brass);

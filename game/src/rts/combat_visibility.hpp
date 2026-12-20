@@ -8,7 +8,7 @@ struct CombatVisibility {
   const World &world;
   int viewer;
 
-  bool observed(Point p) const { return viewer < 0 || !world.config.fog || world.sight[viewer].at(p) == 2; }
+  bool observed(Point p) const { return !world.limitedSight(viewer) || world.sight[viewer].at(p) == 2; }
   bool visible(const Missile &m) const {
     // A directly aimed shot may leave its owner's view. Other trajectories
     // must disclose neither a hidden shooter nor a hidden intended target.

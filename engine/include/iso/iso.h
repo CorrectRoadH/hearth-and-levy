@@ -123,7 +123,7 @@ typedef struct iso_image {
 
 typedef struct iso_soil {
   iso_image albedo;        /* sRGB. Alpha holds relief, which sharpens the border between two soils */
-  iso_image normal;
+  iso_image normal;        /* Linear, +U along world X and +V along Z. Alpha holds roughness. */
 } iso_soil;
 
 typedef struct iso_world_desc {

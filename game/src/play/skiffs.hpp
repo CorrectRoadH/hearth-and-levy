@@ -8,7 +8,7 @@ namespace battle::rts {
 inline void drawSkiffs(Actors& scene,const World& w,int local,const Screen& screen,float alpha){
   for(auto& craft:w.boats){
     if(craft.stage==Sailing::Fitting)continue;
-    if(w.config.fog&&craft.owner!=local&&w.sight[local].at(craft.p)!=2)continue;
+    if(w.limitedSight(local)&&craft.owner!=local&&w.sight[local].at(craft.p)!=2)continue;
     Point p=craft.prev+(craft.p-craft.prev)*alpha;
     if(screen.subject){
       if(!screen.inSight(p,4.2f))continue;

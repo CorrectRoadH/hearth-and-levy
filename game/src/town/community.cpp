@@ -38,7 +38,7 @@ Community::Community(World &world) : w(world) {
   }
   for(int i=0;i<players;++i)if(w.sides[i].defeated<0){
     auto& t=towns[i];
-    if(w.config.slots[i].bot())t.war.policy=WarPolicy::Delegate;
+    if(w.config.slots[i].delegated())t.war.policy=WarPolicy::Delegate;
     const bool established=w.config.map==Map::Frontier;
     for(auto g:crops)t.granary[g]=established?18:4;
     if(established){
@@ -60,10 +60,15 @@ Community::Community(World &world) : w(world) {
     clothingNeeds(i,t);
     prices(i,t,nextProject(i,t));
   }
+  if(!w.config.muster)beginHeroes();
 }
 void Community::disconnect(int player){
   if(player<0||player>=players)return;
   relinquish(player);
+  camps[player].reset();
+  w.ledBands[player]=false;
+  towns[player].hero={};
+  w.config.slots[player].hero=false;
   while(!machines[player].empty())releaseCrew(player,machines[player].back());
   finishErrand(player,false);
   // Keep the seat's identity and alliances. Use the managed bot's planning,
@@ -117,7 +122,7 @@ void Community::settleLosses(int player){
   if(defeated||w.finished()||(t.errand.active()&&!w.valid(t.errand.resident)))
     finishErrand(player,false);
   if(t.leader.resident&&(defeated||!w.valid(t.leader.resident))){
-    if(!defeated&&!w.finished()&&!w.config.slots[player].bot())
+    if(!defeated&&!w.finished()&&!w.config.slots[player].delegated())
       w.notify(player,"Your leader has died. Appoint a successor in Town.",w.sides[player].capital);
     appoint(player,0);
   }
@@ -347,7 +352,7 @@ void Community::needs(int player, TownView &t) {
 void Community::step() {
   if(w.finished())return;
   for(int player=0;player<players;++player){
-    const auto& c=towns[player].control;
+    const auto& c=view(player).control;
     if(c.resident&&(!w.valid(c.resident)||w.tick-controllers[player].received>=drive::releaseAfter))
       relinquish(player);
   }
@@ -424,6 +429,7 @@ void Community::step() {
     prices(player,t,nextProject(player,t));
   }
   banditTurn();
+  refreshHeroes();
   for(int player=0;player<players;++player)
     if(towns[player].control.resident)refreshCounter(player);
 }

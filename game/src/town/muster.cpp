@@ -72,6 +72,9 @@ void Community::openMuster() {
 // Both new games and saved towns can run the opening in short slices. The
 // opening orders stay in this temporary state only until the troops arrive.
 void Community::stepMuster(MusterOpening &opening) {
+  // These orders are private to world generation. Receiving a packet at
+  // the opening tick must never give a Hero seat civic spending rights.
+  auto muster=[&](int player,const Command& order){return applyOrder(player,order,true);};
   auto &march = opening.march;
   if (w.tick == 0) {
     for (int i = 0; i < players; ++i) {
@@ -84,11 +87,11 @@ void Community::stepMuster(MusterOpening &opening) {
       const float route = distance(w.sides[i].capital, lane(w, i)) + 36.f;
       const int marchSeconds = 4 + int(std::ceil(route / spec(Kind::Bowman).speed));
       opening.departure = std::min(opening.departure, musterTicks - marchSeconds * tickRate);
-      if (slot.bot())
-        request(i, {Verb::War, int(WarOrder::Consult)});
-      request(i, {Verb::WatchPlan, int(WatchRule::Guards), 42});
-      request(i, {Verb::WatchPlan, int(WatchRule::Archers), 18});
-      request(i, {Verb::Reserve, int(Resource::Sword), 8});
+      if (slot.delegated())
+        muster(i, {Verb::War, int(WarOrder::Consult)});
+      muster(i, {Verb::WatchPlan, int(WatchRule::Guards), 42});
+      muster(i, {Verb::WatchPlan, int(WatchRule::Archers), 18});
+      muster(i, {Verb::Reserve, int(Resource::Sword), 8});
     }
   }
   // Keep the real clock. Births, contracts, wear, payroll and crop maturity
@@ -108,8 +111,8 @@ void Community::stepMuster(MusterOpening &opening) {
         continue;
       }
       order.p = *ground;
-      request(i, {Verb::Formation, int(Formation::Line)});
-      if (!request(i, order).empty())
+      muster(i, {Verb::Formation, int(Formation::Line)});
+      if (!muster(i, order).empty())
         order.ids.clear();
       else for (int id : order.ids) {
         w.objects[id].urgent = true;
@@ -125,8 +128,8 @@ void Community::stepMuster(MusterOpening &opening) {
     if (w.sides[i].defeated >= 0)
       continue;
     Command ready{Verb::Hold}, release{Verb::Stop};
-    if (w.config.slots[i].bot()) {
-      request(i, {Verb::War, int(WarOrder::Delegate)});
+    if (w.config.slots[i].delegated()) {
+      muster(i, {Verb::War, int(WarOrder::Delegate)});
       // Advance on a rival's public approach, never a hidden army or actor.
       float nearest = 1e9f;
       for (int j = 0; j < players; ++j) {
@@ -155,9 +158,10 @@ void Community::stepMuster(MusterOpening &opening) {
         ready.ids.push_back(id);
     }
     if (!release.ids.empty())
-      request(i, release);
+      muster(i, release);
     if (!ready.ids.empty())
-      request(i, ready);
+      muster(i, ready);
   }
+  beginHeroes();
 }
 } // namespace battle::rts

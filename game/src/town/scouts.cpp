@@ -153,7 +153,7 @@ void Community::scoutTown(int player, TownView &t) {
         !t.plans.empty() || std::ranges::any_of(t.bonus, [](int n){ return n > 0; }))
       return;
     const bool patrol = run.trips % 2 && t.adults.size() >= 12 &&
-                        (w.config.slots[player].bot() || t.war.policy == WarPolicy::Delegate);
+                        (w.config.slots[player].delegated() || t.war.policy == WarPolicy::Delegate);
     Resident *volunteer = nullptr;
     int best = -1;
     for (auto &r : t.adults)
@@ -283,7 +283,7 @@ void Community::scoutTown(int player, TownView &t) {
   if (!run.returning)
     w.space.terrainAround(u.p, reach, inspect);
   const bool alarm = t.watch.alert(w.tick) || t.war.threatened();
-  const bool recall = run.distant && ((!w.config.slots[player].bot() && t.war.policy != WarPolicy::Delegate) ||
+  const bool recall = run.distant && ((!w.config.slots[player].delegated() && t.war.policy != WarPolicy::Delegate) ||
                                      t.war.mobilising() || t.war.active());
   const bool hit = u.hurt >= 0 && w.tick - u.hurt < tickRate;
   const bool danger = hit || hostiles || (site && site->kind == Tower);

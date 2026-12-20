@@ -182,6 +182,10 @@ void planRaid(const World &w, Bandits::Band &band) {
 }
 } // namespace
 
+std::optional<Point> Community::campSite(const Object& builder,Point road)const {
+  return clearing(w,builder,road);
+}
+
 void Community::banditTurn() {
   if (w.finished() || w.tick % 5)
     return;
@@ -197,7 +201,7 @@ void Community::banditTurn() {
       for (auto &m : band.people)
         m.retreatUntil = w.tick + tickRate * 8;
     }
-    if (band.camp || band.people.empty())
+    if (camps[i] || band.camp || band.people.empty())
       continue;
     for (auto it = band.people.begin(); it != band.people.end();) {
       auto &u = w.objects[it->person.id];
@@ -225,9 +229,18 @@ void Community::banditTurn() {
     if (band.people.empty())
       continue;
     const bool established = band.camp && w.objects[band.camp].complete();
+    const int origin=int(&band-bands.groups.data());
+    if(camps[origin]&&w.valid(camps[origin]->hero.resident)&&camps[origin]->hero.order!=HeroOrder::Hunt){
+      int index=0;
+      for(auto& member:band.people)
+        if(member.person.id!=camps[origin]->hero.resident)
+          directBand(origin,band,member,index++);
+      continue;
+    }
     if (established)
       planRaid(w, band);
     for (auto &member : band.people) {
+      if (camps[origin] && member.person.id==camps[origin]->hero.resident) continue;
       auto &u = w.objects[member.person.id];
       auto move = [&](Point destination, bool urgent = false) {
         if (u.order.task != Task::Move || u.order.p != destination)

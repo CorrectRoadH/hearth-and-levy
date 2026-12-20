@@ -52,15 +52,16 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
   using std::format;
   using enum Resource;
   CounterPage page;
-  if (!w.valid(id) || !t.find(u.id))
+  if (t.hero.outlaw || !w.valid(id) || !t.find(u.id))
     return page;
+  const bool civic=!t.hero.resident;
   const auto &b = w.objects[id];
   const auto &r = *t.find(u.id);
   const auto &f = t.families[r.family];
   const auto &side = w.sides[u.owner];
   const auto &market = t.market;
   const auto kind = b.kind;
-  const auto site = name(kind, w.config.slots[u.owner].faction);
+  const auto site = name(kind, w.faction(u.owner));
   auto choose = [&](int count) {
     page.count = count;
     page.index = ((index % count) + count) % count;
@@ -88,7 +89,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
       page.offer('F', "Stand down", counter(CounterAction::StandDown));
   };
   auto guard = [&]() {
-    if (!b.complete() || !sentrySite(kind))
+    if (!civic || !b.complete() || !sentrySite(kind))
       return;
     bool guarded = t.watch.focus == id;
     page.offer('Q', guarded ? "End patrol" : "Patrol here",
@@ -164,7 +165,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     return page;
   } else if (store(kind) || kind == Kind::Market) {
     constexpr int n = int(std::size(goods));
-    int pos = choose(kind == Kind::Market ? 2 * n : n + (kind == Kind::Town));
+    int pos = choose(kind == Kind::Market && civic ? 2 * n : n + (kind == Kind::Town));
     if (kind == Kind::Town && pos == n) {
       showRoom();
       guard();
@@ -212,17 +213,17 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
         transfer('E', "Buy one", Allocation::Buy, g);
       if (price > 0 && bag && market.wanted[g] && side.stock[3] - price >= market.goal[Gold])
         transfer('F', format("Sell for {}", price - levy), Allocation::Sell, g);
-      page.link("Town freight", pos + n);
+      if(civic)page.link("Town freight", pos + n);
       return page;
     } else {
       page.title = format("Town stores    /    {}", name(g));
       page.detail = format("Stock {}    /    Goal {}    /    Bag {}", stock, market.goal[g], bag);
-      if (stock > 0)
+      if (civic && stock > 0)
         transfer('E', "Issue one", Allocation::Grant, g);
       const int goal = std::min(g == Sword ? 32 : 500, market.goal[g] + (g == Sword ? 1 : 5));
       if (bag)
         page.offer('F', "Donate one", counter(CounterAction::Donate, int(g), 1));
-      else if (goal > market.goal[g])
+      else if (civic && goal > market.goal[g])
         page.offer('F', format("Aim for {}", goal), {Verb::Reserve, int(g), goal});
     }
     if (kind == Kind::Town)
@@ -237,13 +238,18 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     page.title = format("Next sowing    /    {}", name(g));
     page.detail = format("{} seeds    /    {} s to grow    /    Plan {}", t.granary[g], cropInfo(g).seconds,
                          plan == Count ? "Auto" : name(plan));
-    if (plan != g)
+    if (civic && plan != g)
       page.offer('E', "Plant next", {Verb::CropPlan, int(g), id});
-    if (plan != Count)
+    if (civic && plan != Count)
       page.offer('F', "Rotate", {Verb::CropPlan, int(Count), id});
     guard();
     return page;
   } else if (fortification(kind) || kind == Kind::Tower) {
+    if(!civic){
+      if(garrisonLimit(kind))showRoom();
+      else {page.title=site;page.detail="Defended by the town watch";}
+      return page;
+    }
     if (choose(kind == Kind::Tower ? 3 : 2) == 2) {
       showRoom();
       guard();
@@ -329,9 +335,9 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
   if (job != Job::Auto) {
     int bonus = t.bonus[int(job)];
     page.detail = format("{}    /    Town bonus {} per shift", name(job), bonus);
-    if (bonus < 5)
+    if (civic && bonus < 5)
       page.offer('E', "Raise bonus", {Verb::Pledge, int(job), bonus + 1});
-    if (bonus > 0)
+    if (civic && bonus > 0)
       page.offer('F', "Lower bonus", {Verb::Pledge, int(job), bonus - 1});
   }
   if (damagedShelter)

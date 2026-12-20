@@ -17,6 +17,31 @@ void Council::smoke(HWND window,int frame){
     SendMessageW(window,WM_RBUTTONUP,0,at);
   };
   auto require=[](bool ok,const char* error){if(!ok)throw std::runtime_error(error);};
+  if(playing()&&heroMode()&&session.mode==Mode::Local){
+    const auto& h=town().hero;
+    switch(frame){
+      case 0:
+        require(h.resident&&screen.subject==h.resident&&!h.outlaw,"Hero opening");
+        smokeActor=h.resident;break;
+      case 47:key('B');break;
+      case 53:require(journalOpen,"Open Hero journal");key('L');break;
+      case 58:require(leavingTown&&!h.outlaw,"Confirm departure");key(VK_ESCAPE);break;
+      case 62:require(!journalOpen&&!leavingTown&&!h.outlaw,"Stay in town");key('B');key('L');break;
+      case 67:key(VK_RETURN);break;
+      case 76:
+        require(h.outlaw&&session.viewer()==session.local+players&&screen.subject==smokeActor&&
+                town().adults.size()==1,"Controlled outlaw with a private ledger");
+        key('B');break;
+      case 83:key('2');break;
+      case 90:require(h.order==HeroOrder::Hold,"Hold order from the band journal");key('B');break;
+      case 93:key('V');break;
+      case 104:require(!viewControl.active()&&!town().control.resident,"Survey as the same hero");break;
+      case 139:key('V');break;
+      case 151:require(viewControl.active()&&screen.subject==smokeActor,"Return to outlaw");break;
+      case 194:smokeComplete=true;break;
+    }
+    return;
+  }
   if((!frame&&playing()&&page==Page::Menu&&session.mode==Mode::Local)||smokeBefore==-16){
     const float y=(g.height-740)*.5f;
     if(!frame){

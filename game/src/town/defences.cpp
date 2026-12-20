@@ -30,7 +30,7 @@ int Community::raiseDefences(int player,const TownView& t,Kind priority){
   const bool directed=t.leader.defenceOrder()||t.watch.guards||t.watch.archers||
                       t.market.office.atHome(TradePolicy::Defence);
   const bool alarm=std::ranges::any_of(t.families,[](const Family& f){return f.memory>25;});
-  const bool strategic=directed||alarm||w.config.slots[player].bot()||w.config.map==Map::Frontier;
+  const bool strategic=directed||alarm||w.config.slots[player].delegated()||w.config.map==Map::Frontier;
   const bool extraMarket=priority==Market&&w.count(player,Market)>0;
   // The founding stores and the first gate always take precedence.
   // An established town under a directed watch can fund the next

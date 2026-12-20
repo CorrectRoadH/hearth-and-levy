@@ -95,9 +95,9 @@ bool Session::restoreSeats(const Recovery &next) {
     if (saved.seat != Seat::Human && here.seat != Seat::Human)
       continue;
     if (saved.seat != Seat::Human || here.seat != Seat::Human || !here.ready ||
-        saved.name != here.name || saved.team != here.team || saved.faction != here.faction ||
+        saved.hero != here.hero || saved.name != here.name || saved.team != here.team || saved.faction != here.faction ||
         (i && std::ranges::count(peers, i) != 1)) {
-      message(std::format("Seat {} needs the same player, faction and team, ready.", i + 1));
+      message(std::format("Seat {} needs the same player, role, faction and team, ready.", i + 1));
       return false;
     }
   }
@@ -234,6 +234,7 @@ bool Session::restoreStep(bool all) {
       throw Error{};
     Writer found(Message::Found);
     found.settings(next.settings);
+    if(mode==Mode::Host)found.canopy(next.world->canopy);
     community.reset();
     settings = std::move(next.settings);
     world = std::move(next.world);
@@ -249,6 +250,7 @@ bool Session::restoreStep(bool all) {
     accumulated = alpha = 0;
     verified = 0;
     speed = 1;
+    resetBallot();
     // Guests receive only their own final snapshot, never the order history.
     broadcast(found);
     publish();

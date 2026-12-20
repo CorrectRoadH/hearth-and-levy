@@ -18,7 +18,17 @@ inline HandPrompt handPrompt(const World &w, const TownView &t, const Object &u,
   const auto &side = w.sides[u.owner];
   const auto &a = r.agreement;
   const auto k = b.kind;
-  const auto site = name(k, w.config.slots[u.owner].faction);
+  const auto site = name(k, w.faction(u.owner));
+  if(t.hero.outlaw&&focus.ready()){
+    if(k==Kind::Camp&&!b.complete())return {"Hold E   Build camp","",b.progress()};
+    if(k==Kind::Camp)return {"E   Store goods or eat","R   Offer a recruit two portions"};
+    if(k==Kind::Tree||k==Kind::Berries||k==Kind::Rock){
+      const int n=r.possessions[k==Kind::Tree?Wood:k==Kind::Rock?Stone:Food];
+      return {n>=12?"Bag full":k==Kind::Tree?"Hold E   Cut timber":k==Kind::Rock?"Hold E   Gather stone":"Hold E   Pick berries",
+              format("{} of 12 in your bag",n)};
+    }
+    return {"Hold E   Take supplies","Bring the spoils back to camp"};
+  }
   const auto target = focus.animal ? "Sheep" : site;
   const bool delivery = u.order.task == Task::Trade || u.order.task == Task::Deposit;
   if (!focus.ready()) {

@@ -14,7 +14,7 @@ namespace rts {struct Settings;}
 enum class FloraKind {
   Trodden,Clover,Dogstail,Fescue,Poppy,Cornflower,Oak,Birch,Hawthorn,Maple,Poplar,Boulder,Fern,
   Pebble,Bilberry,Stump,LeafLitter,Granite,Limestone,Wheat,Pine,Apple,Grapevine,Ivy,BreadWheat,Barley,GardenPea,Daisy,
-  Gorse,Lavender,Reed,Bulrush,Rush,Count
+  Gorse,Lavender,Reed,Bulrush,Rush,Vernal,Bent,Cocksfoot,Thatch,Count
 };
 struct Planting {
   FloraKind kind;

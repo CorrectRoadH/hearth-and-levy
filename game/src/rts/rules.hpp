@@ -12,6 +12,9 @@ constexpr int players = 4, tickRate = 20, maxSelection = 200, queueLimit = 8;
 // Bands have distinct turf, sight and hostility. They occupy no lobby seats.
 constexpr int bandCount = 4, owners = players + bandCount;
 constexpr bool bandit(int owner){return owner>=players&&owner<owners;}
+// Winner IDs 0..3 are civic teams, 4 is a draw. Each independent band
+// has a separate victory condition, including against its former allies.
+constexpr int bandVictory(int player){return players+1+player;}
 constexpr float tickSeconds = 1.f/tickRate;
 constexpr int maxObjects=65000;
 enum class Faction : uint8_t { Medieval, Rome, Greek, Barbarian, Count };
@@ -65,7 +68,8 @@ enum class Task : uint8_t { Idle, Move, AttackMove, Patrol, Guard, Gather, Depos
 enum class Verb : uint8_t { Go, AttackMove, Patrol, Hold, Stop, Target, Build, Train, Research, Cancel, Rally,
   Buy, Sell, Drop, Evacuate, Demolish, Surrender, Give, Formation, Project, Pledge, Assign, Release,
   Reserve, Charter, TimeOff, TradePolicy, Plan, CancelPlan, Offer, Withdraw, TakeOffer, Commission, ClearCommission,
-  CropPlan, Allocate, SwapGarment, Household, WatchPlan, WallLine, TradeOffice, Possess, Direct, Relinquish, War, Errand, Leadership, Counter, FieldOrder, Justice, Relations, Fishery, Ordnance };
+  CropPlan, Allocate, SwapGarment, Household, WatchPlan, WallLine, TradeOffice, Possess, Direct, Relinquish, War, Errand, Leadership, Counter, FieldOrder, Justice, Relations, Fishery, Ordnance, Hero };
+enum class HeroOrder : uint8_t { Leave, Camp, Recruit, Follow, Hold, Advance, Return, Hunt, Weapon, Club, Pouch, Count };
 enum class Justice : uint8_t { Pardon, Restitution, Exile, Count };
 enum class Relations : uint8_t { FreeTrade, Travel, Count };
 enum class Fishery : uint8_t { Launch, Fish, Return, Resume, Count };
@@ -83,6 +87,8 @@ struct Slot {
   int team=0;
   std::string name;
   bool ready=false;
+  bool hero=false;
+  bool delegated() const {return hero||bot();}
   bool active() const {return seat>=Seat::Human && seat<=Seat::Hard;}
   bool bot() const {return seat>=Seat::Easy && seat<=Seat::Hard;}
   bool validFaction()const{return int(faction)<factionCount(seat);}

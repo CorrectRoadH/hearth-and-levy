@@ -97,6 +97,7 @@ class GroundPainter {
 
   Maps paint() {
     layEarth();
+    if (p_.quality == "high") layGrains();
     layStraw();
     Maps maps;
     maps.normal = normals();
@@ -107,6 +108,7 @@ class GroundPainter {
 
  private:
   void layEarth();
+  void layGrains();
   void layStraw();
   Picture normals() const;
 
@@ -123,6 +125,7 @@ class GroundPainter {
 void GroundPainter::layEarth() {
   const int s = int(p_.seed), size = int(p_.size), count = size * (is_clay_ ? 4 : is_gravel_ ? 19 : 11);
   const bool has_pebbles = !is_sand_ && !is_mud_ && !is_clay_;
+  const bool fine = p_.quality == "high";
   constexpr double stone_light[] = {86, 89, 92}, straw[] = {184, 147, 73};
   for (int y = 0, k = 0; y < n_; y++)
     for (int x = 0; x < n_; x++, k++) {
@@ -138,22 +141,75 @@ void GroundPainter::layEarth() {
       const double ripple = is_sand_ ? sin(6.283185 * (u * 9 * p_.size + base + middle * 0.22)) * 0.048 : 0;
       const double soil = 1 + base * 0.37 + middle * 0.23 + grit * 0.29 + fleck * (is_sand_ ? 0.16 : 0.28) + ripple -
                           0.54 * crack + (is_clay_ ? 0.22 * (stone.tone - 0.5) : 0);
-      const double lift = pebble * (0.2 + 0.74 * stone.tone);
+      const double lift = pebble * (0.2 + 0.74 * stone.tone) * (fine ? 0.36 : 1.);
       const double cover = growth.cover * strength_ * clamp(0.79 + grit * 0.45 + fleck * 0.26);
       const double tint = 0.71 + 0.31 * base + 0.33 * grit + 0.32 * fleck;
+      const double aggregate = fine ? 0.45 - noise(u, v, size * 51, s + 38) : 0.;
+      const double patina = fine ? 0.93 + 0.17 * base + 0.11 * middle - 0.17 * aggregate : 1.;
       const auto i = size_t(k) * 4;
       for (int c = 0; c < 3; c++)
         canvas_.albedo[i + size_t(c)] = toByte(
-            mix(soil_->colour[c] * soil + lift * stone_light[c], mix(green_[c], straw[c], growth.dry) * tint, cover));
+            mix(soil_->colour[c] * soil + lift * stone_light[c], mix(green_[c], straw[c], growth.dry) * tint, cover) * patina);
       canvas_.albedo[i + 3] = 255;
       const double height = 0.43 + base * 0.19 + middle * 0.14 + grit * 0.22 + fleck * (is_sand_ ? 0.045 : 0.122) +
-                            ripple - 0.275 * crack + lift * 0.46 + 0.135 * cover;
+                            ripple - 0.275 * crack + lift * 0.46 + 0.135 * cover - 0.18 * aggregate;
       canvas_.orm[i] = toByte(222 + grit * 26 + fleck * 19 - 92 * crack + lift * 30);
       canvas_.orm[i + 1] = toByte(255 * clamp(mix(soil_->roughness, 0.89, cover) + 0.1 * grit - 0.13 * lift + (is_mud_ ? 0.28 * base : 0)));
       canvas_.orm[i + 3] = toByte(255 * height);
       cover_[size_t(k)] = toByte(growth.cover * 255);
       dryness_[size_t(k)] = toByte(growth.dry * 255);
     }
+}
+
+// Scatter angular grit into the soil before the leaf layer. Cluster stones
+// around a larger parent and wrap every affected texel, including the rim
+// pressed into the earth. These are material features at millimetre scale.
+void GroundPainter::layGrains() {
+  if (is_sand_ || is_clay_) return;
+  const double pixels = n_ / p_.size;
+  const int groups = int(std::min(0.013 * n_ * n_, p_.size * p_.size *
+      (is_gravel_ ? 156. : is_mud_ ? 24. : is_litter_ ? 18. : 64.)));
+  Random rand(p_.seed + 323);
+  for (int group = 0; group < groups; ++group) {
+    const double x = rand() * n_, y = rand() * n_;
+    if (strength_ * cover_[size_t(y) * n_ + size_t(x)] > 255. * rand()) continue;
+    const double grain = rand();
+    const double radius = pixels * (0.005 + grain * grain * (is_gravel_ ? 0.037 : 0.024));
+    const int bits = 2 + int(5 * rand());
+    for (int k = 0; k < bits; ++k) {
+      const double r = k ? radius * (0.2 + 0.53 * rand()) : radius;
+      if (r < 0.54) continue;
+      const double cx = x + (k ? radius * (rand() - 0.5) * 7 : 0.);
+      const double cy = y + (k ? radius * (rand() - 0.5) * 7 : 0.);
+      const double angle = rand() * PI, c = cos(angle), s = sin(angle);
+      const double slim = 1.07 + rand() * 0.92, facet = 0.6 + rand() * 0.23;
+      const double tone = 69 + 98 * rand(), warmth = rand() - 0.28;
+      const double colour[] = {tone + 20 * warmth, tone + 1.8 * warmth, tone - 25 * warmth};
+      const double bed = is_mud_ ? 0.33 : 0.5 + 0.48 * rand();
+      const double height = std::min(96., 22. + r / pixels * 2600.) * bed;
+      const int reach = int(1.42 * r + 1);
+      for (int j = int(cy) - reach; j <= int(cy) + reach; ++j)
+        for (int i = int(cx) - reach; i <= int(cx) + reach; ++i) {
+          const double dx = (i + 0.5 - cx) / r, dy = (j + 0.5 - cy) / r;
+          const double a = c * dx + s * dy, b = slim * (c * dy - s * dx);
+          const int u = wrapped(i, n_), v = wrapped(j, n_);
+          const double chip = hash(u, v, int(p_.seed) + 927) - 0.5;
+          const double side = max(max(abs(a + 0.13 * b), abs(b)), facet * (abs(a) + abs(b))) + 0.14 * chip;
+          if (side >= 1.3) continue;
+          const double mask = smooth(clamp((1.08 - side) * 4.4));
+          const double contact = 1 - 0.29 * smooth(clamp((1.3 - side) * 4)) * (1 - mask);
+          const size_t at = 4 * (size_t(v) * n_ + size_t(u));
+          for (int channel = 0; channel < 3; ++channel) {
+            auto& t = canvas_.albedo[at + channel];
+            t = toByte(mix(t * contact, colour[channel] * (1.05 + 0.19 * chip - 0.17 * side), mask * bed));
+          }
+          auto& h = canvas_.orm[at + 3];
+          h = toByte(mix(h * contact, 118. + height * (1 - 0.55 * side + 0.13 * chip), mask));
+          auto& rough = canvas_.orm[at + 1];
+          rough = toByte(mix(rough, 194. + 26 * chip, mask * bed));
+        }
+    }
+  }
 }
 
 // Flat straw, bits of leaves and short grass. Every stroke wraps around at the borders.

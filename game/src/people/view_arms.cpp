@@ -48,14 +48,21 @@ Hands fencing(const Motion &u, const ViewArms &v, Grip grip) {
   }
   bool axe = grip == Grip::BattleAxe;
   bool spear = grip == Grip::Spear;
-  h.tilt = spear ? 1.36f : axe ? .43f : .53f;
-  h.sweep = spear ? .216f : .11f;
+  h.tilt = spear ? 1.36f : axe ? .56f : .87f;
+  h.sweep = spear ? .216f : axe ? .14f : .061f;
+  if (!spear) {
+    // Low carry outside the line of sight. The hand and crossguard stay
+    // visible, leaving the opponent's weapon shoulder unobstructed.
+    h.grip = {-.326f, -.239f, .536f};
+  }
   h.grip = mix(h.grip, {-.27f, -.355f, .302f}, v.dash);
   h.tilt += v.dash * .427f;
   if (spear)
     h.grip.y -= .071f;
   if (u.phase > 0 && u.phase < 1 && v.bash < .01f) {
-    const auto cut = swingPose(u.strike, axe, u.phase, 0, 0, 0, u.seed, 0, u.checked, u.highGuard);
+    auto cut = swingPose(u.strike, axe, u.phase, 0, 0, 0, u.seed, 0, u.checked, u.highGuard);
+    if (!spear && u.swingRoom < 2.f)
+      cut = closeCut(cut, u.strike, axe, u.phase, u.swingRoom, u.checked);
     // Use the same wrist rotations and contact key as the public pose.
     // Shorten travel behind the shoulder so the near plane stays clear.
     float arc = ease(u.phase / .27f) * (1 - ease((u.phase - .77f) / .23f));
@@ -73,9 +80,9 @@ Hands fencing(const Motion &u, const ViewArms &v, Grip grip) {
   h.tilt -= .34f * v.brace;
   if (u.emptyLeft) {
     h.support = mix({.315f, -.45f, .285f}, {.16f, -.133f, .422f}, v.brace);
-    h.grip = mix(h.grip, {-.275f, -.092f, .4f}, v.brace);
-    h.tilt += .32f * v.brace;
-    h.sweep += 1.05f * v.brace;
+    h.grip = mix(h.grip, {-.249f, -.146f, .447f}, v.brace);
+    h.tilt = std::lerp(h.tilt, 1.05f, v.brace);
+    h.sweep = std::lerp(h.sweep, 1.08f, v.brace);
   }
   return h;
 }

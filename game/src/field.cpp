@@ -51,7 +51,7 @@ struct Ground {
   std::vector<float> heights;
   std::vector<uint8_t> soil;
   std::vector<iso_plant> plants, around, original,meadow;
-  std::array<iso_species,4> grasses{};
+  std::array<iso_species,8> grasses{};
   std::vector<uint8_t> untouched;
   bool coastal=false;
   void shore(int i,int j,const rts::Settings* map,const std::vector<iso_species>& types){
@@ -156,11 +156,11 @@ struct Ground {
         for(auto& p:plants){
           float d=stroke.distance2(p.x,p.z);
           if(d>=reach*reach)continue;
-          if(d<t.width*t.width)p.scale=0;
-          else if(std::ranges::find(grasses,p.species)!=grasses.end()){
-            float room=std::sqrt(d)-t.width+.29f;
-            p.scale=std::min(p.scale,room*.71f);
-          }
+          if(std::ranges::find(grasses,p.species)!=grasses.end()){
+            const float verge=road?.48f:.21f;
+            const float room=std::sqrt(d)-radius+verge;
+            p.scale=std::min(p.scale,std::max(0.f,room*.74f));
+          }else if(d<t.width*t.width)p.scale=0;
         }
         std::erase_if(plants,[](const iso_plant& p){return p.scale<.001f;});
       }
@@ -182,7 +182,7 @@ struct Ground {
         float bank=road?float(noise(.14*x+.064*z,.14*z-.064*x,167)):0.f;
         float shoulder=std::sqrt(d)+.31f*ripple+.14f*float(noise(.61*x-.23*z,.49*z+.27*x,17));
         if(road)shoulder+=bank*(t.surface==Surface::Market?.11f:.26f);
-        float tread=float(smooth(radius+.47,radius*.51,shoulder));
+        float tread=float(smooth(radius+(road?.61:.47),radius*(road?.44:.51),shoulder));
         if(tread<.001f)continue;
         float scatter=float(smooth(-.42,.61,ripple));
         float gravel=.26f*scatter,mud=.07f,sand=0,woodland=0,grass=0,straw=0;
@@ -194,11 +194,11 @@ struct Ground {
           case Surface::Cart:{
             // Hooves pack the wide approach to the keep. On the
             // quieter spurs, grass survives between the wheel tracks.
-            float rut=float(smooth(.43,.09,std::abs(std::sqrt(d)-.56+.065*ripple+.044*bank)));
-            float centre=.39f+.395f*busy-.11f*bank;
+            float rut=float(smooth(.39,.067,std::abs(std::sqrt(d)-.56+.092*ripple+.065*bank)));
+            float centre=.37f+.33f*busy-.13f*bank;
             tread*=centre+(1-centre)*rut;
-            mud=.06f+.31f*rut;
-            gravel=.11f+.17f*scatter+.047f*busy;
+            mud=.068f+.43f*rut;
+            gravel=.09f+.21f*scatter+.054f*busy;
             break;
           }
           case Surface::Path:
@@ -251,26 +251,40 @@ struct Ground {
     }
   }
   void sowMeadow(int i,int j,const std::vector<iso_species>& types){
-    std::copy_n(types.begin(),grasses.size(),grasses.begin());
+    std::copy_n(types.begin(),4,grasses.begin());
+    std::copy_n(types.begin()+size_t(FloraKind::Vernal),4,grasses.begin()+4);
     // Turf from TreeGen is about three metres wide. Overlap and turn the
     // patches, using the same world-space dry banks as the soil below.
     // A cell has one owner even at a negative chunk boundary.
-    constexpr double spacing=1.82;
+    constexpr double spacing=1.71;
     auto first=[](int n){return int(std::floor(n*32/spacing));};
     for(int b=first(j);b<=first(j+1);++b)for(int a=first(i);a<=first(i+1);++a){
       auto luck=[&](int salt){return game::hash(a,b,433+salt);};
-      const double x=(a+.23+.54*luck(1))*spacing,z=(b+.23+.54*luck(2))*spacing;
+      const double x=(a+.13+.74*luck(1))*spacing,z=(b+.13+.74*luck(2))*spacing;
       if(x<i*32||x>=(i+1)*32||z<j*32||z>=(j+1)*32)continue;
       const double dry=smooth(-.47,.74,hills(.099*x,.099*z,4,35));
       const double lush=.5+.5*hills(x*.176,z*.176,3,311);
-      const double room=smooth(.08,.51,.83-.78*dry+.4*(lush-.5));
-      if(room<.21||luck(3)>.88+.12*room)continue;
-      const double cover=clamp(.54*lush+.46*(1-dry)+.38*(luck(4)-.5));
-      const int kind=cover<.34?0:cover<.61?3:cover<.73?2:1;
-      const double scale=(.58+.58*room)*(.83+.31*luck(5)+.18*(lush-.5));
-      const double tint=clamp(.21+.37*dry+.28*luck(6)+.29*(lush-.5));
-      plants.push_back({float(x),relief(float(x),float(z),true),float(z),float(scale),
+      const double cover=clamp(.57*lush+.43*(1-dry)+.24*(luck(4)-.5));
+      const double swath=hills(.065*x,.053*z,3,931);
+      const double group=swath+.31*(luck(10)-.5);
+      // Sweeps of vernal grass follow dry banks. Moist pockets carry
+      // longer, arching cocksfoot above the fine fescue understory.
+      const int kind=cover<.28?(group<.08?7:0):
+                     cover<.46?(group<-.19?0:group>.18?4:3):
+                     cover<.67?(group<-.27?5:group>.23?2:3):
+                     group<-.14?1:group>.12?6:5;
+      const double scale=(.73+.48*cover)*(.84+.38*luck(5)+.27*swath);
+      const double tint=clamp(.09+.45*dry+.35*luck(6)+.18*(lush-.5));
+      const float bed=relief(float(x),float(z),true);
+      plants.push_back({float(x),bed-.006f,float(z),float(scale),
                         grasses[kind],uint32_t(luck(7)*8),float(tint)});
+      if(luck(8)<.16+.26*std::abs(swath)){
+        const double dx=x+.68*(luck(11)-.5),dz=z+.68*(luck(12)-.5);
+        const double tuft=(.35+.42*luck(13))*(.93+.35*cover);
+        const int accent=dry>.66?4:swath>.13?6:cover<.48?7:2;
+        plants.push_back({float(dx),relief(float(dx),float(dz),true)-.009f,float(dz),float(tuft),
+                          grasses[accent],uint32_t(luck(9)*8),float(luck(14))});
+      }
     }
   }
   void paint(int i, int j, const std::vector<iso_species>& types,bool town) {
@@ -286,7 +300,7 @@ struct Ground {
       const double trampled=town?0.:smooth(21.,3.,std::abs(x)+2.3*wear);
       const double dirt = smooth(.12,.92,std::max(.91*trail,.74*trampled)+.57*wear);
       const double bank=hills(x*.099,z*.099,4,35);
-      const double dry=town?.1+.69*smooth(-.47,.74,bank+wear*.21):smooth(-.65,.55,bank+wear*.3);
+      const double dry=town?.04+.72*smooth(-.47,.74,bank+wear*.21):smooth(-.65,.55,bank+wear*.3);
       const double stone = .56 * smooth(.16, .86, wear + .47 * trail);
       const int path = int(255 * dirt), gravel = int(path * stone), straw = int((255 - path) * dry);
       soil[k * 4] = uint8_t(255 - path - straw);
@@ -295,6 +309,14 @@ struct Ground {
       soil[k * 4 + 2] = uint8_t(path - gravel-mud);
       soil[k * 4 + 3] = uint8_t(gravel);
       soil[count * 4 + k * 4 + 2] = uint8_t(straw);
+      if(town&&y>2.f){
+        const double broken=smooth(2.,10.,y)*smooth(-.18,.54,wear+.61*bank);
+        int alpine=int((255-path)*broken*.78);
+        int faded=std::min(straw,int(alpine*dry));
+        soil[count*4+k*4+3]=uint8_t(alpine);
+        soil[count*4+k*4+2]=uint8_t(straw-faded);
+        soil[k*4]=uint8_t(255-path-straw-alpine+faded);
+      }
     }
     if(town)sowMeadow(i,j,types);
     Random r((i + 5) * 6231 + (j + 5) * 437);
@@ -362,7 +384,7 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
   constexpr const char* catalogue[]{ "trodden","clover","dogstail","redfescue","poppy","cornflower",
       "oak","birch","hawthorn","maple","poplar","boulder","royalfern","riverstone","bilberry",
       "splintered","leaflitter","granite","limestone","wheat","pine","appletree","grapevine","englishivy","breadwheat","fieldbarley","gardenpea","daisy",
-      "gorse","lavender","reed","bulrush","rush"};
+      "gorse","lavender","reed","bulrush","rush","vernal","bent","cocksfoot","thatch"};
   static_assert(std::size(catalogue)==size_t(FloraKind::Count));
   for(size_t i=0;i<(settlement?std::size(catalogue):size_t(FloraKind::Bilberry));i++)
     seeds.push_back(game::speciesNamed(catalogue[i]));

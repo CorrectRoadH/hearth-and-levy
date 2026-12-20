@@ -1,5 +1,6 @@
 #include "rts/app.hpp"
 #include "architecture.hpp"
+#include "handoff.hpp"
 #include "daylight.hpp"
 #include "council.hpp"
 #include "map_surface.hpp"
@@ -45,6 +46,7 @@ struct Options {
       std::string_view arg=argv[i];
       auto next=[&](){if(++i>=argc)throw std::runtime_error("Missing value");return std::string(argv[i]);};
       if(arg=="--screen"){auto v=next();start=v=="town";}
+      else if(arg=="--hero")settings.slots[0].hero=true;
       else if(arg=="--size"){screen.w=std::stoi(next());screen.h=std::stoi(next());}
       else if(arg=="--spp")samples=std::stoi(next());
       else if(arg=="--map"){
@@ -181,14 +183,16 @@ struct Options {
       throw std::runtime_error("Penalties need --leader compel");
     if(delegateWar&&(!start||host||!join.empty()))
       throw std::runtime_error("--delegate needs a local game started with --screen town");
-    if(sequence< -1||sequence>108||(sequence>=0&&review.empty()))
-      throw std::runtime_error("--sequence needs --review and a start frame from 0 to 108");
+    if(sequence< -1||sequence>(settings.slots[0].hero?135:108)||(sequence>=0&&review.empty()))
+      throw std::runtime_error("--sequence needs --review and a start frame from 0 to 108 (135 for Hero)");
     if(!join.empty()&&initialRate)throw std::runtime_error("The host sets the match speed");
     if(loopback&&!host)throw std::runtime_error("--loopback requires --host");
-    if(depth&&!first)
+    if(settings.slots[0].hero&&(leader!=LeadershipStyle::Count||delegateWar||first))
+      throw std::runtime_error("Choose either --hero or a town opening");
+    if(depth&&!first&&!settings.slots[0].hero)
       throw std::runtime_error("--depth requires the first-person camera");
-    if(!review.empty()&&(!first||!smoke||!start||host||!join.empty()||paused))
-      throw std::runtime_error("--review needs --screen town --first-person --smoke in a running local town");
+    if(!review.empty()&&((!first&&!settings.slots[0].hero)||!smoke||!start||host||!join.empty()||paused))
+      throw std::runtime_error("--review needs --screen town --smoke and --first-person or --hero in a running local town");
     if(!settings.valid()||screen.w<640||screen.h<360||screen.w>7680||screen.h>4320||!std::isfinite(screen.cam.view_height)||
        screen.cam.view_height<2||screen.cam.view_height>110||!std::isfinite(at.x)||!std::isfinite(at.z)||
        std::abs(at.x)>edge||std::abs(at.z)>edge||frames<0||samples< -1||samples>64||
@@ -250,7 +254,7 @@ int playTown(int argc,char** argv){
   if(window)SetWindowTextW(window,L"Hearth & Levy  |  Preparing the town");
   auto begin=Clock::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
-  if(interactive||o.first)d.flags=ISO_ENGINE_PERSPECTIVE_PLANTS;
+  if(interactive||o.first||o.settings.slots[0].hero)d.flags=ISO_ENGINE_PERSPECTIVE_PLANTS;
   d.width=s.w;d.height=s.h;d.window=window;
   d.log=[](void*,iso_log_level level,const char* text){
     if(level!=ISO_LOG_INFO||std::string_view(text).find("threads")!=std::string_view::npos)std::fprintf(stderr,"%s\n",text);
@@ -260,7 +264,7 @@ int playTown(int argc,char** argv){
   const std::unique_ptr<iso_engine,decltype(&iso_engine_destroy)> owner(engine,iso_engine_destroy);
   iso_engine_info info=ISO_INIT(iso_engine_info);
   check(iso_engine_get_info(engine,&info));
-  if(o.first&&!info.hardware_rays)
+  if((o.first||o.settings.slots[0].hero)&&!info.hardware_rays)
     throw std::runtime_error("First-person mode requires hardware ray tracing");
   Actors scene(assets(),info.hardware_rays,true);
   Daylight daylight;
@@ -313,12 +317,14 @@ int playTown(int argc,char** argv){
       while(!chooseResident(session,o.role)&&session.world->tick<deadline&&!session.world->finished())
         session.update(1./tickRate);
     }
-    if(o.paused&&!o.first)session.pause(true);
+    if(o.paused&&!o.first&&!o.settings.slots[0].hero)session.pause(true);
   }
   if(window)SetWindowTextW(window,L"Hearth & Levy  |  Town");
   std::printf("Town ready in %.2f s\n",std::chrono::duration<double>(Clock::now()-begin).count());
   std::fflush(stdout);
   GameLink link(o.mcp);
+  Handoff camera;
+  const bool reviewClock=o.smoke&&(o.first||o.settings.slots[0].hero);
   Council council(session,s,o.hud,o.panel,assets()/"inventory.rgba");
   council.viewControl.configure(o.smoke?nullptr:window,info.hardware_rays!=0);
   unsigned overheadSamples=scene.samples;
@@ -333,7 +339,7 @@ int playTown(int argc,char** argv){
   for(int frameId=-warm;open&&(interactive||frameId<std::max(1,o.frames));++frameId){
     auto now=Clock::now();
     double dt=interactive?std::clamp(std::chrono::duration<double>(now-last).count(),0.,.24):o.frames?1./60:0.;
-    if(o.smoke&&o.first)dt=1./60;
+    if(reviewClock)dt=1./60;
     last=now;
     if(interactive){
       if(o.smoke&&frameId>=0)council.smoke(window,frameId);
@@ -347,7 +353,7 @@ int playTown(int argc,char** argv){
       for(auto& e:events)council.input(e);
       events.clear();
     }
-    session.update(o.smoke&&!o.first?tickSeconds:dt);
+    session.update(o.smoke&&!reviewClock?tickSeconds:dt);
     if(window&&IsIconic(window)){
       link.poll(council,nullptr);
       std::this_thread::sleep_for(std::chrono::milliseconds(12));
@@ -355,27 +361,29 @@ int playTown(int argc,char** argv){
     }
     bool playing=session.world&&session.ledger()&&(session.authority()||session.verified);
     World& world=playing?*session.world:lobby;
-    int local=playing?session.local:0;
+    int local=playing?session.viewer():0;
     if(previous!=&world){
       previous=&world;
       // Advance the clock once, on the authority. Pre-roll and review tools
       // still sample in simulation time and do not multiply a fixed tick.
       if(playing&&session.authority()&&o.initialRate)session.rate(o.initialRate);
-      wood.reset();scene.reset();council.enter(playing);
+      wood.reset();scene.reset();camera.reset();council.enter(playing);
       Point focus=playing?world.sides[local].capital:Point{-1.45f,1.57f};
-      const auto field=playing?council.fieldOpening(!o.panelChosen||o.panel=="none"):std::nullopt;
+      const bool hero=playing&&session.settings.slots[session.local].hero;
+      const auto field=playing&&!hero?council.fieldOpening(!o.panelChosen||o.panel=="none"):std::nullopt;
       if(field){
         focus=*field*.70f;
       }else if(playing&&o.hud&&o.panel!="none"){
         float a=initial.heading*pi*.25f;
         focus=focus-Point{std::cos(a),-std::sin(a)}*(initial.view_height*.166f);
       }
+      if(hero&&world.valid(session.ledger()->hero.resident))focus=world.objects[session.ledger()->hero.resident].p;
       if(o.aim&&playing)focus=o.at;
       s.cam.target[0]=focus.x;s.cam.target[2]=focus.z;
       s.cam.heading=field&&!o.headingChosen?0:playing?initial.heading:1;
       s.cam.view_height=field&&!o.zoomChosen?27.f:playing?initial.view_height:7.6f;
-      if(playing&&o.first){
-        const int id=chooseResident(session,o.role);
+      if(playing&&(o.first||(hero&&!session.paused&&session.ledger()->hero.resident))){
+        const int id=hero?session.ledger()->hero.resident:chooseResident(session,o.role);
         if(!id)throw std::runtime_error("No available resident of that role");
         council.viewControl.request(id);
         if(o.look)council.viewControl.look(o.angles.x,o.angles.z);
@@ -390,22 +398,23 @@ int playTown(int argc,char** argv){
     council.move(float(dt));
     if(!playing)lobby.tick=int(std::chrono::duration<double>(now-begin).count()*tickRate);
     float alpha=playing?session.alpha:1.f;
-    if(s.subject)land.focus(float(s.lens.eye[0]),float(s.lens.eye[2]));
-    else land.focus(float(s.cam.target[0]),float(s.cam.target[2]));
-    wood.update(world,alpha,local);
     const Point focus{float(s.cam.target[0]),float(s.cam.target[2])};
     s.cam.target[1]=playing?mapSurface(world.config,focus)+1.4f:heightAt(focus.x,focus.z)+1.83f;
-    frame.camera=s.cam;
+    auto picture=interactive&&playing?camera.frame(world,local,s,alpha,float(dt)):s;
+    if(picture.subject)land.focus(float(picture.lens.eye[0]),float(picture.lens.eye[2]));
+    else land.focus(float(picture.cam.target[0]),float(picture.cam.target[2]));
+    wood.update(world,alpha,local);
+    frame.camera=picture.cam;
     frame.time=(world.tick+alpha)*tickSeconds;
-    scene.samples=s.subject?(o.samples>0?unsigned(o.samples):3u):overheadSamples;
-    scene.draw(world,local,alpha,s,council.selected,session.ledger());
-    Architecture::draw(scene,world,local,s,alpha);
+    scene.samples=picture.subject?(o.samples>0?unsigned(o.samples):3u):overheadSamples;
+    scene.draw(world,local,alpha,picture,council.selected,session.ledger());
+    Architecture::draw(scene,world,local,picture,alpha);
     crowd=scene.finish();
     frame.crowd=&crowd;
-    scene.perspective(s,frame);
+    scene.perspective(picture,frame);
     daylight.apply(frame,Architecture::assets(scene),playing?world.tick:-1);
-    iso_overlay overlay=council.draw();
-    frame.debug_view=o.depth&&s.subject?6u:0u;
+    iso_overlay overlay=council.draw(camera.moving()?&picture:nullptr);
+    frame.debug_view=o.depth&&picture.subject?6u:0u;
     frame.overlay=frame.debug_view?nullptr:&overlay;
     check(iso_render(engine,&frame,nullptr));
     check(iso_get_stats(engine,&stats));

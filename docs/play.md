@@ -12,7 +12,7 @@
 
 ## Playing together
 
-Use **0.1 Alpha** on all machines. Keep Preview 1 saves with the preview build. New matches use the Alpha rules and wire format.
+Use the same build on all machines. Hero mode and clock votes require the development build on every PC. It uses a new network protocol and save format. Keep **0.1 Alpha** and Preview 1 saves with their original builds.
 
 ![The multiplayer lobby with buttons to host a match or join by address](screens/lobby.webp)
 
@@ -44,7 +44,8 @@ Save before anyone disconnects and after all players have left first person. Let
 | --- | --- |
 | WASD or middle drag, wheel, Q / E | Move, zoom around the pointer and rotate. Home returns to the town centre. |
 | Minimap | Click or drag to travel. Scroll over it to switch between Local (96 m), Region (224 m) and World (512 m). |
-| Space, minus, plus, 0 | Pause, slow down, speed up or restore normal time. The host controls ½×, 1×, 2× and 4×. |
+| Space, minus, plus | The host can pause and cycle through ½×, 1×, 2× and 4×. On LAN, switching to 1× starts a vote. |
+| 0, Y, N | Request 1×, approve or decline. These keys work in both views. |
 | Tab | Hide or show the interface |
 | 1, 2, 3 | Town, Residents, Contracts. Use Town to appoint a leader and choose goals, pay, taxes and penalties. |
 | J | Volunteer for a town errand. In command view, press again to locate it. |
@@ -117,6 +118,20 @@ Review cases in the **Town court**. A pardon cancels a debt. Collection protects
 
 On [Estuary](estuary.md), choose **Market → Kitchen → Fishing** to place a wharf and follow its crew.
 
+## Hero mode
+
+Choose **Hero mode** in the lobby or launch `HearthAndLevy.exe --screen town --hero`. On LAN each human can choose a role independently before readying up. The council runs a Hero player's town. Your character is a real resident with a household, possessions and obligations. Use **V** to survey the area or return to that person.
+
+* **B** opens the journal. Use **E** for public work, **F** for personal gathering, **J** to volunteer and **R** to inspect a workplace.
+* With the journal open, **G** cycles usable personal weapons and empty hands. **K** uses one private timber to shape a club. **P** turns one stone into six missiles. Complete outstanding work and return any loans first.
+* Press **L** in the journal and confirm with **Enter** to leave permanently. Your possessions come with you. The household purse, the town's stores and its view of the map stay behind.
+* As an outlaw, hold **E** to gather wood, berries or stone. Find a clearing beyond town, use **C** to pitch camp for four timber, then hold **E** to build it. At the camp, **E** stores supplies or lets you eat. **R** offers a volunteer two portions of stored food. An eligible resident must exist and make the journey.
+* **1** calls followers to you, **2** holds position, **3** advances in the direction you face, **4** recalls the band to camp and **5** lets the band raid independently. A surviving member can take the lead if the leader falls.
+
+### Shared time on LAN
+
+If the host runs at 4×, everyone stays at 4× when someone takes control or returns to the map. A 120-second day takes 30 real seconds. Combat, travel and work advance on the same clock. Press **0** in either view to propose normal speed. The proposer counts as a yes. Every other connected human, including the host, must press **Y** within 20 real seconds. **N**, a disconnect, a timeout or another speed change cancels the proposal. AI seats have no vote. Voting also works while paused.
+
 ## First person
 
 Choose an adult in **Residents** and press **V** or use **Take over trader** in the Trade office. The host must accept the request. A resident carrying a household delivery or being fitted must finish it first. Taking over a resident indoors brings them out through their building's entrance. The town keeps running. In solo play the clock returns to normal speed for direct control and restores the previous speed when you leave. In a LAN game everyone stays on the host's shared clock.
@@ -128,8 +143,9 @@ Choose an adult in **Residents** and press **V** or use **Take over trader** in 
 | Tap E | Pick up an approved shipment at a market, exchange cargo at the post, deliver a load or step outside after resting. |
 | Hold F while stationary | Gather wild resources for personal use |
 | R at a building | Open its counter. Use the wheel or left and right arrows to browse. The card shows what E, F and Q do on that page. Press R or Escape to close it. |
-| Left click | Punch, swing a club or strike with a weapon. Hold for a power attack and release to swing. |
-| Right mouse button | Guard. Time the block to parry. Attack while guarding with a shield to bash. |
+| Left click | Punch, swing a club or strike with a weapon. Use A or D to direct a cut. Hold and release for a power attack. |
+| Q with a sword | Thrust. A well-timed parry opens a short window for a cheaper riposte. An open building counter uses its own Q action. |
+| Right mouse button | Guard, or lower a wound-up strike to feint. Time the block to parry. Attack while guarding with a shield to bash. |
 | Stones | Hold left to aim and release to throw. Cancelling keeps the stone. |
 | Bow | Hold left to draw and release to shoot. Right cancels the draw. Aim above distant targets. |
 | Tab | Toggle control hints |

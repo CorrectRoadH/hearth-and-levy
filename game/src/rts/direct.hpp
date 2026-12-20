@@ -15,8 +15,10 @@ enum Button : int {
   Guard = 64,
   Use = 128,
   Personal = 256,
-  Mask = 511
+  Thrust = 512,
+  Mask = 1023
 };
+constexpr int combat = Attack | Guard | Thrust;
 constexpr float pitchLimit = 1.39f;
 // A resident who was already in position must be able to continue
 // working immediately after a player takes over.
@@ -79,7 +81,7 @@ struct Controller {
   int buttons = 0, received = 0, pressed = 0;
   int buffered = -1, guardUntil = 0, nextTransfer = 0, sowUntil = 0;
   float yaw = 0, pitch = 0;
-  bool alternate = false, released = false, finishedUse = false;
+  bool alternate = false, released = false, finishedUse = false, thrustQueued = false;
 };
 class World;
 struct Object;
@@ -97,6 +99,7 @@ int aimedEnemy(const World &, const Object &, float yaw, float pitch, float reac
 int actionTicks(const Object &);
 int contactTick(const Object &);
 float actionPhase(const Object &, float tick);
+float raisedGuard(const Object &, float tick);
 float exertion(const Object &, float tick);
 float eyeHeight(const Object &);
 } // namespace battle::rts

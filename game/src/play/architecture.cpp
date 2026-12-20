@@ -86,7 +86,7 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
   drawRams(scene,w,local,screen,alpha);
   auto draw=[&](int id){
     const auto& o=w.objects[id];
-    if(!o.active()||!w.visible(local,o)||(w.config.fog&&o.owner!=local&&w.sight[local].at(o.p)!=2))return;
+    if(!o.active()||!w.visible(local,o)||(w.limitedSight(local)&&o.owner!=local&&w.sight[local].at(o.p)!=2))return;
     auto q=screen.project(o.p);
     const float extent=o.kind==Wharf?12.f:o.radius()+2.f;
     float margin=extent*screen.h/screen.cam.view_height;
@@ -155,7 +155,7 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
   };
   for(auto& sheep:w.sheep){
     Point p=sheep.prev+(sheep.p-sheep.prev)*alpha;
-    if(w.config.fog&&sheep.owner!=local&&w.sight[local].at(p)!=2)continue;
+    if(w.limitedSight(local)&&sheep.owner!=local&&w.sight[local].at(p)!=2)continue;
     Point q=screen.project(p);
     float margin=1.3f*screen.h/screen.cam.view_height;
     if(screen.subject?!screen.inSight(p,1.5f):(q.x< -margin||q.x>screen.w+margin||q.z< -margin||q.z>screen.h+margin))continue;

@@ -318,7 +318,7 @@ void Community::sail(){
     if(dock.kind!=Kind::Wharf||!dock.complete()||!w.valid(id)||w.skiff(id))continue;
     const int p=dock.owner;
     const auto& t=towns[p];
-    if((w.config.slots[p].bot()||t.bonus[int(Job::Fish)]||
+    if((w.config.slots[p].delegated()||t.bonus[int(Job::Fish)]||
         std::ranges::any_of(t.adults,[](auto& r){return r.choice==Job::Fish;}))&&
         w.sides[p].stock[1]>Skiff::timber+4)fitOut(p,id);
   }

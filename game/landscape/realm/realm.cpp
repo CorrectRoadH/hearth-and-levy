@@ -25,9 +25,9 @@ constexpr struct {
   double seed;
   const char *green, *tips;
 } soils[] = {
-    {"meadow", nullptr, 0, "#465a2a", "#6d7438"},  // hardly seen between the blades
+    {"meadow", nullptr, 0, "#48592c", "#758446"},
     {"woodland"}, {"dirt"},           {"dirt", "gravel", 12}, {"dirt", "sand", 31},
-    {"dirt", "mud", 8}, {"pasture", nullptr, 17}, {"alpine", nullptr, 23},
+    {"dirt", "mud", 8}, {"pasture", "loam", 17, "#6a6839", "#a29157"}, {"alpine", nullptr, 23},
 };
 static_assert(std::size(soils) == layer_count && layer_count == ISO_SOILS);
 
@@ -44,6 +44,11 @@ SoilPictures paintSoil(size_t layer) {
   check(tg_ground_preset(from.preset, &ground));
   if (from.seed) ground.seed = from.seed;
   if (from.soil) std::strncpy(ground.soil, from.soil, sizeof ground.soil - 1);
+  ground.quality = TG_TURF_FINE;
+  if (layer == size_t(Layer::dry)) {
+    ground.dryness = .46;
+    ground.patchiness = .39;
+  }
   if (from.green) {
     std::memcpy(ground.green, from.green, sizeof ground.green);
     std::memcpy(ground.tips, from.tips, sizeof ground.tips);
@@ -56,7 +61,10 @@ SoilPictures paintSoil(size_t layer) {
   const size_t bytes = size_t(soil_texels) * soil_texels * 4;
   SoilPictures pictures{{part.colour.texels, part.colour.texels + bytes}, {part.normal.texels, part.normal.texels + bytes}};
   // Relief sharpens the border between two soils.
-  for (size_t i = 3; i < bytes; i += 4) pictures.albedo[i] = part.orm.texels[i];
+  for (size_t i = 3; i < bytes; i += 4) {
+    pictures.albedo[i] = part.orm.texels[i];
+    pictures.normal[i] = part.orm.texels[i - 2];
+  }
   return pictures;
 }
 

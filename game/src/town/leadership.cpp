@@ -312,11 +312,11 @@ void Community::govern(int player) {
   auto &l = t.leader;
   if (w.tick % day == 0)
     levy(player);
-  if (!l.resident && w.config.map == Map::Frontier && w.config.slots[player].bot() && !t.adults.empty()) {
+  if (!l.resident && (w.config.map == Map::Frontier || w.config.slots[player].hero) && w.config.slots[player].delegated() && !t.adults.empty()) {
     // Incumbents have no immunity in battle. Replacement is drawn from
     // survivors in this town, without creating a new person or occupation.
     auto best = std::ranges::max_element(t.adults, {}, [&](const Resident &r) {
-      return t.families[r.family].civic.trust + r.skills.level(Job::Trade) * 3;
+      return r.id==t.hero.resident?-1:t.families[r.family].civic.trust + r.skills.level(Job::Trade) * 3;
     });
     if (!l.serial) {
       const auto seat = w.config.slots[player].seat;

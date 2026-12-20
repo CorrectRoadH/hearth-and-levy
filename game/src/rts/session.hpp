@@ -19,6 +19,7 @@ class Session {
     if(!world||!world->managed)return nullptr;
     return community?&community->view(local):&privateView;
   }
+  int viewer()const{return ledger()&&ledger()->hero.outlaw?players+local:local;}
   void lobby();
   void ready(Slot profile);
   void changed();
@@ -27,6 +28,17 @@ class Session {
   void pause(bool value);
   bool rate(float value);
   void cycleRate(int direction=1);
+  // Time votes run in wall time, including while the simulation is paused.
+  struct Ballot {
+    uint32_t serial=0;
+    int proposer=-1, voters=0, yes=0;
+    double deadline=0;
+    bool pending() const {return proposer>=0;}
+    bool needs(int seat) const {return ((voters&~yes)&(1<<seat))!=0;}
+  } ballot;
+  int secondsLeft()const{return std::max(0,int(std::ceil(ballot.deadline-clock)));}
+  void requestNormal();
+  void voteNormal(bool approve);
   static constexpr std::array<float,4> speeds{.5f,1.f,2.f,4.f};
   void update(double seconds);
   bool save(const std::filesystem::path& file);
@@ -84,6 +96,12 @@ class Session {
   std::array<double,8> deadline{},lastChat{};
   Slot profile_;
   double clock=0,accumulated=0;
+  uint32_t nextBallot=0;
+  std::array<double,players> canPropose{};
+  void cast(int seat,uint32_t serial,bool yes);
+  void sendBallot(int outcome=0);
+  void readBallot(wire::Reader&);
+  void resetBallot(){ballot={};canPropose.fill(0);}
   int leavers=0;
   std::vector<Issued> batch;
   void begin(bool settlement);

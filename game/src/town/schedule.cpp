@@ -72,14 +72,14 @@ Kind Community::nextProject(int player,const TownView& t)const{
      wharfSite(w,player,w.sides[player].capital,55.f))return Wharf;
   bool bows=t.watch.archers||alarm(t)||wants(t,Job::Archer)||t.leader.defenceOrder();
   const bool armedGoal=t.leader.active()&&t.leader.current==TownGoal::Defence;
-  bool defense=armedGoal||t.watch.guards||alarm(t)||wants(t,Job::Watch)||bows||w.config.slots[player].bot()||t.war.mobilising();
+  bool defense=armedGoal||t.watch.guards||alarm(t)||wants(t,Job::Watch)||bows||w.config.slots[player].delegated()||t.war.mobilising();
   if(!has(Depot)&&(defense||t.market.office.atHome(TradePolicy::Defence)||wants(t,Job::Ore)||wants(t,Job::Smith)||
       t.market.goal[Resource::Ore]>16||t.market.goal[Resource::Sword]>2))return Depot;
   if(has(Depot)&&!has(Forge))return Forge;
   if(has(Forge)&&bows&&!has(Range))return Range;
   if(has(Forge)&&!has(Barracks))return Barracks;
   if(has(Barracks)&&!has(Armoury)&&defense&&stock[0]>=2*mouths&&mouths>=16)return Armoury;
-  if(has(Barracks)&&!has(Range)&&(w.config.slots[player].bot()||t.war.mobilising()))return Range;
+  if(has(Barracks)&&!has(Range)&&(w.config.slots[player].delegated()||t.war.mobilising()))return Range;
   if(clothingOrder(t)||(w.tick>=day&&std::ranges::any_of(t.textiles.demand,[](int n){return n>0;}))){
     if(!has(Pasture))return Pasture;
     if(!has(Weaver))return Weaver;
@@ -405,7 +405,7 @@ void Community::schedule(int player,TownView& t){
     if(fishFirst&&((pass==0)!=(r.choice==Job::Fish)))continue;
     Object& u=w.objects[r.id];
     auto& family=t.families[r.family];
-    if(u.controlled()||u.afloat||u.countering()||r.directed||r.post.duty==Duty::Shelter||r.post.duty==Duty::Expedition||r.manualUntil>w.tick||(!r.agreement.active()&&r.visit.active()))continue;
+    if((r.id==t.hero.resident&&!r.agreement.active()&&!r.visit.active())||u.controlled()||u.afloat||u.countering()||r.directed||r.post.duty==Duty::Shelter||r.post.duty==Duty::Expedition||r.manualUntil>w.tick||(!r.agreement.active()&&r.visit.active()))continue;
     if(r.manualUntil&&r.post.duty==Duty::Field&&
        (u.inside||u.order.task!=Task::Idle||u.enemy))continue;
     if(r.manualUntil){

@@ -211,12 +211,13 @@ void Council::errandHud(const Resident &r, const Object &u) {
                          : e.active() ? "YOUR ERRAND"
                          : paid       ? "ERRAND PAID"
                                       : "ERRAND ENDED";
-  g.fade({12, 12, 398, 94}, 0x071217, .68f);
-  g.rect({23, 24, 2, 67}, tint, .86f);
-  g.label(36, 32, labelText, tint);
+  const float offset=heroMode()?57.f:0.f;
+  g.fade({12, 12+offset, 398, 94}, 0x071217, .68f);
+  g.rect({23, 24+offset, 2, 67}, tint, .86f);
+  g.label(36, 32+offset, labelText, tint);
   if (offered || e.active())
-    g.text(319, 32, format("{} s", timeLeft(e, world().tick)), cream, Font::Tiny, Aln::Right);
-  g.text(36, 56, fit(errandTitle(), 310), cream, Font::Bold);
-  g.text(36, 80, subtitle, cream, Font::Tiny);
+    g.text(319, 32+offset, format("{} s", timeLeft(e, world().tick)), cream, Font::Tiny, Aln::Right);
+  g.text(36, 56+offset, fit(errandTitle(), 310), cream, Font::Bold);
+  g.text(36, 80+offset, subtitle, cream, Font::Tiny);
 }
 } // namespace battle::rts

@@ -40,14 +40,14 @@ Ground terrainVertex(uint index : SV_VertexID, uint chunk : SV_VulkanInstanceID)
   return Ground(clipPosition(float3(p.x, groundHeight(p), p.y)), p);
 }
 
-// Two scales turned against each other hide the repeat.
 #include "ground.slang"
 
 // entry: terrainFragment fragment
 [shader("fragment")]
 Pixel terrainFragment(Ground input) {
   float3 albedo, normal;
-  terrainMaterial(input.point, view.pixelsPerMetre, albedo, normal);
+  float roughness;
+  terrainMaterial(input.point, view.pixelsPerMetre, albedo, normal, roughness);
   return Pixel(float4(sqrt(albedo), 0.0), float4(normal, fromDepth(input.clip.z)));
 }
 

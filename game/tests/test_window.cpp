@@ -1,8 +1,11 @@
 #include "terrain_window.hpp"
 #include "play/overview.hpp"
+#include "play/map_surface.hpp"
 #include <cstdio>
 #include <cstdlib>
 using battle::TerrainWindow;
+using battle::Point;
+using battle::heightAt;
 using namespace battle::rts;
 
 namespace {
@@ -34,7 +37,44 @@ void mapOrders(){
   a={1100,660};b={1500,660};
   check(Overview::clip(map,a,b)&&a.x==map.x&&b.x==map.x+map.w,"wrong segment intersection");
 }
+void terrainOrders(){
+  float minBed=1000, maxBed=-1000, grade=0, miss=0,highX=0,highZ=0;
+  for(int z=-int(edge);z<=edge;++z)for(int x=-int(edge);x<=edge;++x){
+    const float fx=float(x),fz=float(z);
+    const float h=heightAt(fx,fz);
+    minBed=std::min(minBed,h);
+    maxBed=std::max(maxBed,h);
+    const float slope=std::hypot(heightAt(fx+1,fz)-h,heightAt(fx,fz+1)-h);
+    if(slope>grade){grade=slope;highX=fx;highZ=fz;}
+    if(x%4||z%4)continue;
+    for(int i=0;i<8;++i){
+      const float angle=i*battle::pi*.25f;
+      const Point at{fx,fz},toEye{std::sin(angle),std::cos(angle)};
+      const float focus=heightAt(fx-23*toEye.x,fz-23*toEye.z)+1.4f;
+      const Point plane=at-toEye*((h-focus)*1.41421356f);
+      const Point clicked=groundOnRay(nullptr,plane,toEye,focus);
+      miss=std::max(miss,std::sqrt((clicked-at).sq()));
+    }
+  }
+  std::printf("Terrain range %.2f to %.2f m, grade %.3f at %.0f %.0f, max cursor error %.4f m\n",
+              minBed,maxBed,grade,highX,highZ,miss);
+  check(minBed>waterLevel+.28f,"dry terrain fell below sea level");
+  check(maxBed-minBed>12.f,"no high ground inside the playable map");
+  check(grade<.695f,"hill folds over the isometric camera ray");
+  check(miss<.01f,"order displaced from cursor on hillside");
+  Settings map;
+  map.map=Map::Estuary;
+  for(const auto& bridge:bridges(map)){
+    for(float x=bridge.a.x;x<bridge.b.x;x+=.5f){
+      const Point p{x,bridge.a.z};
+      check(std::abs(mapSurface(map,p)-heightAt(p.x,p.z))<.0001f,"bridge dipped under water");
+      check(std::abs(heightAt(p.x+3,p.z)-heightAt(p.x,p.z))<.43f,"steep step on bridge");
+    }
+  }
+}
+
 int main(){
+  terrainOrders();
   mapOrders();
   TerrainWindow view;
   constexpr int count=TerrainWindow::width*TerrainWindow::width;

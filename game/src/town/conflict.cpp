@@ -139,7 +139,7 @@ void Community::campaign(int player, TownView &t) {
   const bool raid = w.config.slots[player].raiders();
   auto &intel = reports[player];
   observeStores(player);
-  if (c.threatened() && w.config.slots[player].bot())
+  if (c.threatened() && w.config.slots[player].delegated())
     considerTerms(player);
   const bool famine=t.famine();
   std::vector<int> available, party;

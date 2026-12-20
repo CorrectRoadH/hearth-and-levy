@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "people/model.hpp"
+#include <bit>
 
 namespace battle::rts {
 using namespace ink;
@@ -44,6 +45,8 @@ void Council::enter(bool match){
   confirmSave=false;saveMode.reset();
   offer={};
   viewControl.reset();
+  leavingTown=journalOpen=false;
+  if(match&&heroMode())page=Page::None;
   showTip=quick=hideGoal=false;drawer=-1;hovered=cardSide=0;
   for(auto& group:controlGroups)group.clear();
   activeGroup=-1;
@@ -169,16 +172,42 @@ void Council::status(){
   }else g.panel(message);
   g.text(mid,y,fit(text,right-left-46,font),council&&town().war.threatened()?red:gold,font,Aln::Middle);
 }
-iso_overlay Council::draw(){
+void Council::clockHud(){
+  const auto& b=session.ballot;
+  if(!b.pending()){
+    if(viewControl.active()&&session.speed!=1.f&&!session.paused)
+      g.text(g.width-31,35,format("{:g}x     0   Request 1x",session.speed),gold,Font::Tiny,Aln::Right);
+    return;
+  }
+  const float x=g.width*.5f-204, y=viewControl.active()?77.f:92.f;
+  const auto& name=session.settings.slots[b.proposer].name;
+  g.panel({x,y,408,64});
+  g.text(x+15,y+19,format("{} requests 1x",fit(name,160)),cream,Font::Bold);
+  g.text(x+392,y+19,format("{}s",session.secondsLeft()),gold,Font::Tiny,Aln::Right);
+  g.text(x+15,y+44,format("{} of {} agreed",std::popcount(unsigned(b.yes)),
+      std::popcount(unsigned(b.voters))),muted,Font::Tiny);
+  g.text(x+392,y+44,b.needs(session.local)?"Y   Agree       N   Decline":"Waiting for everyone",gold,Font::Tiny,Aln::Right);
+}
+iso_overlay Council::draw(const Screen* transit){
   if(!hud||page!=Page::War||viewControl.active()||!playing())offer={};
   g.begin(screen);
   surfaces.clear();hits.clear();map={};
   if(playing()){
-    if(viewControl.active()){
-      if(hud)eyeHud();
+    if(transit&&(viewControl.active()||page==Page::None)){
+      if(!transit->subject&&(world().config.fog||town().hero.outlaw))
+        g.fog(*transit,world().sight[session.viewer()].tiles.data(),Vision::side);
+      if(hud&&session.ballot.pending())clockHud();
       return g.finish();
     }
-    if(world().config.fog)g.fog(screen,world().sight[session.local].tiles.data(),Vision::side);
+    if(viewControl.active()){
+      if(hud){eyeHud();if(heroMode())heroHud();clockHud();}
+      return g.finish();
+    }
+    if(world().config.fog||town().hero.outlaw)g.fog(screen,world().sight[session.viewer()].tiles.data(),Vision::side);
+    if(heroMode()){
+      if(hud){heroMap();clockHud();tip();}
+      return g.finish();
+    }
     if(hud){
       hovered=!drag&&plan==Kind::Count&&showTip?under(mouse):0;
       markers();top();mapView();
@@ -213,6 +242,7 @@ iso_overlay Council::draw(){
       groupButtons();
       if(drawer<0)status();
       bar();
+      clockHud();
     }
   }else{
     lobby();status();

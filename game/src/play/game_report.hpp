@@ -26,8 +26,8 @@ inline std::string lobby(const Session& session){
                   quote(modes[int(session.mode)]),cfg.seed,cfg.muster?quote("Muster"):quote(name(cfg.map)),cfg.limit);
   for(auto& p:cfg.slots){
     if(out.back()!='[')out+=',';
-    out+=format(R"({{"seat":{},"name":{},"faction":{},"team":{},"ready":{}}})",
-                int(p.seat),quote(p.name),int(p.faction),p.team,p.ready);
+    out+=format(R"({{"seat":{},"name":{},"faction":{},"team":{},"ready":{},"hero":{}}})",
+                int(p.seat),quote(p.name),int(p.faction),p.team,p.ready,p.hero);
   }
   return out+"]}";
 }

@@ -8,6 +8,8 @@ struct Screen {
   iso_camera cam{{0, 0, 0}, 0, 48};
   int subject=0;
   iso_perspective lens{};
+  bool external=false;
+  float lowerHands=0;
   float brace=0,dash=0;
   Point sway{};
   // Keep a full ring around the eye for cast shadows and short secondary
@@ -21,7 +23,8 @@ struct Screen {
     float x=forward.z*delta.x-forward.x*delta.z;
     return z>-radius&&std::abs(x)<std::max(0.f,z)*std::tan(.5f*lens.vertical_fov)*w/h+margin;
   }
-  Point project(Point p, float y = 0) const {
+  Point project(Point p) const { return project(p, heightAt(p.x, p.z)); }
+  Point project(Point p, float y) const {
     float c = std::cos(cam.heading * pi / 4), s = std::sin(cam.heading * pi / 4);
     float x = p.x - float(cam.target[0]), z = p.z - float(cam.target[2]), scale = h / cam.view_height;
     return {w * .5f + (c * x - s * z) * scale,

@@ -25,7 +25,7 @@ VERBS = (
     "surrender give formation project pledge assign release reserve charter time_off trade_policy plan "
     "cancel_plan offer withdraw take_offer commission clear_commission crop_plan allocate swap_garment household "
     "watch wall_line trade_office possess direct relinquish war errand leadership counter "
-    "field_order justice relations fishery ordnance").split()
+    "field_order justice relations fishery ordnance hero").split()
 TOWN_VERBS = {name: n for n, name in enumerate(VERBS)
               if name not in {"build", "train", "research", "rally", "drop", "evacuate", "demolish", "give", "direct"}}
 JOBS = "auto build food timber stone ore smith watch trade archer shepherd weave tan tailor sow cook fish explore".split()
@@ -50,13 +50,15 @@ def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "m
                seed: int = 913, rivals: int | None = None, paused: bool = False,
                faction: Literal["medieval", "rome", "greek"] = "medieval",
                first_rival: Literal["medieval", "rome", "greek", "barbarian"] | None = None,
-               speed: float = 4) -> dict[str, Any]:
+               speed: float = 4, hero: bool = False) -> dict[str, Any]:
     """Start a visible solo playtest. MCP tests default to 4x. Ordinary play starts at 1x."""
     if rivals is None:
         rivals = 3 if map_name in ("estuary", "muster") else 1
     if seed not in range(2**32) or rivals not in (1, 2, 3) or speed not in (.5, 1, 2, 4):
         raise ValueError("Set a 32-bit seed, 1 to 3 rivals and speed 0.5, 1, 2 or 4")
     args = ["--map", map_name, "--seed", str(seed), "--rivals", str(rivals), "--faction", faction]
+    if hero:
+        args.append("--hero")
     if first_rival:
         args.extend(["--rival", first_rival])
     game.start([*args, "--paused"])
@@ -67,13 +69,15 @@ def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "m
 def game_lan(mode: Literal["host", "join"], address: str = "", port: int = 27770, name: str = "Player",
              faction: Literal["medieval", "rome", "greek"] = "medieval",
              map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster", "estuary"] = "plains",
-             seed: int = 913, speed: float = 4, loopback: bool = False) -> dict[str, Any]:
+             seed: int = 913, speed: float = 4, loopback: bool = False, hero: bool = False) -> dict[str, Any]:
     """Open a visible LAN lobby. Host listens on the chosen game port. Join takes the host IPv4.
     Run a separate MCP server per player. Hosts default to 4x for testing. Use loopback for one-PC tests.
     Use controls and pointer for ready/start and game_clock on the host."""
     if not 1 <= port <= 65535 or seed not in range(2**32) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,17}", name):
         raise ValueError("Set a valid game port, unsigned 32-bit seed and a player name of 1 to 18 characters")
     args = ["--name", name, "--faction", faction]
+    if hero:
+        args.append("--hero")
     if mode == "host":
         if speed not in (.5, 1, 2, 4):
             raise ValueError("Use speed 0.5, 1, 2 or 4")
@@ -135,8 +139,14 @@ def interaction() -> dict[str, Any]:
 
 @server.tool()
 def game_clock(paused: bool | None = None, speed: float = 0) -> dict[str, Any]:
-    """Host control. Speed 0 keeps the current rate, 0.5 slows, 1 is normal, 2 or 4 faster."""
+    """Host control. Speed 0 keeps the rate. Slowing a multiplayer match to 1x starts a vote."""
     return game.command("clock", -1 if paused is None else int(paused), speed)
+
+
+@server.tool()
+def clock_vote(action: Literal["request", "approve", "decline"]) -> dict[str, Any]:
+    """Request normal speed or answer the shared vote. Inspect game_state.clock_vote after delivery."""
+    return game.command("vote", {"request": -1, "approve": 1, "decline": 0}[action])
 
 
 @server.tool()

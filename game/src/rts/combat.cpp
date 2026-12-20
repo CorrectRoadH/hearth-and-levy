@@ -437,6 +437,10 @@ void World::victory(){
     if(team!=-1 && team!=config.slots[i].team)contested=true;
     team=config.slots[i].team;
   }
+  for(int i=0;i<players;++i)if(ledBands[i]&&sides[players+i].population>0){
+    if(team!=-1)contested=true;
+    team=bandVictory(i);
+  }
   if(!contested)winner=team<0?players:team;
 }
 void World::step(){
@@ -475,7 +479,7 @@ void World::advance(Community* host){
   if(host&&householdVictory){
     for(int player=0;player<players;++player){
       if(sides[player].defeated>=0||!valid(sides[player].base))continue;
-      const auto& town=host->view(player);
+      const auto& town=host->towns[player];
       if(std::ranges::any_of(town.adults,[&](const Resident& r){return valid(r.id);}))continue;
       const bool heirs=std::ranges::any_of(town.families,[](const Family& f){return !f.children.empty();});
       if(heirs&&objects.size()<maxObjects&&std::ranges::any_of(structures,[&](int id){

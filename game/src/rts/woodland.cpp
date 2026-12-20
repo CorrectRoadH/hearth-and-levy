@@ -117,7 +117,7 @@ void Woodland::roads(const World& w,std::vector<Track>& tracks){
     const auto& o=w.objects[id];
     auto& stage=clearedSites[id];
     if(stage==done||!o.alive())continue;
-    if(local>=0&&o.owner!=local&&w.config.fog&&w.sight[local].at(o.p)!=2)continue;
+    if(o.owner!=local&&w.limitedSight(local)&&w.sight[local].at(o.p)!=2)continue;
     if(!stage){
       groundAtSite(w.config,o,tracks);
       stage=yard;
@@ -130,7 +130,7 @@ void Woodland::roads(const World& w,std::vector<Track>& tracks){
     }
     const int target=paved+wearGrade(o);
     if(stage>=target||o.street.size()<2||(stage>=paved&&!repaint))continue;
-    if(local>=0&&w.config.fog&&!seenStreet(o,w.sight[local],local))continue;
+    if(w.limitedSight(local)&&!seenStreet(o,w.sight[local],local))continue;
     if(stage>=paved)--repaint;
     auto surface=o.kind==Kind::Town||o.kind==Kind::Market?Surface::Market:Surface::Path;
     float width=streetWidth(o.kind);
@@ -160,13 +160,28 @@ void Woodland::populate(const World& w){
     tracks.push_back({lane.a.x,lane.a.z,lane.b.x,lane.b.z,lane.width,Surface::Cart});
   roads(w,tracks);
   land.reset(tracks,&w.config);
+  // Seed only the crown, on the very same handle as the harvestable tree.
+  // First sight replaces it with the full planting or a stump. Subsequent
+  // changes remain behind the observer's fog of war.
+  if(local>=0&&!w.canopy.empty()){
+    Object silhouette;
+    silhouette.kind=Tree;
+    for(const auto& tree:w.canopy){
+      if(w.sight[local].at(tree.p)==2)continue;
+      silhouette.p=tree.p;
+      silhouette.id=tree.id;
+      silhouette.amount=tree.young?1:185;
+      const auto patch=planting(silhouette,w.config,false);
+      land.plant(tree.id,std::span(patch).first(1));
+    }
+  }
 }
 void Woodland::update(const World& w,float alpha,int localPlayer){
   if(current!=&w||lastTick>w.tick||local!=localPlayer){
     local=localPlayer;
     populate(w);
   }
-  bool fog=local>=0&&w.config.fog;
+  bool fog=w.limitedSight(local);
   if(lastTick!=w.tick){
     std::vector<Track> tracks;
     if(lastTick>=0){

@@ -96,7 +96,9 @@ float4 showPaths(float4 pos:SV_Position):SV_Target {
     let ray=normalize(-view.toEye*view.pixelsPerMetre+
       view.right*(pos.x-.5*settings.x)-view.up*(pos.y-.5*settings.y));
     let distanceToEye=-guide[p].w/max(.1,dot(-view.toEye,ray));
-    let haze=1.-exp(-.0045*distanceToEye);
+    // Keep nearby surfaces clear as a perspective lens moves in from an
+    // orthographic view. Distant silhouettes retain atmospheric depth.
+    let haze=1.-exp(-.0045*distanceToEye*smoothstep(0.,34.,distanceToEye));
     let colour=lerp(lit,sky(ray)*base.a,haze)+sky(ray)*(1.-base.a);
     return float4(agx(colour*view.exposure),1.);
   }

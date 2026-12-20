@@ -12,12 +12,37 @@ void Writer::text(std::string_view s){
   byte(int(s.size()));data.insert(data.end(),s.begin(),s.end());
 }
 void Writer::slot(const Slot& p){
-  byte(int(p.seat));byte(int(p.faction));byte(p.team);text(p.name);byte(p.ready);
+  byte(int(p.seat));byte(int(p.faction));byte(p.team);text(p.name);byte(int(p.ready)|(p.hero?2:0));
 }
 void Writer::settings(const Settings& s){
   for(auto& p:s.slots)slot(p);
   byte(int(s.map));integer(s.seed);byte(s.limit);byte(s.fog);byte(s.rich);byte(s.muster);
   byte(s.skills.total);byte(s.skills.perSkill);byte(s.skills.chance);
+}
+// Sent once at founding, including after a save replay. Never send current
+// supplies, harvesting, ownership, roads or structures through this channel.
+void Writer::canopy(std::span<const CanopyTree> trees){
+  if(data.size()+2+trees.size()*11>frameLimit)throw Error{};
+  small(int(trees.size()));
+  for(const auto& tree:trees){
+    small(tree.id);point(tree.p);byte(tree.young);
+  }
+}
+std::vector<CanopyTree> Reader::canopy(){
+  const int count=small();
+  if(size_t(count)*11>remaining().size())throw Error{};
+  std::vector<CanopyTree> trees;
+  trees.reserve(count);
+  int previous=0;
+  for(int i=0;i<count;++i){
+    const int id=small();
+    const auto p=point();
+    const int young=byte();
+    if(id<=previous||id>=maxObjects||young>1)throw Error{};
+    trees.push_back({id,p,young!=0});
+    previous=id;
+  }
+  return trees;
 }
 void Writer::command(const Command& c){
   byte(int(c.verb));small(c.value);small(c.target);point(c.p);byte(c.append);
@@ -53,7 +78,11 @@ std::string Reader::text(size_t cap){
   return s;
 }
 Slot Reader::slot(){
-  Slot p{Seat(byte()),Faction(byte()),int(byte()),text(18),byte()!=0};
+  Slot p{Seat(byte()),Faction(byte()),int(byte()),text(18)};
+  const auto flags=byte();
+  p.ready=flags&1;
+  p.hero=flags&2;
+  if(flags>3||(p.hero&&p.seat!=Seat::Human))throw Error{};
   if(p.seat>=Seat::Count||!p.validFaction()||p.team>=players)throw Error{};
   return p;
 }
@@ -72,7 +101,8 @@ Command Reader::command(){
   Command c;
   c.verb=Verb(byte());c.value=small();c.target=small();c.p=point();c.append=byte()!=0;
   auto n=byte();
-  if(n>maxSelection||c.verb>Verb::Ordnance||
+  if(n>maxSelection||c.verb>Verb::Hero||
+     (c.verb==Verb::Hero&&c.value>=int(HeroOrder::Count))||
      (c.verb==Verb::Justice&&c.value>=int(Justice::Count))||
      (c.verb==Verb::Relations&&c.value>=int(Relations::Count))||
      (c.verb==Verb::Fishery&&c.value>=int(Fishery::Count))||

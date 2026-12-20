@@ -14,7 +14,7 @@ bool soleCarer(const TownView& t,const Resident& r){
 }
 
 bool TownView::canExile(const Resident& r,int tick)const{
-  return (r.offences>=2||owing(r,tick))&&r.id!=leader.resident&&r.id!=control.resident&&
+  return (r.offences>=2||owing(r,tick))&&r.id!=hero.resident&&r.id!=leader.resident&&r.id!=control.resident&&
          !r.equipped.borrowed&&!r.trip.active()&&r.post.duty!=Duty::Expedition&&
          !(r.post.duty==Duty::Field&&r.post.site)&&adults.size()>1&&!soleCarer(*this,r);
 }
@@ -99,7 +99,7 @@ void Community::casework(int player,TownView& t){
       r.debt=r.deadline=0;
       r.offences=std::max(0,r.offences-1);
     }
-    if(!expel&&w.config.slots[player].bot()&&t.adults.size()>=8&&
+    if(!expel&&w.config.slots[player].delegated()&&t.adults.size()>=8&&
        (owing(r,w.tick)||r.offences>=3)&&t.canExile(r,w.tick)&&
        (w.config.slots[player].raiders()||f.civic.unhappy()||r.offences>=3))
       expel=r.id;

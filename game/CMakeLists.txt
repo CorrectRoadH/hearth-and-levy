@@ -1,13 +1,17 @@
 add_subdirectory(landscape)
 
+add_library(terrain STATIC src/terrain.cpp)
+target_include_directories(terrain PUBLIC src)
+target_link_libraries(terrain PUBLIC iso_options PRIVATE land_noise)
+
 add_subdirectory(src/people)
 
 add_library(tactics STATIC src/battle.cpp)
 target_include_directories(tactics PUBLIC src)
-target_link_libraries(tactics PUBLIC motion)
+target_link_libraries(tactics PUBLIC motion terrain)
 
 add_library(strategy STATIC
-  src/town/siege.cpp src/town/fishery.cpp src/town/borders.cpp src/town/justice.cpp src/town/armoury.cpp src/town/bandits.cpp src/town/personal.cpp src/town/field.cpp src/town/improvise.cpp src/town/interruption.cpp src/town/perimeter.cpp src/town/scouts.cpp
+  src/town/siege.cpp src/town/fishery.cpp src/town/borders.cpp src/town/justice.cpp src/town/armoury.cpp src/town/bandits.cpp src/town/hero.cpp src/town/hero_band.cpp src/town/personal.cpp src/town/field.cpp src/town/improvise.cpp src/town/interruption.cpp src/town/perimeter.cpp src/town/scouts.cpp
   src/town/layout.cpp src/town/community.cpp src/town/ambitions.cpp src/town/grievances.cpp src/town/conflict.cpp src/town/expedition.cpp src/town/terms.cpp src/town/errands.cpp src/town/leadership.cpp src/town/frontier.cpp src/town/muster.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
   src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/trader.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
   src/rts/direct.cpp src/town/control.cpp src/town/duel.cpp src/town/districts.cpp src/town/streets.cpp
@@ -16,7 +20,7 @@ add_library(strategy STATIC
   src/rts/economy.cpp src/rts/movement.cpp src/rts/combat.cpp src/rts/ballistics.cpp src/rts/archery.cpp src/rts/director.cpp src/rts/digest.cpp)
 target_link_libraries(strategy PUBLIC tactics)
 
-add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/wire.cpp src/rts/save.cpp src/rts/town_save.cpp)
+add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/clock_vote.cpp src/rts/wire.cpp src/rts/save.cpp src/rts/town_save.cpp)
 target_link_libraries(multiplayer PUBLIC strategy ws2_32 iphlpapi)
 
 
@@ -25,7 +29,7 @@ add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woo
 target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
 add_executable(battle src/main.cpp
   src/play/field_orders.cpp src/play/diplomacy.cpp src/play/docks.cpp src/play/navigation.cpp src/play/selection.cpp src/play/game_link.cpp src/play/game_actions.cpp
-  src/play/town_app.cpp src/play/first_person.cpp src/play/eye_hud.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
+  src/play/town_app.cpp src/play/first_person.cpp src/play/handoff.cpp src/play/eye_hud.cpp src/play/hero_ui.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
   src/play/households.cpp src/play/residents.cpp src/play/errands.cpp src/play/leadership.cpp src/play/watch.cpp src/play/war.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
   src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
   src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
@@ -44,7 +48,10 @@ endif()
 target_link_libraries(battle PRIVATE battle_art multiplayer advapi32)
 
 if(BUILD_TESTING)
-  foreach(case IN ITEMS scouts interruption personal bandits levy_battle siege survey estuary_network hunger_network food_war hand_arms field_orders fish_meals borders fishery)
+  add_executable(test_handoff tests/test_handoff.cpp src/play/handoff.cpp)
+  target_link_libraries(test_handoff PRIVATE battle_art multiplayer)
+  add_test(NAME handoff COMMAND test_handoff)
+  foreach(case IN ITEMS hero clock_vote scouts interruption personal bandits levy_battle siege survey estuary_network hunger_network food_war hand_arms field_orders fish_meals borders fishery)
     add_executable(test_${case} tests/test_${case}.cpp)
     target_link_libraries(test_${case} PRIVATE multiplayer)
     add_test(NAME ${case} COMMAND test_${case})

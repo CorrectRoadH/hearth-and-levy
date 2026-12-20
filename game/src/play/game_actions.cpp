@@ -48,7 +48,7 @@ class GameActions {
   Screen& screen;
   LinkRequest r;
   bool visible(const Object& o)const{
-    return o.alive()&&(o.owner==s.local||(!o.inside&&c.world().sight[s.local].at(o.p)==2));
+    return o.alive()&&(o.owner==s.viewer()||(!o.inside&&c.world().sight[s.viewer()].at(o.p)==2));
   }
   const Object& lookup(int id)const{
     if(!c.world().valid(id)||!visible(c.world().objects[id]))
@@ -62,11 +62,11 @@ class GameActions {
       o.id,int(o.kind),quote(c.objectName(o.kind)),o.owner,pair(p),pair(at*c.g.scale),o.radius(),o.hp,o.maxHp);
     if(mobile(o.kind)){
       result+=format(R"(,"task":{},"facing":{:.2f},"pace":{:.3f},"stride":{:.4f},"running":{:.3f})",
-        o.owner==s.local&&c.town().find(o.id)?quote(c.activity(*c.town().find(o.id),o)):quote(name(o.order.task)),o.angle,distance(o.prev,o.p)*tickRate,o.stride.phase,o.stride.run);
+        o.owner==s.viewer()&&c.town().find(o.id)?quote(c.activity(*c.town().find(o.id),o)):quote(name(o.order.task)),o.angle,distance(o.prev,o.p)*tickRate,o.stride.phase,o.stride.run);
       auto item=[](Resource g){return g==Resource::Count?-1:int(g);};
       result+=format(R"(,"militia":{},"afloat":{},"weapon":{},"protection":{},"shield":{})",
         o.levy,o.afloat,item(o.arms.weapon),item(o.arms.coat),o.arms.shield);
-      if(o.owner==s.local){
+      if(o.owner==s.viewer()){
         result+=format(R"(,"stones":{})",o.stones);
         int target=o.order.target;
         if(!c.world().valid(target)||!visible(c.world().objects[target]))target=0;
@@ -87,8 +87,8 @@ class GameActions {
       }
     }else if(building(o.kind)){
       result+=format(R"(,"complete":{},"progress":{:.4f},"facing":{:.3f})",o.complete(),o.progress(),o.angle);
-      if(o.owner==s.local)result+=format(R"(,"sheltered":{})",o.sheltered.size());
-      if(o.owner==s.local&&o.kind==Kind::Armoury)result+=format(R"(,"ram_ticks":{})",o.amount);
+      if(o.owner==s.viewer())result+=format(R"(,"sheltered":{})",o.sheltered.size());
+      if(o.owner==s.viewer()&&o.kind==Kind::Armoury)result+=format(R"(,"ram_ticks":{})",o.amount);
     }else if(o.owner<0)result+=format(R"(,"remaining":{})",o.amount);
     return result+"}";
   }
@@ -100,6 +100,13 @@ class GameActions {
     out+=R"(,"lobby":)"+report::lobby(s);
     if(c.playing()){
       auto& w=c.world();auto& town=c.town();auto& realm=c.side();
+      const auto& hero=town.hero;
+      const auto& vote=s.ballot;
+      out+=format(R"(,"owner":{},"hero":{{"resident":{},"outlaw":{},"camp":{},"followers":{},"food":{},"timber":{},"gold":{},"order":{}}})",
+                  s.viewer(),hero.resident,hero.outlaw,hero.camp,hero.followers,hero.food,hero.wood,hero.gold,int(hero.order));
+      out+=format(R"(,"clock_vote":{{"pending":{},"proposer":{},"voters":{},"yes":{},"needs_reply":{},"seconds_left":{}}})",
+                  vote.pending(),vote.proposer,std::popcount(unsigned(vote.voters)),std::popcount(unsigned(vote.yes)),
+                  vote.needs(s.local),s.secondsLeft());
       int armour=0;
       for(auto g:protection)armour+=town.armoury[g];
       out+=format(R"(,"swords":{},"fish":{},"armour":{},"hungry_homes":{},"famine":{})",
@@ -125,9 +132,9 @@ class GameActions {
     auto add=[&](int id){
       const auto& o=w.objects[id];
       if(!visible(o))return;
-      if(group=="own"&&o.owner!=s.local)return;
-      if(group=="rivals"&&(o.owner<0||!w.enemy(s.local,o.owner)))return;
-      if(group=="residents"&&(!mobile(o.kind)||o.owner!=s.local))return;
+      if(group=="own"&&o.owner!=s.viewer())return;
+      if(group=="rivals"&&(o.owner<0||!w.enemy(s.viewer(),o.owner)))return;
+      if(group=="residents"&&(!mobile(o.kind)||o.owner!=s.viewer()))return;
       if(group=="buildings"&&!building(o.kind))return;
       if(group=="resources"&&o.owner>=0)return;
       if(total++<skip||total>skip+limit)return;
@@ -148,7 +155,7 @@ class GameActions {
   }
   void order(){
     Command o;
-    o.verb=Verb(r.number(0,int(Verb::Ordnance)));
+    o.verb=Verb(r.number(0,int(Verb::Hero)));
     switch(o.verb){
     case Verb::Build: case Verb::Research: case Verb::Rally:
     case Verb::Drop: case Verb::Evacuate: case Verb::Demolish: case Verb::Give:
@@ -236,6 +243,10 @@ class GameActions {
       return state();
     }
     if(!c.playing())throw std::runtime_error("A running town is required");
+    if(c.heroMode()&&(op=="recall"||op=="panel"||op=="select"||op=="camera"))
+      throw std::runtime_error("Hero mode follows one resident. Press V for the map or B for the journal.");
+    if(c.town().hero.outlaw&&(op=="council"||op=="harbour"||op=="market"||op=="family"))
+      throw std::runtime_error("A band has no access to the former town's books.");
     if(op=="recall"){
       WPARAM v='0'+r.number(1,4);r.finish();
       if(screen.subject||!c.hud)throw std::runtime_error("Return to command view with the HUD visible");
@@ -262,6 +273,13 @@ class GameActions {
                                  screen.lens.yaw,screen.lens.pitch,c.viewControl.counter(),c.viewControl.selection());
     }
     if(op=="order")order();
+    else if(op=="vote"){
+      const int answer=r.number(-1,1);r.finish();
+      if(!s.online())throw std::runtime_error("A time vote requires a multiplayer match");
+      if(answer<0)s.requestNormal();
+      else if(s.ballot.pending()&&s.ballot.needs(s.local))s.voteNormal(answer==1);
+      else throw std::runtime_error("No outstanding request to answer");
+    }
     else if(op=="clock"){
       int pause=r.number(-1,1);float speed=r.next<float>();r.finish();
       if(!s.authority())throw std::runtime_error("Only the host can change time");

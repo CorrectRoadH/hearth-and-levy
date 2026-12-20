@@ -58,7 +58,8 @@ Use a separate MCP server per player. With `--exe` configured on both, call `gam
 
 | Tools | Use |
 | --- | --- |
-| `game_start`, `game_lan`, `game_state`, `game_clock` | Launch, check the local seat, pause and change host speed |
+| `game_start`, `game_lan`, `game_state`, `game_clock` | Pass `hero=true` at launch for Hero mode. Inspect the local seat, effective owner, hero, speed and pending proposal. |
+| `clock_vote` | Use `request`, `approve` or `decline` for the shared 1× vote. Check `game_state` for the result. |
 | `view_game`, `controls`, `pointer`, `key`, `lobby_text` | Read the current viewport, click a control and type in a focused lobby field. Coordinates use pixels from the top left. Alt+1 to Alt+4 recall groups. |
 | `camera`, `select`, `panel`, `visible_objects` | Navigate the map, select units or sites and inspect visible objects. World X and Z use metres. |
 | `household`, `market_book`, `town_council` | Read the local player's accounts, demand, orders, watch and leadership records |

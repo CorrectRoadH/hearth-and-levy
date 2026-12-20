@@ -18,6 +18,8 @@ int button(UINT code) {
     return drive::Use;
   case 'F':
     return drive::Personal;
+  case 'Q':
+    return drive::Thrust;
   case VK_SHIFT:
     return drive::Sprint;
   case VK_LBUTTON:
@@ -127,7 +129,8 @@ bool FirstPerson::counterInput(const Input &e) {
     return true;
   }
   if ((down &&
-       (e.key == VK_TAB || e.key == VK_SPACE || (button(UINT(e.key)) & ~(drive::Use | drive::Personal)))) ||
+       (e.key == VK_TAB || e.key == VK_SPACE ||
+        (button(UINT(e.key)) & ~(drive::Use | drive::Personal | drive::Thrust)))) ||
       e.event == WM_LBUTTONDOWN || e.event == WM_RBUTTONDOWN) {
     counterSite = 0;
     return false;
@@ -173,7 +176,7 @@ bool FirstPerson::input(const Input &e, bool hud) {
     return false;
   if (!hud)
     counterSite = 0;
-  if (active() && !exiting && hud && counterInput(e))
+  if (active() && !exiting && hud && session.ledger() && !session.ledger()->hero.outlaw && counterInput(e))
     return true;
   if (e.event == WM_KILLFOCUS || (e.event == WM_KEYDOWN && (e.key == 'V' || e.key == VK_ESCAPE))) {
     stop();
@@ -199,7 +202,7 @@ bool FirstPerson::input(const Input &e, bool hud) {
     return true;
   }
   if (e.event == WM_INPUT) {
-    float dx = -.00216f * e.at.x, dy = -.00216f * e.at.z;
+    float dx = -.00184f * e.at.x, dy = -.00184f * e.at.z;
     yaw = std::remainder(yaw + dx, 2 * pi);
     pitch = std::clamp(pitch + dy, -drive::pitchLimit, drive::pitchLimit);
     screen.sway.x = std::clamp(screen.sway.x - dx * .069f, -.028f, .028f);
@@ -264,7 +267,7 @@ bool FirstPerson::update(float dt) {
     yaw = u.angle;
     pitch = -.09f;
   }
-  if (counterSite && (session.paused || counterAt(w, *t, u, yaw, pitch) != counterSite))
+  if (counterSite && (t->hero.outlaw || session.paused || counterAt(w, *t, u, yaw, pitch) != counterSite))
     counterSite = 0;
   if (!exiting) {
     captureMouse();
@@ -274,7 +277,7 @@ bool FirstPerson::update(float dt) {
   since += dt;
   const float a = session.alpha;
   const auto travel = u.lastStride.between(u.stride, a);
-  const float pace = travel.amount * (.54f + .46f * travel.run);
+  const float pace = travel.amount * (.36f + .64f * travel.run);
   const float gait = travel.phase * 2 * pi;
   const float anim = std::max(0.f, w.tick - 1 + a);
   const float aim = u.bow() && u.stance == Stance::WindUp ? ease(exertion(u, anim)) : 0;
@@ -289,15 +292,23 @@ bool FirstPerson::update(float dt) {
   // Rotation follows raw mouse input every display frame. Only the
   // acknowledged body moves the eye, with a sub-tick stride for head motion.
   const Point p = u.prev + (u.p - u.prev) * a;
-  const float stride = pace * (1 - aim) * .012f;
+  // The feet always follow the shared clock. At fast-forward the eye
+  // stabilises rather than shaking four times as hard on each step.
+  const float calm = 1 / std::max(1.f, session.speed);
+  const float stride = pace * (1 - aim) * .013f * calm;
+  const float contactAge = anim - u.swing - contactTick(u);
+  const float bind = striking(u.stance) && u.checked ? wave(contactAge,0,1.3f,5.2f) : 0.f;
+  const float impact = wave(anim - u.stagger,0,1.55f,6.f);
+  const float parry = wave(anim - u.parrying,0,1.12f,4.55f);
   auto eye = p + right(drive::forward(yaw)) * (stride * std::sin(gait));
   lens.eye[0] = eye.x;
   lens.eye[2] = eye.z;
   lens.eye[1] =
-      heightAt(p.x, p.z) + eyeHeight(u) - stride * std::cos(2 * gait) + .0028f * std::sin(anim * .086f);
+      heightAt(p.x, p.z) + eyeHeight(u) - stride * std::cos(2 * gait) + .0028f * std::sin(anim * .086f)
+      - (.027f * impact + .011f * parry) * calm;
   lens.yaw = yaw;
-  lens.pitch = pitch;
-  float fov = 1.155f + .05f * screen.dash - .165f * aim;
+  lens.pitch = pitch + (.015f * impact + .012f * bind - .007f * parry) * calm;
+  float fov = 1.058f + .055f * screen.dash - .17f * aim;
   lens.vertical_fov = lens.vertical_fov > 0 ? damp(lens.vertical_fov, fov, 13) : fov;
   return true;
 }

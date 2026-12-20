@@ -5,7 +5,7 @@ namespace battle::rts {
 using enum Kind;
 
 void Community::feedback(Object &u, Result result) {
-  auto &c = towns[u.owner].control;
+  auto &c = playerView(seatOf(u.owner)).control;
   if (c.resident != u.id)
     return;
   c.feedback = w.tick;
@@ -13,16 +13,27 @@ void Community::feedback(Object &u, Result result) {
 }
 
 std::string Community::control(int player, const Command &c) {
-  auto &t = towns[player];
+  auto &t = playerView(player);
   auto &pilot = controllers[player];
   auto &state = t.control;
-  if (!c.ids.empty() || !c.target || !w.valid(c.target) || w.objects[c.target].owner != player)
+  if (!c.ids.empty() || !c.target || !w.valid(c.target) || w.objects[c.target].owner != player + (t.hero.outlaw ? players : 0))
     return "Select one of your residents.";
   auto *r = t.find(c.target);
   auto &u = w.objects[c.target];
   if (!r || u.kind == Ram)
     return "Select a resident.";
   if (c.verb == Verb::Possess) {
+    if(t.hero.outlaw){
+      if(c.value||state.resident||u.controlled()||!u.active())
+        return "Your hero is unavailable.";
+      w.issue(u,{});
+      u.pose(Stance::Ready,w.tick);
+      state={u.id,u.endurance};
+      pilot={};
+      pilot.received=w.tick;
+      pilot.yaw=u.angle;
+      return {};
+    }
     if(u.afloat)return "Wait for this rower to land before taking control.";
     if (c.value || state.resident || u.controlled())
       return "Already in direct control.";
@@ -104,7 +115,7 @@ std::string Community::control(int player, const Command &c) {
 }
 
 void Community::relinquish(int player) {
-  auto &t = towns[player];
+  auto &t = playerView(player);
   const int id = t.control.resident;
   if (!id)
     return;
@@ -119,6 +130,10 @@ void Community::relinquish(int player) {
   u.swing = -1;
   if (!u.alive())
     return;
+  if(t.hero.outlaw){
+    w.issue(u,{Task::Guard,0,u.p});
+    return;
+  }
   if (auto *r = t.find(id)) {
     r->post = {};
     r->manualUntil = 0;
@@ -201,19 +216,20 @@ void Community::operate(Resident &r, Object &u, bool personal) {
 }
 
 void Community::driveResident(Object &u) {
-  auto &t = towns[u.owner];
-  auto &input = controllers[u.owner];
+  const int seat=seatOf(u.owner);
+  auto &t = playerView(seat);
+  auto &input = controllers[seat];
   auto &r = *t.find(u.id);
   if (w.tick - input.received > drive::stale) {
     input.buttons = input.pressed = 0;
     input.released = false;
     input.buffered = -1;
     if (u.stance == Stance::WindUp)
-      u.pose(u.bow() || u.stone() ? Stance::LetDown : Stance::Ready, w.tick);
+      u.pose(Stance::LetDown, w.tick);
   }
   u.angle = input.yaw;
   u.lookPitch = input.pitch;
-  if (u.load && !w.valid(u.order.target))
+  if (!t.hero.outlaw && u.load && !w.valid(u.order.target))
     returnLoad(r, u);
   const int keys = input.buttons;
   const Point direction = drive::direction(u.angle, keys);
@@ -222,7 +238,7 @@ void Community::driveResident(Object &u) {
   const int use = held ? held : input.pressed & (drive::Use | drive::Personal);
   if (input.sowUntil) {
     if (moving || w.tick >= input.sowUntil || w.tick - input.received > drive::stale ||
-        (keys & (drive::Attack | drive::Guard)) || interaction(w, u, u.angle, u.lookPitch) != r.workplace) {
+        ((keys | input.pressed) & drive::combat) || interaction(w, u, u.angle, u.lookPitch) != r.workplace) {
       cancel(r, u);
       input.sowUntil = 0;
     } else if (use == drive::Use)
@@ -231,10 +247,10 @@ void Community::driveResident(Object &u) {
   if (!use || (input.pressed & use))
     input.finishedUse = false;
   const bool working = use && !input.finishedUse && !moving && !striking(u.stance) &&
-                       u.stance != Stance::WindUp && !(keys & (drive::Attack | drive::Guard)) && !u.delay;
+                       u.stance != Stance::WindUp && !((keys | input.pressed) & drive::combat) && !u.delay;
   const auto focus =
       u.stance == Stance::Work && working ? focusAt(w, u, u.angle, u.lookPitch) : Interaction{};
-  if (u.stance == Stance::Work &&
+  if (!t.hero.outlaw && u.stance == Stance::Work &&
       (!working || focus.site != u.order.target ||
        (u.order.task == Task::Tend && focus.animal != r.agreement.craft.animal) ||
        (r.agreement.stage == Delivery::Work && r.agreement.personal() != bool(use & drive::Personal)))) {
@@ -243,7 +259,9 @@ void Community::driveResident(Object &u) {
     u.pose(Stance::Ready, w.tick);
     input.finishedUse = use && !moving;
   }
-  if (working && !input.finishedUse)
+  if (t.hero.outlaw && (working || u.stance==Stance::Work))
+    outlawHands(u,input,working);
+  else if (working && !input.finishedUse)
     operate(r, u, use & drive::Personal);
   else if (!u.load && u.kind != Trader)
     fight(u, input);

@@ -37,13 +37,13 @@ bool closestSurface(float3 eye,float3 dir,out Surface surface){
   surface.glass=false;
   surface.lightingMask=2u;
   if(hit.source==GROUND_HIT){
-    let footprint=view.pixelsPerMetre*sqrt(max(.04,abs(dir.y)))/max(.03,hit.distance);
+    let bed=groundNormal(p.xz);
+    let footprint=view.pixelsPerMetre*sqrt(max(.05,abs(dot(dir,bed))))/max(.03,hit.distance);
     float3 albedo,normal;
-    terrainMaterial(p.xz,footprint,albedo,normal);
+    terrainMaterial(p.xz,footprint,albedo,normal,surface.roughness);
     surface.colour=albedo;
     surface.n=normal;
-    surface.baseNormal=groundNormal(p.xz);
-    surface.roughness=.87;
+    surface.baseNormal=bed;
   }else{
     let m=matterAt(hit,p);
     let leaf=dot(m.normal,m.normal)<.1;

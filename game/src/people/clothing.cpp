@@ -114,7 +114,12 @@ void Wardrobe::dress(const Attachments& a,Body body,const Clothing& clothes)cons
         a.mount(g->coat[shirt.cut][int(shirt.pattern)],a.at(Torso),tint(shirt));
       }else{
         a.mount(g->women.shirt[int(shirt.pattern)],a.at(Torso),tint(shirt));
-        a.mount(g->women.yoke[labour?0:shirt.cut],a.at(Torso),tint(shirt));
+        // The laced leather bodice sits outside the folded linen. Give the
+        // back and side seams room when viewed over the wearer's shoulder.
+        const int cut=labour?0:shirt.cut;
+        auto bodice=a.at(Torso);
+        if(cut==2)bodice=scaled(bodice,1.042f,1.008f,1.081f);
+        a.mount(g->women.yoke[cut],bodice,tint(shirt));
       }
       if(!labour&&shirt.tier==Quality::Fine)a.mount(g->pin,a.at(Torso)*shift({.071f,.398f,.144f})*yaw(.29f));
     }else a.mount(clothes.shirt==Shirt::Linen?f.tunic:f.doublet,Torso);

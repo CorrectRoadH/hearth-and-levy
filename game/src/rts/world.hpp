@@ -278,6 +278,14 @@ struct Event {
   Point p;
   std::string text;
 };
+// Part of the original terrain, like the river bed. The renderer can show
+// a distant crown without obtaining the live state of a hidden resource.
+struct CanopyTree {
+  int id;
+  Point p;
+  bool young;
+  bool operator==(const CanopyTree&)const=default;
+};
 class Community;
 class World {
  public:
@@ -291,6 +299,9 @@ class World {
   int nearest(int owner,Point p,Kind k,int skip=0)const;
   int nearestStore(int owner,Point p)const;
   bool visible(int player,const Object& o) const;
+  bool limitedSight(int viewer) const {
+    return viewer>=0&&viewer<owners&&(config.fog||bandit(viewer));
+  }
   bool nearTown(int player,Point p)const;
   uint32_t personSeed(int id) const{
     return id>0&&id<int(objects.size())&&objects[id].id==id?objects[id].appearance:config.seed+uint32_t(id);
@@ -331,6 +342,7 @@ class World {
   std::array<int,3> rates{62,71,88};
   std::deque<Object> objects{1}; // ID zero means no target, IDs are stable for the match.
   std::vector<int> actors,structures,sources,remains;
+  std::vector<CanopyTree> canopy;
   std::vector<Sheep> sheep;
   std::vector<Skiff> boats;
   std::vector<Shoal> shoals;
@@ -353,6 +365,7 @@ class World {
   Neighbours space;
   bool changed=true,hasWalls=false;
   bool householdVictory=false; // Only founded settlements depend on surviving households.
+  std::array<bool,players> ledBands{};
   struct Hit{int from,to,amount;bool sever;bool projectile=false;Point release{};};
   std::vector<Hit> hits;
   void generate();

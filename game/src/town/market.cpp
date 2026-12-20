@@ -199,7 +199,7 @@ Inventory Community::prices(int player, TownView &t, Kind next, Inventory *publi
 }
 
 void Community::offerSurplus(int player, TownView &t) {
-  if (!w.config.slots[player].bot())
+  if (!w.config.slots[player].delegated())
     return;
   auto &m = t.market;
   const auto &own = m.listings[player];

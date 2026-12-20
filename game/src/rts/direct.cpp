@@ -36,13 +36,29 @@ int contactTick(const Object &u) {
     return actionTicks(u) / 3;
   return int(actionTicks(u) * contact);
 }
+// The first frames wind up on the chosen side. As the hold lengthens,
+// both the public skeleton and the hands carry the blade overhead.
+float raisedGuard(const Object &u, float tick) {
+  if (u.bow() || u.spear() || u.throwing() || u.strike == Strike::thrust || u.strike == Strike::overhead)
+    return 0.f;
+  const auto lift = [](float held) { return ease((held - 2.f) / (drive::heavyTicks - 2.f)); };
+  if (u.stance == Stance::WindUp)
+    return lift(tick - u.stanceSince);
+  if (u.stance == Stance::LetDown)
+    return lift(u.preparation * (1 - ease((tick - u.stanceSince) / drive::lowerTicks)));
+  if (u.stance != Stance::Quick || !u.preparation)
+    return 0.f;
+  const float elapsed = tick - u.swing;
+  return lift(u.preparation + std::min(0.f, elapsed)) * (1 - ease(elapsed / (.82f * contactTick(u))));
+}
+
 float actionPhase(const Object &u, float tick) {
   if (u.stance == Stance::WindUp) {
     const float raised = exertion(u, tick);
     return u.bow() ? (contact - .028f) * raised : .32f * ease(raised);
   }
   if (u.stance == Stance::LetDown) {
-    if (u.stone())
+    if (!u.bow())
       return .32f * ease(float(u.preparation) / drive::heavyTicks) *
              (1 - ease((tick - u.stanceSince) / drive::lowerTicks));
     const float raised = float(u.preparation) / drive::drawTicks;
@@ -52,6 +68,8 @@ float actionPhase(const Object &u, float tick) {
     return (contact - .028f) * std::max(0.f, u.preparation + tick - u.swing) / drive::drawTicks;
   if (u.swing < 0)
     return 1.f;
+  if (tick < u.swing && (u.stance == Stance::Power || u.stance == Stance::Quick))
+    return .32f * ease((u.preparation + tick - u.swing) / drive::heavyTicks);
   float span = float(actionTicks(u)), hit = float(contactTick(u));
   const float elapsed = std::clamp(tick - u.swing, 0.f, span);
   // Releasing partway through a wind-up should continue from that pose.
@@ -128,7 +146,10 @@ Interaction focusAt(const World &w, const Object &u, float yaw, float pitch, flo
     if (!o.alive() || !w.visible(u.owner, o))
       return;
     if (!delivery) {
-      if (o.owner >= 0 && o.owner != u.owner)
+      if (o.owner >= 0 && o.owner != u.owner &&
+          !(bandit(u.owner) && o.owner<players && (store(o.kind)||o.kind==Market) && o.complete()))
+        return;
+      if (bandit(u.owner) && o.owner<0 && o.kind!=Tree && o.kind!=Berries && o.kind!=Rock)
         return;
       if (!building(o.kind) && (!resource(o.kind) || !o.amount || u.kind != Worker))
         return;

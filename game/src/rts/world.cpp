@@ -64,6 +64,10 @@ bool World::visible(int player,const Object& o)const{
 World::World(Settings settings,Layout layout):config(std::move(settings)){
   if(!config.valid())throw std::invalid_argument("Select at least two opposing teams.");
   if(layout)layout(*this);else generate();
+  if(managed&&(config.fog||std::ranges::any_of(config.slots,&Slot::hero)))for(int id:sources){
+    const auto& o=objects[id];
+    if(o.kind==Kind::Tree)canopy.push_back({id,o.p,o.amount<=24});
+  }
   rebuild();vision();
 }
 int World::spawn(Kind k,int owner,Point p,bool finished){

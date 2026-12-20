@@ -19,11 +19,12 @@ bool Session::join(std::string addr,std::string player,Faction faction){
   if(world||mode!=Mode::Local||restoring())return false;
   if(int(faction)>=factionCount(Seat::Human)){message("Choose a player faction.");return false;}
   if(!io.dial(addr)){message("Enter the host's IPv4 address, with an optional port.");return false;}
-  profile_={Seat::Human,faction,1,std::move(player),false};
+  profile_={Seat::Human,faction,1,std::move(player),false,settings.slots[0].hero};
   mode=Mode::Connecting;deadline[0]=clock+9;message("Connecting to "+addr);
   return true;
 }
 void Session::leave(std::string reason){
+  resetBallot();
   recovery.reset();
   std::string name=local>=0&&local<players?settings.slots[local].name:"Player";
   community.reset();privateView={};incoming.clear();
@@ -52,6 +53,7 @@ void Session::ready(Slot profile){
   }
 }
 void Session::begin(bool settlement){
+  resetBallot();
   community.reset();privateView={};incoming.clear();
   if(settlement){
     if(authority()){
@@ -68,6 +70,7 @@ void Session::begin(bool settlement){
 }
 bool Session::canStart(bool settlement){
   if(!authority()||world||restoring())return false;
+  if(!settlement&&std::ranges::any_of(settings.slots,&Slot::hero)){message("Hero mode requires towns.");return false;}
   if(!settlement&&settings.muster){message("Muster requires a Frontier town.");return false;}
   if(!settings.valid()){message("Add an opponent on a different team.");return false;}
   for(const auto& p:settings.slots)if(p.seat==Seat::Human&&!p.ready){message("Waiting for players to ready up.");return false;}
@@ -76,12 +79,15 @@ bool Session::canStart(bool settlement){
 bool Session::start(bool settlement){
   if(!canStart(settlement))return false;
   Writer beginMsg(settlement?Message::Found:Message::Begin);beginMsg.settings(settings);
-  broadcast(beginMsg);begin(settlement);
+  begin(settlement);
+  if(settlement&&mode==Mode::Host)beginMsg.canopy(world->canopy);
+  broadcast(beginMsg);
   if(community)publish();
   return true;
 }
 void Session::lobby(){
   if(!authority())return;
+  resetBallot();
   recovery.reset();
   community.reset();incoming.clear();
   world.reset();batch.clear();journal.clear();leavers=0;
@@ -137,6 +143,11 @@ void Session::pause(bool value){
 }
 bool Session::rate(float value){
   if(!authority()||!world||std::ranges::find(speeds,value)==speeds.end())return false;
+  if(mode==Mode::Host&&value==1.f&&speed!=1.f){
+    requestNormal();
+    return true;
+  }
+  if(ballot.pending()&&speed!=value)sendBallot(3);
   speed=value;
   pause(paused);
   return true;
@@ -149,6 +160,7 @@ void Session::removed(int id){
   int slot=peers[id];peers[id]=-1;deadline[id]=0;
   io.drop(id);
   if(slot<=0)return;
+  if(ballot.pending())sendBallot(3);
   if(world){
     leavers|=(1<<slot);
     if(community)lostHistory=true;
@@ -223,6 +235,10 @@ void Session::handle(int id,Reader& r){
       p.seat=Seat::Human;
       p.team=settings.slots[slot].team;
       settings.slots[slot]=std::move(p);changed();
+    }else if(r.type==Message::ClockRequest){
+      auto serial=r.integer();auto yes=r.byte();r.finish();
+      if(yes>1)throw Error{};
+      cast(slot,serial,yes!=0);
     }else if(r.type==Message::Order){
       auto c=r.command();r.finish();
       // Source identity comes from the connection. A client cannot choose a
@@ -260,9 +276,13 @@ void Session::handle(int id,Reader& r){
     }
     case Message::Found:
     case Message::Begin:{
-      auto game=r.settings();r.finish();
+      auto game=r.settings();
+      auto trees=r.type==Message::Found?r.canopy():std::vector<CanopyTree>{};
+      r.finish();
       if(mode!=Mode::Guest||world||!game.valid()||game.slots[local].seat!=Seat::Human)throw Error{};
-      settings=game;begin(r.type==Message::Found);break;
+      settings=game;begin(r.type==Message::Found);
+      world->canopy=std::move(trees);
+      break;
     }
     case Message::Turn:{
       if(!world||world->managed||r.integer()!=uint32_t(world->tick)||world->finished())throw Error{};
@@ -289,7 +309,8 @@ void Session::handle(int id,Reader& r){
       paused=hold!=0;speed=speeds[index];
       break;
     }
-    case Message::Return:r.finish();incoming.clear();privateView={};world.reset();paused=false;break;
+    case Message::ClockBallot:readBallot(r);break;
+    case Message::Return:r.finish();resetBallot();incoming.clear();privateView={};world.reset();paused=false;break;
     default:throw Error{};
   }
 }
@@ -320,6 +341,8 @@ void Session::update(double seconds){
     }
   }
   if(restoring()){restoreStep(false);return;}
+  if(authority()&&ballot.pending()&&(!world||world->finished()||clock>=ballot.deadline))
+    sendBallot(3);
   if(!world||paused||world->finished())return;
   accumulated+=seconds*speed;
   if(authority()){

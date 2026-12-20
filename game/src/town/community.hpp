@@ -4,6 +4,7 @@
 #include "armoury.hpp"
 #include "bandits.hpp"
 #include "personal.hpp"
+#include <memory>
 
 namespace battle::rts {
 // Only an authoritative Session owns a Community. Guests receive a private
@@ -26,7 +27,7 @@ public:
   std::string request(int player,const Command&);
   void step();
   void disconnect(int player);
-  const TownView& view(int player)const{return towns[player];}
+  const TownView& view(int player)const{return camps[player]?*camps[player]:towns[player];}
   const Bandits& banditFactions()const{return bands;}
   const Exchange& exchange()const{return post;}
   uint64_t scoutDigest(uint64_t sum)const{
@@ -43,6 +44,17 @@ private:
   std::array<ScoutRun,players> scouts{};
   std::array<PersonalTime,players> personalTime{};
   Bandits bands;
+  std::array<std::unique_ptr<TownView>,players> camps;
+  TownView& playerView(int player){return camps[player]?*camps[player]:towns[player];}
+  static int seatOf(int owner){return bandit(owner)?owner-players:owner;}
+  void beginHeroes();
+  std::string applyOrder(int player,const Command&,bool opening);
+  void refreshHeroes();
+  std::string heroOrder(int player,const Command&);
+  void depart(int player,Resident&);
+  void outlawHands(Object&,Controller&,bool work);
+  void directBand(int player,Bandits::Band&,Bandits::Outlaw&,int index);
+  std::optional<Point> campSite(const Object&,Point)const;
   void outlaw(Resident person);
   void banditTurn();
   void outlawLoot(Object&,Object&);

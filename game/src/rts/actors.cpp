@@ -20,7 +20,7 @@ float swingRoom(const World& w,const Object& o,Basis root,float a,const Motion& 
   float room=3.f;
   for(int id:controlled){
     const auto& v=w.objects[id];
-    if(!w.enemy(o.owner,v.owner))continue;
+    if(!v.active()||!w.enemy(o.owner,v.owner))continue;
     const Point d=v.prev+(v.p-v.prev)*a-at;
     const float along=dot(d,front);
     if(along<=0.f||d.sq()>2.8f*2.8f)continue;
@@ -85,7 +85,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
                    w.objects[o.order.target].radius()+1.8f);
   const bool working=(job||flock||sow||station)&&close&&o.velocity.sq()<.01f&&o.alive()&&
                      (!o.controlled()||o.stance==Stance::Work);
-  const bool combat=o.stance==Stance::Guard||o.stance==Stance::WindUp||striking(o.stance);
+  const bool combat=o.stance==Stance::Guard||o.stance==Stance::WindUp||o.stance==Stance::LetDown||striking(o.stance);
   const bool armed=o.controlled()&&!working&&!o.load&&(o.kind!=Worker||combat);
   auto role=w.managed&&military(o.kind)?Worker:o.kind;
   const bool fighting=combat||o.swing>=0||o.enemy||o.order.task==Task::Attack;
@@ -156,8 +156,11 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   u.phase=actionPhase(o,animTick);
   if(o.alive()){
     const auto grip=kit.grip();
-    u.swingRoom=(grip==Grip::BattleAxe||grip==Grip::Sword)&&!controlled.empty()
-      ?swingRoom(w,o,root,a,u,screen,controlled):3.f;
+    // Only player-driven cuts need the whole visible set. All other actors
+    // test at most four controlled opponents, including in large battles.
+    const auto& targets=o.controlled()?visible:controlled;
+    u.swingRoom=(grip==Grip::BattleAxe||grip==Grip::Sword)&&!targets.empty()
+      ?swingRoom(w,o,root,a,u,screen,targets):3.f;
   }
   u.burden=kit.burden();
   u.drawLimit=o.stance==Stance::Loose?(contact-.028f)*o.preparation/drive::drawTicks:1.f;
@@ -177,8 +180,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
       u.aimPitch=std::clamp(std::atan2(vertical,length),-.8f,.22f);
     }
   }
-  u.highGuard=o.stance==Stance::Quick&&!o.spear()&&o.preparation
-      ? 1.f-ease((animTick-o.swing)/(.82f*contactTick(o))) : 0.f;
+  u.highGuard=raisedGuard(o,animTick);
   if(sow&&!working)u.phase=0.f;
   if(working&&o.swing<0)u.phase=o.controlled()?cycle(kit.action,std::max(0.f,animTick-o.stanceSince)*tickSeconds,0):cycle(kit.action,time,u.seed);
   u.hp=o.hp*100/o.maxHp;
@@ -194,17 +196,33 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
     // Integrate the stance model at 60 Hz, preserving the two endpoints of
     // the current strategy tick for arbitrary display refresh rates.
     u.velocity=(o.p-o.prev)*float(tickRate);
-    bool reset=saved.tick<0||saved.tick+1!=w.tick;
+    const int skipped=w.tick-saved.tick-1;
+    const bool reset=saved.tick<0||skipped<0||skipped>5||
+                     (o.prev-u.p).sq()>sq(.6f+.37f*std::max(0,skipped));
+    const bool worker=o.kind==Worker||o.kind==Trader;
     if(reset){
       u.p=o.prev;u.facing=o.lastAngle;
       u.lead=u.seed>.5f;
-      stepFeet(u,true,o.kind==Worker||o.kind==Trader);
+      stepFeet(u,true,worker);
+    }else if(skipped&&o.alive()){
+      // At 4x there are 80 server ticks per second. Carry a planted foot
+      // across short gaps between draws without resetting the step cycle.
+      const Point start=u.p,velocity=u.velocity;
+      const float angle=u.facing;
+      u.velocity=(o.prev-start)*(float(tickRate)/skipped);
+      for(int j=1;j<=3*skipped;++j){
+        const float progress=j/(3.f*skipped);
+        u.p=start+(o.prev-start)*progress;
+        u.facing=angle+wrap(o.lastAngle-angle)*progress;
+        stepFeet(u,false,worker);
+      }
+      u.velocity=velocity;
     }
     auto old=u.feet;
     if(o.alive()||saved.tick<0){
       for(int j=1;j<=3;j++){
         u.p=o.prev+(o.p-o.prev)*(j/3.f);u.facing=o.lastAngle+wrap(o.angle-o.lastAngle)*(j/3.f);
-        stepFeet(u,false,o.kind==Worker||o.kind==Trader);
+        stepFeet(u,false,worker);
       }
     }
     for(int k=0;k<2;k++){
@@ -214,7 +232,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
   }
   u.p=o.p;u.previous=o.prev;u.facing=o.angle;u.lastFacing=o.lastAngle;
   V dye=colours[o.owner]*(.794f+.321f*u.seed);
-  bool rider=o.id==screen.subject;
+  bool rider=o.id==screen.subject&&!screen.external;
   if(rider)subject={poses.size()-1,parts.size()};
   characters.compose(saved.person,kit,u,root,a,time,o.id,dye,pose,parts);
   if(rider){
@@ -223,7 +241,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
     const auto& eye=screen.lens;
     people::ViewArms view;
     view.skin=&skin;
-    view.eye=shift({float(eye.eye[0]),float(eye.eye[1]),float(eye.eye[2])})*yaw(eye.yaw)*pitch(-eye.pitch);
+    view.eye=shift({float(eye.eye[0]),float(eye.eye[1]),float(eye.eye[2])})*yaw(eye.yaw)*pitch(-eye.pitch+1.42f*screen.lowerHands);
     view.sway=screen.sway;
     view.dash=screen.dash;
     view.brace=screen.brace;
@@ -234,7 +252,6 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
     root=shift(root.p)*yaw(eye.yaw);
     Motion arms=u;
     arms.gait=u.travel.phase*2*pi;
-    arms.running=u.travel.amount*(.51f+.49f*u.travel.run);
     characters.compose(saved.person,kit,arms,root,a,time,o.id,dye,poses.emplace_back(),parts,&view);
     subject.last=parts.size();
   }
@@ -358,7 +375,7 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
   visible.clear();
   auto gather=[&](int id){
     const auto& o=w.objects[id];
-    if(id==screen.subject&&o.inside&&o.owner==local){visible.push_back(id);return;}
+    if(id==screen.subject&&o.owner==local){visible.push_back(id);return;}
     if(mobile(o.kind)&&o.kind!=Ram&&w.visible(local,o)&&inFrame(screen,o.p,5.f))visible.push_back(id);
   };
   for(int id:w.actors)if(w.valid(id))gather(id);
@@ -405,6 +422,13 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
 void Actors::perspective(Screen& screen,iso_frame& frame){
   frame.perspective=nullptr;
   if(!screen.subject)return;
+  if(screen.external){
+    screen.lens.instance_visibility=nullptr;
+    screen.lens.piece_visibility=nullptr;
+    screen.lens.foreground=nullptr;
+    frame.perspective=&screen.lens;
+    return;
+  }
   if(subject.body>=poses.size()||(!subject.sheltered&&subject.body+1>=poses.size()))
     throw std::runtime_error("Missing eye-level character");
   instanceMask.assign(poses.size(),ISO_PRIMARY|ISO_INDIRECT);

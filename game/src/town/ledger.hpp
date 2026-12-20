@@ -347,7 +347,17 @@ struct ShiftPay {
   bool share=false;
   bool funded()const{return coins||meals||share;}
 };
+// A seat retains its identity even if its actor changes allegiance.
+// Only the seat controlling this life receives the camp's accounts.
+struct HeroState {
+  int resident=0, camp=0, followers=0, wood=0, food=0, gold=0;
+  HeroOrder order=HeroOrder::Follow;
+  Point destination{};
+  bool outlaw=false;
+  bool operator==(const HeroState&)const=default;
+};
 struct TownView {
+  HeroState hero;
   Control control;
   CounterQuote counter;
   std::vector<Proposal> plans;

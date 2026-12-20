@@ -106,17 +106,13 @@ Point Council::ground(Point mousePoint)const{
   float a=cam.heading*pi*.25f,c=std::cos(a),s=std::sin(a);
   float factor=cam.view_height/g.height;
   float x=(mousePoint.x-.5f*g.width)*factor;
-  Point point{float(cam.target[0]),float(cam.target[2])};
-  for(int i=0;i<4;i++){
-    const float floor=playing()?mapSurface(world().config,point):heightAt(point.x,point.z);
-    float z=(mousePoint.z-.5f*g.height)*factor*1.7320508f+
-              (floor-float(cam.target[1]))*1.41421356f;
-    point={float(cam.target[0])+x*c+z*s,float(cam.target[2])-x*s+z*c};
-  }
-  return point;
+  const float z=(mousePoint.z-.5f*g.height)*factor*1.7320508f;
+  Point plane{float(cam.target[0])+x*c+z*s,float(cam.target[2])-x*s+z*c};
+  return groundOnRay(playing()?&world().config:nullptr,plane,{s,c},float(cam.target[1]));
 }
 Point Council::project(Point p,float height)const{
-  return g.ui(screen.project(p,heightAt(p.x,p.z)+height));
+  const float floor=playing()?mapSurface(world().config,p):heightAt(p.x,p.z);
+  return g.ui(screen.project(p,floor+height));
 }
 bool Council::covered(Point p)const{
   return std::ranges::any_of(surfaces,[p](Box b){return b.has(p);});
@@ -244,6 +240,15 @@ void Council::key(int v){
     return;
   }
   if(!playing())return;
+  if(heroMode()){
+    if(v=='V'&&town().hero.resident)viewControl.request(town().hero.resident);
+    if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
+    if(v==VK_OEM_PLUS||v==VK_ADD)session.cycleRate();
+    if(v==VK_OEM_MINUS||v==VK_SUBTRACT)session.cycleRate(-1);
+    if(v==VK_TAB)hud=!hud;
+    if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
+    return;
+  }
   if(v>='1'&&v<='4'&&keys[VK_CONTROL]){
     if(hud)saveGroup(v-'1');
     return;
@@ -256,7 +261,6 @@ void Council::key(int v){
   if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
   if(v==VK_OEM_PLUS||v==VK_ADD)session.cycleRate();
   if(v==VK_OEM_MINUS||v==VK_SUBTRACT)session.cycleRate(-1);
-  if(v=='0')session.rate(1.f);
   if(v>='1'&&v<='9')setPage(Page(v-'0'));
   if(v=='I')setPage(page==Page::Inventory?Page::None:Page::Inventory);
   if(v=='L')setPage(Page::Skills);
@@ -280,6 +284,19 @@ void Council::key(int v){
   if(v=='R'&&!selected.empty())field(keys[VK_CONTROL]?FieldOrder::Recall:FieldOrder::Release);
 }
 void Council::input(const Input& e){
+  if(e.event==WM_KEYDOWN&&playing()){
+    if(e.key=='0'||e.key==VK_NUMPAD0){session.requestNormal();return;}
+    if(session.ballot.pending()&&(e.key=='Y'||e.key=='N')){
+      session.voteNormal(e.key=='Y');
+      return;
+    }
+    if(viewControl.active()&&session.authority()&&
+       (e.key==VK_OEM_PLUS||e.key==VK_ADD||e.key==VK_OEM_MINUS||e.key==VK_SUBTRACT)){
+      session.cycleRate(e.key==VK_OEM_PLUS||e.key==VK_ADD?1:-1);
+      return;
+    }
+  }
+  if(heroMode()&&heroInput(e))return;
   if(e.event==WM_KEYDOWN&&e.key=='J'&&hud&&viewControl.active()&&playing()){
     errandKey();
     return;
@@ -352,7 +369,7 @@ void Council::input(const Input& e){
       if(action)action();
       return;
     }
-    if(!playing())return;
+    if(!playing()||heroMode())return;
     if(drawer>=0){drawer=-1;return;}
     if(map.has(mouse)){
       if(manoeuvre!=Verb::Go)direct(chart.locate(map,mouse));
@@ -364,6 +381,7 @@ void Council::input(const Input& e){
     }
   }
   if(!playing())return;
+  if(heroMode())return;
   if(e.event==WM_LBUTTONUP){
     if(drag&&(plan==Kind::Count||(!covered(mouse)&&!map.has(mouse))))select(mouse,(e.key&MK_SHIFT)!=0);
     mapDrag=drag=false;
@@ -382,7 +400,7 @@ void Council::input(const Input& e){
 void Council::move(float dt){
   hoverTime+=dt;
   if(!playing())return;
-  refreshGroups();
+  if(!heroMode())refreshGroups();
   // Select every adult, including couriers and people inside a building.
   // The host settles their interrupted obligations when an order is issued.
   std::erase_if(selected,[this](int id){return !world().valid(id)||!town().find(id);});
@@ -399,6 +417,13 @@ void Council::move(float dt){
   if(before){
     if(world().valid(before))centre(world().objects[before].p);
     keys.fill(false);
+  }
+  if(heroMode()){
+    if(world().valid(town().hero.resident)){
+      const auto& u=world().objects[town().hero.resident];
+      centre(u.prev+(u.p-u.prev)*session.alpha);
+    }
+    return;
   }
   auto& c=screen.cam;
   float a=c.heading*pi/4.f;

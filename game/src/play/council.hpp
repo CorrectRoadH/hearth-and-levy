@@ -23,7 +23,7 @@ class Council {
   void move(float seconds);
   void enter(bool match);
   std::optional<Point> fieldOpening(bool focusArmy);
-  iso_overlay draw();
+  iso_overlay draw(const Screen* transit=nullptr);
   std::vector<int> selected;
   bool hud=true;
   void smoke(HWND,int frame);
@@ -114,7 +114,7 @@ class Council {
   bool playing()const;
   const World& world()const{return *session.world;}
   const TownView& town()const{return *session.ledger();}
-  const Realm& side()const{return world().sides[session.local];}
+  const Realm& side()const{return world().sides[session.viewer()];}
   const Resident* person()const;
   std::string residentName(int id)const;
   std::string activity(const Resident&,const Object&)const;
@@ -204,6 +204,12 @@ class Council {
   void help();
   void menu();
   void eyeHud();
+  bool heroMode()const{return playing()&&session.settings.slots[session.local].hero;}
+  bool heroInput(const Input&);
+  void heroHud();
+  void heroMap();
+  bool journalOpen=false,leavingTown=false;
+  void clockHud();
   void status();
   void tip();
 };

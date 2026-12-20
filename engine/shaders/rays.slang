@@ -27,8 +27,10 @@ Matter groundMatter(float2 p) {
   var total = 0.0;
   for (var layer = 0u; layer < GROUND_LAYERS; layer++) {
     if (blend[layer] < 0.01) { continue; }
-    albedo += blend[layer] * groundAlbedo.SampleLevel(linearRepeat, float3(p / GROUND_METRES, layer), 7.0).rgb;
-    total += blend[layer];
+    let colour = groundAlbedo.SampleLevel(linearRepeat, float3(p / GROUND_METRES, layer), 7.0);
+    let weight = soilWeight(blend[layer], colour.a);
+    albedo += weight * colour.rgb;
+    total += weight;
   }
   // Water darkens the bed below it on the way in and out.
   let depth = max(0.0, waterLevel(p) - groundHeight(p));

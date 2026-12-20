@@ -354,7 +354,13 @@ double Land::height(double x, double z) const {
 }
 
 double Land::read(double x, double z, float Float2::*part) const {
-  const double u = x / WINDOW * side_texels - 0.5, v = z / WINDOW * side_texels - 0.5;
+  // Atlas slots wrap within the window. Physical slopes stop at its last
+  // sample. A blade rooted on the edge must not lean towards a distant hill.
+  const auto texel = [](double value, int first) {
+    const double low = first * chunk_texels;
+    return std::clamp(value / WINDOW * side_texels - 0.5, low, low + side_texels - 1);
+  };
+  const double u = texel(x, origin_.x), v = texel(z, origin_.y);
   const int i = int(std::floor(u)), j = int(std::floor(v));
   const double s = u - i, t = v - j;
   const auto at = [&](int a, int b) {

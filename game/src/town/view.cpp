@@ -9,7 +9,7 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=24;
+constexpr int ledgerVersion=25;
 // Use the same 1/128 m grid as street generation. Relative offsets leave
 // room for both ends of a 512 m map, including the exact positive edge.
 int gridPoint(float value){return int(std::lround(value*128.f));}
@@ -35,8 +35,19 @@ int angle(float value) { return int(std::lround(std::remainder(value, 2 * pi) * 
 } // namespace
 Writer snapshot(const World &w, const TownView &t, int player) {
   Writer s(Message::View);
-  const auto &side = w.sides[player];
   s.byte(ledgerVersion);
+  if(w.config.slots[player].hero){
+    const auto& h=t.hero;
+    s.small(h.resident);
+    s.byte(h.outlaw);
+    if(h.outlaw){
+      player+=players;
+      s.small(h.camp);s.small(h.followers);
+      s.integer(h.wood);s.integer(h.food);s.integer(h.gold);
+      s.byte(int(h.order));s.point(h.destination);
+    }
+  }
+  const auto &side = w.sides[player];
   s.integer(w.tick);
   s.byte(w.winner + 1);
   s.small(side.base);
@@ -116,6 +127,7 @@ Writer snapshot(const World &w, const TownView &t, int player) {
     s.integer(o.parrying + 100);
     s.byte(int(o.stance));
     if(o.controlled()){
+      s.integer(o.hurt+999);
       s.integer(o.stanceSince);
       s.byte(o.preparation);
       s.small(angle(o.lookPitch));
@@ -200,13 +212,32 @@ Writer snapshot(const World &w, const TownView &t, int player) {
 void receiveView(Reader &r, World &w, TownView &t, int player) {
   if (r.type != Message::View||r.byte()!=ledgerVersion||player<0||player>=players)
     throw Error{};
+  HeroState hero;
+  if(w.config.slots[player].hero){
+    hero.resident=id(r);
+    const int flag=r.byte();
+    if(flag>1)throw Error{};
+    if((hero.outlaw=flag!=0)){
+      player+=players;
+      hero.camp=id(r);hero.followers=r.small();
+      hero.wood=bounded(r,1000000000);hero.food=bounded(r,1000000000);hero.gold=bounded(r,1000000000);
+      hero.order=HeroOrder(r.byte());hero.destination=r.point();
+      if(hero.order<HeroOrder::Follow||hero.order>HeroOrder::Hunt||hero.followers>=maxObjects)throw Error{};
+    }
+  }
+  if(t.hero.outlaw!=hero.outlaw){
+    t={};
+    w.sight[player%players]={};
+    w.sides[player%players]={};
+  }
+  t.hero=hero;
   auto &side = w.sides[player];
   int tick = bounded(r, 1000000000);
   if (tick < w.tick)
     throw Error{};
   w.tick = tick;
   w.winner = int(r.byte()) - 1;
-  if (w.winner > players)
+  if (w.winner > bandVictory(players-1))
     throw Error{};
   side.base = id(r);
   side.capital = r.point();
@@ -223,9 +254,13 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   side.formation=Formation(r.byte());
   if(side.formation>Formation::Loose)throw Error{};
   readLedger(r,t,tick,w.config.limit,w.config.skills);
+  if((hero.resident&&!t.find(hero.resident))||
+     (w.config.slots[player%players].hero&&t.control.resident&&t.control.resident!=hero.resident)||
+     (hero.outlaw&&t.adults.size()!=size_t(hero.resident!=0)))throw Error{};
   w.tradePacts.fill(0);
   for(int seat=0;seat<players;++seat){
     auto& link=t.borders[seat];
+    if(hero.outlaw&&(link.invited||link.proposed||link.signedPact()))throw Error{};
     if((link.invited||link.proposed)&&(seat==player||!w.config.slots[seat].active()))throw Error{};
     if(link.signedPact()){w.tradePacts[seat]|=1u<<player;w.tradePacts[player]|=1u<<seat;}
   }
@@ -353,6 +388,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       o.lookPitch=0;
       if(o.stance>=Stance::Count)throw Error{};
       if(o.controlled()){
+        o.hurt=bounded(r,tick+999)-999;
         o.stanceSince=bounded(r,tick);
         o.preparation=r.byte();
         if(o.preparation>(o.bow()?drive::drawTicks:drive::heavyTicks))throw Error{};
@@ -372,6 +408,8 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     else
       w.sources.push_back(key);
   }
+  if(hero.camp&&(!w.valid(hero.camp)||w.objects[hero.camp].owner!=player||
+                 w.objects[hero.camp].kind!=Kind::Camp))throw Error{};
   for(auto& home:t.homes){
     auto* owner=t.household(home.family);
     if(!w.valid(home.house)||w.objects[home.house].owner!=player||!residence(w.objects[home.house].kind)||

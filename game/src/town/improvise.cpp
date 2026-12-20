@@ -96,6 +96,11 @@ void Community::improvise(TownView& t,Resident& r,Object& u){
 void Community::spentStone(Object& u){
   if(!u.stones||u.arms.weapon!=Pebble)return;
   if(!--u.stones)u.arms.weapon=Count;
+  if(bandit(u.owner)){
+    for(auto& m:bands.groups[seatOf(u.owner)].people)
+      if(m.person.id==u.id)m.person.equipped.pieces.weapon=u.arms.weapon;
+    return;
+  }
   if(u.owner<0||u.owner>=players)return;
   auto& t=towns[u.owner];
   if(auto* r=t.find(u.id)){

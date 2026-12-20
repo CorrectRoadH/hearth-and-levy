@@ -40,6 +40,7 @@ struct Pilot : Game {
     check(ledger.control == t.control && remote.arms == u.arms && remote.stones == u.stones &&
               remote.loosedStone == (u.swing >= 0 && u.loosedStone) &&
               u.stance == remote.stance && u.swing == remote.swing &&
+              u.strike == remote.strike && u.parrying == remote.parrying &&
               u.stanceSince == remote.stanceSince && u.preparation == remote.preparation &&
               std::abs(u.lookPitch - remote.lookPitch) < .001f,
           "owner snapshot");
@@ -58,13 +59,13 @@ struct Pilot : Game {
                 w.missiles[0].endHeight == copy.missiles[0].endHeight,
             "free arrow replication");
   }
-  void equip(Job job, Resource watchWeapon = Resource::Sword) {
+  void equip(Job job, Resource watchWeapon = Resource::Sword, bool bringShield = true) {
     const auto weapon = job == Job::Archer ? Resource::Bow : watchWeapon;
     const auto role = job == Job::Archer ? Bowman : weapon == Resource::WarSpear ? Spear : Guard;
     spawn(Forge, {0, -9});
     spawn(job == Job::Archer ? Range : Barracks, {-9, -6});
     side.ore = 4;
-    if (role == Guard)
+    if (role == Guard && bringShield)
       ++const_cast<Resident &>(r()).possessions[Resource::Shield];
     send({Verb::Reserve, int(weapon), 8});
     set(Job::Smith);
@@ -72,7 +73,7 @@ struct Pilot : Game {
     set(job);
     until([&] { return u.kind == role; });
     check(!t.armoury[weapon] && u.arms.weapon == weapon && r().equipped.loan(weapon) &&
-              u.shield() == (role == Guard) && !r().possessions[Resource::Shield] &&
+              u.shield() == (role == Guard && bringShield) && !r().possessions[Resource::Shield] &&
               !r().equipped.loan(Resource::Shield) && side.population == 4,
           "training must draw the forged weapon and retain ownership of a personal shield");
     begin();
@@ -256,9 +257,9 @@ void duel() {
   check(q.u.hp == before - q.w.damage(q.rival, q.u), "rear attack blocked");
 }
 
-void parry() {
+void parry(bool shield) {
   Pilot q;
-  q.equip(Job::Watch);
+  q.equip(Job::Watch, Resource::Sword, shield);
   const int hp = q.u.hp;
   check(q.host.request(1, {Verb::Direct, drive::Attack, q.foe, {pi, 0}}).empty(), "opponent winds up");
   q.input(0);
@@ -270,6 +271,44 @@ void parry() {
             q.u.endurance < drive::full,
         "timed guard must stop and stagger");
   q.mirror();
+  const int stamina = q.u.endurance, health = q.rival.hp;
+  q.input(drive::Thrust);
+  check(q.u.strike == battle::Strike::thrust && q.u.stance == Stance::Quick &&
+        q.u.endurance == stamina - 35, "riposte did not use the opening");
+  q.mirror();
+  q.input(0, 0, 0, contactTick(q.u));
+  check(q.rival.hp < health, "riposte missed a frontal opponent");
+}
+
+void directionalCuts() {
+  Pilot g;
+  g.equip(Job::Watch);
+  for (auto side : {drive::Left, drive::Right}) {
+    g.input(drive::Attack | side, pi);
+    g.input(drive::Attack, pi, 0, 4);
+    const auto cut = side == drive::Left ? battle::Strike::left : battle::Strike::right;
+    const float release = float(g.w.tick + 1);
+    const float before = raisedGuard(g.u, release);
+    check(before > .1f && before < 1 && g.u.strike == cut, "no directional windup");
+    g.input(0, pi);
+    check(g.u.strike == cut && std::abs(raisedGuard(g.u, release) - before) < .00001f,
+          "cut changed side at release");
+    check(raisedGuard(g.u, release + contactTick(g.u)) == 0.f, "cut stayed overhead");
+    g.mirror();
+    g.input(0, pi, 0, actionTicks(g.u) + 2);
+  }
+  const int hp = g.rival.hp;
+  g.input(drive::Attack, 0, 0, 7);
+  g.input(drive::Attack | drive::Guard);
+  check(g.u.stance == Stance::LetDown && g.u.preparation == 7, "feint did not lower sword");
+  g.input(drive::Guard, 0, 0, drive::lowerTicks + 1);
+  check(g.u.stance == Stance::Guard && g.rival.hp == hp, "feint hit or failed to guard");
+  g.input(0);
+  g.send({Verb::Direct, drive::Thrust, g.id});
+  g.input(0);
+  check(g.u.stance == Stance::Quick && g.u.strike == battle::Strike::thrust,
+        "batched thrust tap was lost");
+  g.mirror();
 }
 
 void equipment() {
@@ -664,7 +703,9 @@ int main() {
   economic();
   releaseWithLoad();
   duel();
-  parry();
+  parry(true);
+  parry(false);
+  directionalCuts();
   equipment();
   visibleDraw();
   throwByHand(false);

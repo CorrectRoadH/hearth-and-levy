@@ -196,6 +196,9 @@ int main(int argc, char **argv) {
   check(guest.world->tick==7&&host.world->tick==7&&guest.speed==.5f,"half speed at fixed tick");
   host.cycleRate();
   pump(20);
+  check(guest.ballot.needs(guest.local)&&host.speed==.5f&&guest.speed==.5f,"no bypass via half speed");
+  guest.voteNormal(true);
+  pump(20);
   check(guest.speed==1&&host.speed==1,"normal speed");
   host.lobby();
   pump(20);
