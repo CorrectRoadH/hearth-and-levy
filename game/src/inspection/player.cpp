@@ -1,4 +1,5 @@
 #include "catalogue.hpp"
+#include "ui/i18n.hpp"
 #include <cctype>
 #include <format>
 #include <stdexcept>
@@ -134,17 +135,17 @@ iso_overlay MotionPlayer::draw(const Screen &screen) {
   auto button = [&](Box b, std::string_view text, int key, bool active = false) {
     g.rect(b, active ? gold : b.has(mouse) ? 0x44575c : 0x1b292f);
     g.border(b, active || b.has(mouse) ? gold : line);
-    g.text(b.centre().x, b.centre().z, text, active ? dark : cream, Font::Bold, Aln::Middle);
+    g.text(b.centre().x, b.centre().z, i18n::tr(text), active ? dark : cream, Font::Bold, Aln::Middle);
     buttons.emplace_back(b, key);
   };
   g.fade({0, 0, g.width, 148}, 0x040809, .75f, true);
   g.panel({24, 24, 326, 76});
   g.mark(Mark::Swords, {64, 61}, 42, gold);
-  g.label(105, 46, std::format("MOTION   /   {:02} OF {:02}", selected + 1, count));
+  g.label(105, 46, i18n::trf("MOTION   /   {:02} OF {:02}", selected + 1, count));
   std::string name = clips[selected].name;
   std::replace(name.begin(), name.end(), '-', ' ');
   name[0] = char(std::toupper(name[0]));
-  g.text(104, 74, name, cream, Font::Heading);
+  g.text(104, 74, i18n::tr(name), cream, Font::Heading);
   button({x - 206, 38, 56, 44}, "<", KeyUp);
   button({x - 144, 38, 140, 44}, "Sword   C", 'C');
   button({x + 2, 38, 140, 44}, "Bow   B", 'B');
@@ -168,8 +169,8 @@ iso_overlay MotionPlayer::draw(const Screen &screen) {
   else
     g.label(x + 558, y + 23, "60 FPS", brass, Aln::Middle);
   g.text(x, y - 39,
-         "UP / DOWN   Clip        LEFT / RIGHT   Frame        SPACE   Play        S   Speed        TAB   "
-         "Hide        ESC   Exit",
+         i18n::tr("UP / DOWN   Clip        LEFT / RIGHT   Frame        SPACE   Play        S   Speed        TAB   "
+                  "Hide        ESC   Exit"),
          cream, Font::Label, Aln::Middle);
   return g.finish();
 }

@@ -1,4 +1,5 @@
 #include "council.hpp"
+#include "ui/i18n.hpp"
 #include <stdexcept>
 #include <cstdlib>
 
@@ -43,10 +44,10 @@ void Council::matchRules(float y){
     g.label(117,y+10,"MAP");
     g.label(287,y+10,"POPULATION");
     g.label(467,y+10,"FOG OF WAR");
-    g.text(117,y+41,s.muster?"Muster":name(s.map),gold,Font::Button);
-    g.text(287,y+41,format("{} people",s.limit),cream,Font::Button);
-    g.text(467,y+41,s.fog?"On":"Off",cream,Font::Button);
-    g.text(117,y+82,s.muster?"12 days of work. Armies begin in the field.":objective(s.map),muted,Font::Body);
+    g.text(117,y+41,i18n::tr(s.muster?"Muster":name(s.map)),gold,Font::Button);
+    g.text(287,y+41,i18n::trf("{} people",s.limit),cream,Font::Button);
+    g.text(467,y+41,i18n::tr(s.fog?"On":"Off"),cream,Font::Button);
+    g.text(117,y+82,i18n::tr(s.muster?"12 days of work. Armies begin in the field.":objective(s.map)),muted,Font::Body);
     return;
   }
   auto publish=[this]{
@@ -57,10 +58,10 @@ void Council::matchRules(float y){
     session.changed();
   };
   g.label(117,y+8,"MAP");
-  g.text(582,y+8,s.muster?"12 days of work. Armies begin in the field."
+  g.text(582,y+8,i18n::tr(s.muster?"12 days of work. Armies begin in the field."
                           :s.map==Map::Estuary?"Fish the coast. Control the river crossings."
                          :frontier?"Established towns compete for scarce supplies."
-                                  :"Choose Frontier for towns or Muster for armies.",
+                                  :"Choose Frontier for towns or Muster for armies."),
          frontier?gold:muted,Font::Tiny,Aln::Right);
   // Muster uses Frontier's geography and economy. Changing the opening
   // also invalidates readiness so guests can review the terms.
@@ -90,7 +91,7 @@ void Council::matchRules(float y){
       if(session.settings.limit==limit)return;
       session.settings.limit=limit;
       publish();
-    },s.limit==limit,format("Allow up to {} people in each town",limit));
+    },s.limit==limit,i18n::trf("Allow up to {} people in each town",limit));
   }
   button({435,y+73,147,36},s.fog?"Fog of war on":"Fog of war off",[this,publish]{
     session.settings.fog=!session.settings.fog;
@@ -118,6 +119,9 @@ void Council::lobby(){
     session.settings.slots[0].name=nickname;
   };
   g.fade({0,0,860,g.height},0x071217,.83f);
+  if(i18n::available().size()>1){
+    button({g.width-178,20,158,38},i18n::languageName(),[]{i18n::cycle();},false,"Switch interface language");
+  }
   panel({78,y,543,740});
   g.crest({140,y+73},83);
   auto headingText=mode==Mode::Local&&localSetup&&own.hero?"One life in the realm":
@@ -130,7 +134,7 @@ void Council::lobby(){
   if(session.restoring()){
     const int percent=session.restorePercent();
     g.mark(Mark::Castle,{350,y+281},70,gold);
-    g.text(350,y+360,session.mustering()?"Mustering the watch":"Restoring your town",cream,Font::Large,Aln::Middle);
+    g.text(350,y+360,i18n::tr(session.mustering()?"Mustering the watch":"Restoring your town"),cream,Font::Large,Aln::Middle);
     g.rect({150,y+419,400,7},line);
     if(percent)g.rect({150,y+419,4.f*percent,7},gold);
     g.text(350,y+461,format("{}%",percent),muted,Font::Bold,Aln::Middle);
@@ -164,7 +168,7 @@ void Council::lobby(){
     g.label(117,y+177,"YOUR NAME");
     g.label(365,y+177,"FACTION");
     field({117,y+197,227,46},nickname,Field::Name);
-    button({365,y+197,217,46},format("{}   >",name(own.faction)),pickFaction);
+    button({365,y+197,217,46},format("{}   >",i18n::tr(name(own.faction))),pickFaction);
     auto launch=[this,changeName]{
       changeName();
       configureLocalRivals(session.settings,localRivals);
@@ -178,8 +182,8 @@ void Council::lobby(){
            heroAvailable?"Play as one resident. Serve your town or leave to lead an outlaw band.":"First person requires hardware ray tracing.",heroAvailable);
     if(!localSetup){
       g.mark(Mark::Castle,{141,y+361},37);
-      g.text(181,y+351,"Host a match",cream,Font::Button);
-      g.text(181,y+376,"Choose the map, teams and up to four towns.",muted);
+      g.text(181,y+351,i18n::tr("Host a match"),cream,Font::Button);
+      g.text(181,y+376,i18n::tr("Choose the map, teams and up to four towns."),muted);
       button({117,y+400,465,48},"Host on LAN",[this,changeName]{
         changeName();
         auto previous=session.settings;
@@ -195,27 +199,27 @@ void Council::lobby(){
       },true);
       g.rect({117,y+481,465,1},line,.65f);
       g.mark(Mark::Flag,{141,y+526},34);
-      g.text(181,y+514,"Join by address",cream,Font::Button);
-      g.text(181,y+539,"Enter the host's IPv4 address and port.",muted);
+      g.text(181,y+514,i18n::tr("Join by address"),cream,Font::Button);
+      g.text(181,y+539,i18n::tr("Enter the host's IPv4 address and port."),muted);
       field({117,y+563,292,46},address,Field::Address);
       button({421,y+563,161,46},"Join town",[this,changeName]{
         changeName();session.join(address,nickname,session.settings.slots[0].faction);
       },false,"Get the address from the host's town lobby",!address.empty());
-      button({117,y+636,319,50},format("{}    /    {}",own.hero?"Play hero":"Quick game",s.muster?"Muster":name(s.map)),
+      button({117,y+636,319,50},format("{}    /    {}",i18n::tr(own.hero?"Play hero":"Quick game"),i18n::tr(s.muster?"Muster":name(s.map))),
              launch,false,"Play locally with the current settings");
     }else{
       auto &rival=s.slots[1];
       g.label(117,y+353,"FIRST RIVAL");
-      button({241,y+333,165,38},format("{}   >",name(rival.faction)),[this]{
+      button({241,y+333,165,38},format("{}   >",i18n::tr(name(rival.faction))),[this]{
         auto& ai=session.settings.slots[1];ai.seat=Seat::Normal;ai.ready=true;nextFaction(ai);
       },false,"Cycle the first AI rival's culture. Barbarian is an AI faction.");
-      g.text(117,y+392,own.hero?"Work for your town or leave to lead a band.":
+      g.text(117,y+392,i18n::tr(own.hero?"Work for your town or leave to lead a band.":
         rival.raiders()?"Barbarian raiders favour timber and an early watch.":
         s.muster?"Begin with troops trained and ready for orders.":
         s.map==Map::Frontier?"Start with 64 adults, workshops and a timber shortage.":
-        "Found a town with eight people in four households.",cream);
-      g.text(117,y+422,own.hero?"Enter the world on foot. Press B to see your choices.":
-             s.muster&&localRivals==3?"Two teams of two towns face each other across the map.":objective(s.map),
+        "Found a town with eight people in four households."),cream);
+      g.text(117,y+422,i18n::tr(own.hero?"Enter the world on foot. Press B to see your choices.":
+             s.muster&&localRivals==3?"Two teams of two towns face each other across the map.":objective(s.map)),
              muted,Font::Tiny);
       g.rect({117,y+449,465,1},line,.65f);
       matchRules(y+465);
@@ -223,20 +227,20 @@ void Council::lobby(){
       for(int n=1;n<players;++n){
         button({241+62.f*(n-1),y+587,56,36},std::array{"One","Two","Three"}[n-1],
            [this,n]{localRivals=n;},localRivals==n,
-           s.muster&&n==3?"Lead one town alongside an ally against two rivals.":
-                              format("Lead one of {} independent towns in local play",n+1));
+           s.muster&&n==3?std::string(i18n::tr("Lead one town alongside an ally against two rivals.")):
+                              i18n::trf("Lead one of {} independent towns in local play",n+1));
       }
-      g.text(582,y+605,s.muster&&localRivals==3?"Two vs two":"Independent towns",muted,Font::Tiny,Aln::Right);
-      button({117,y+636,319,50},format("{}   /   {} towns",own.hero?"Start as hero":s.muster?"Muster armies":"Start local game",
+      g.text(582,y+605,i18n::tr(s.muster&&localRivals==3?"Two vs two":"Independent towns"),muted,Font::Tiny,Aln::Right);
+      button({117,y+636,319,50},i18n::trf("{}   /   {} towns",i18n::tr(own.hero?"Start as hero":s.muster?"Muster armies":"Start local game"),
               localRivals+1),launch,true);
     }
     button({451,y+636,131,50},"Quit",[]{open=false;});
-    g.text(117,y+710,localSetup?"Your town runs locally. Pause or change speed as host.":
-        "On LAN, everyone uses the same game version.",dim,Font::Tiny);
+    g.text(117,y+710,i18n::tr(localSetup?"Your town runs locally. Pause or change speed as host.":
+        "On LAN, everyone uses the same game version."),dim,Font::Tiny);
     return;
   }
   if(mode==Mode::Connecting){
-    g.text(117,y+220,"Waiting for the host...",cream,Font::Button);
+    g.text(117,y+220,i18n::tr("Waiting for the host..."),cream,Font::Button);
     button({117,y+610,465,45},"Cancel",[this]{session.leave();});
     return;
   }
@@ -244,10 +248,10 @@ void Council::lobby(){
   const bool localOnly=addresses.size()==1&&addresses.front()=="127.0.0.1";
   g.label(117,y+170,!host?"CONNECTED TO HOST":localOnly?"THIS COMPUTER ONLY":"SHARE AN ADDRESS");
   if(host){
-    if(addresses.empty())g.text(117,y+205,format("Local port {}",session.port()),cream,Font::Button);
+    if(addresses.empty())g.text(117,y+205,i18n::trf("Local port {}",session.port()),cream,Font::Button);
     for(int n=0;n<std::min(2,int(addresses.size()));n++)
       g.text(117,y+199+27*n,format("{}:{}",addresses[n],session.port()),cream,Font::Button);
-  }else g.text(117,y+208,"Choose your role, then ready up.",cream,Font::Button);
+  }else g.text(117,y+208,i18n::tr("Choose your role, then ready up."),cream,Font::Button);
   button({422,y+180,160,45},own.hero?"Hero mode   >":"Town leader   >",role,own.hero,
          heroAvailable?"Choose who you play. Each seat picks its own role.":"Hero mode requires hardware ray tracing.",
          heroAvailable||own.hero);
@@ -339,12 +343,13 @@ void Council::help(){
     "Your bag, home and town hold separate goods.",
     "Drag to select a group. F follows one resident.",
     "Stand still and face the work to see the prompt."};
-  g.text(42,605,hints[helpCategory],muted,Font::Tiny);
+  g.text(42,605,i18n::tr(hints[helpCategory]),muted,Font::Tiny);
   button({42,625,349,30},"Back to town",[this]{setPage(Page::None);});
 }
 void Council::menu(){
   const bool canSave=session.authority()&&!world().finished();
-  heading("Match",Mark::Cog,canSave?405.f:356.f);
+  const bool hasLangs=i18n::available().size()>1;
+  heading("Match",Mark::Cog,(canSave?405.f:356.f)+(hasLangs?49.f:0.f));
   label(197,"Connection",session.online()?session.authority()?"Hosting":"Guest":"Local");
   button({42,228,349,38},"Back to town",[this]{setPage(Page::None);},true);
   button({42,277,349,38},"Controls",[this]{setPage(Page::Help);});
@@ -366,5 +371,9 @@ void Council::menu(){
     if(session.authority())session.lobby();else session.leave();page=Page::None;
   });
   button({42,exitY,349,38},"Exit game",[]{open=false;});
+  if(hasLangs){
+    button({42,exitY+49,349,38},i18n::trf("Language: {}",i18n::languageName()),[]{i18n::cycle();},
+           false,"Switch interface language");
+  }
 }
 } // namespace battle::rts

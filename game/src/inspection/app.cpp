@@ -4,6 +4,7 @@
 #include "town/community.hpp"
 #include "fitting.hpp"
 #include "review.hpp"
+#include "ui/i18n.hpp"
 #include "rts/woodland.hpp"
 
 #include "base/check.hpp"
@@ -25,7 +26,7 @@ struct Options {
   bool variants=false;
   float start=0,zoom=0;
   Point at{};
-  std::string shot,screen,review,clip="cut-right",model="house";
+  std::string shot,screen,review,lang,clip="cut-right",model="house";
   bool fallsOnly=false,smoke=false,validate=false,aim=false,hud=true,paused=false,pan=false;
   Faction faction=Faction::Medieval;
   Options(int argc,char** argv){
@@ -62,6 +63,7 @@ struct Options {
       else if(arg=="--paused")paused=true;
       else if(arg=="--pan")pan=true;
       else if(arg=="--activity"){activity=std::stoi(next());pan=true;}
+      else if(arg=="--lang")lang=next();
       else if(arg=="--faction"){auto value=next();
         faction=value=="rome"?Faction::Rome:value=="greek"?Faction::Greek:Faction::Medieval;
       }else throw std::runtime_error("Unknown option "+std::string(arg));
@@ -95,6 +97,7 @@ void home(Screen& s,Point p,float zoom=25.f,int heading=0){
 
 int inspectCharacters(int argc,char** argv){
   Options o(argc,argv);
+  i18n::init(installDirectory()/"art"/"lang",o.lang,o.smoke);
   auto& s=o.viewport;
   const bool fitting=o.screen=="wardrobe"||o.screen=="tailoring";
   std::unique_ptr<MotionPlayer> player;

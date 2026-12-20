@@ -7,6 +7,7 @@
 #include "game_link.hpp"
 #include "rts/woodland.hpp"
 #include "rts/session.hpp"
+#include "ui/i18n.hpp"
 #include "base/check.hpp"
 #include <charconv>
 #include <chrono>
@@ -22,7 +23,7 @@ struct Options {
   Screen screen;
   Settings settings;
   bool mcp=false,smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
-  std::string join,shot,review,panel="none",name="Player";
+  std::string join,shot,review,lang,panel="none",name="Player";
   int port=gamePort,samples=-1,from=0,frames=0;
   float initialRate=0;
   bool loopback=false;
@@ -158,6 +159,7 @@ struct Options {
       else if(arg=="--paused")paused=true;
       else if(arg=="--smoke")smoke=true;
       else if(arg=="--mcp")mcp=true;
+      else if(arg=="--lang")lang=next();
       else if(arg=="--faction"){
         auto v=next();
         if(v!="medieval"&&v!="rome"&&v!="greek")
@@ -246,6 +248,7 @@ void backdrop(World& w){
 }
 int playTown(int argc,char** argv){
   Options o(argc,argv);
+  i18n::init(assets()/"lang",o.lang,o.smoke);
   auto& s=o.screen;
   bool interactive=o.smoke||(o.shot.empty()&&!o.frames);
   Window* window=interactive?windowFor(s,o.smoke):nullptr;

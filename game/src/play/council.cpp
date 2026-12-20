@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "people/model.hpp"
+#include "ui/i18n.hpp"
 #include <bit>
 
 namespace battle::rts {
@@ -79,18 +80,18 @@ std::string Council::residentName(int id)const{
 }
 std::string Council::objectName(Kind k)const{
   switch(k){
-    case Kind::Town:return "Town centre";
-    case Kind::Ore:return "Ore seam";
-    case Kind::Depot:return "Mine";
-    case Kind::Forge:return "Smithy";
-    case Kind::Count:return "None";
-    default:return std::string(name(k,world().config.slots[session.local].faction));
+    case Kind::Town:return std::string(i18n::tr("Town centre"));
+    case Kind::Ore:return std::string(i18n::tr("Ore seam"));
+    case Kind::Depot:return std::string(i18n::tr("Mine"));
+    case Kind::Forge:return std::string(i18n::tr("Smithy"));
+    case Kind::Count:return std::string(i18n::tr("None"));
+    default:return std::string(i18n::tr(name(k,world().config.slots[session.local].faction)));
   }
 }
 std::string Council::fit(std::string text,float width,Font font)const{
   if(g.length(text,font)<=width)return text;
   width-=g.length("...",font);
-  while(!text.empty()&&g.length(text,font)>width)text.pop_back();
+  while(!text.empty()&&g.length(text,font)>width)i18n::popUtf8(text);
   return text+"...";
 }
 void Council::panel(Box b,bool raised){g.panel(b,raised);surfaces.push_back(b);}
@@ -104,27 +105,28 @@ void Council::button(Box b,std::string_view txt,Action cb,bool active,std::strin
   g.fade(b,active?0xbf823f:0x445955,enabled?.29f:.1f,true);
   g.border(b,active||over?gold:0x675e4e,enabled?.85f:.42f);
   if(over&&!active)g.rect({b.x+6,b.y+b.h-2,b.w-12,1},gold,.66f);
-  auto f=g.length(txt,Font::Bold)>b.w-9?Font::Tiny:Font::Bold;
-  g.text(b.centre().x,b.centre().z,txt,!enabled?dim:active?dark:cream,f,Aln::Middle);
+  const auto display=i18n::tr(txt);
+  auto f=g.length(display,Font::Bold)>b.w-9?Font::Tiny:Font::Bold;
+  g.text(b.centre().x,b.centre().z,display,!enabled?dim:active?dark:cream,f,Aln::Middle);
   hit(b,enabled?std::move(cb):Action{},hint,enabled?std::move(context):Action{});
   hits.back().label=txt;
 }
 void Council::heading(std::string_view title,Mark mark,float height){
   panel({20,96,394,height});
   g.mark(mark,{51,131},30,gold);
-  g.text(79,132,title,cream,Font::Heading);
+  g.text(79,132,i18n::tr(title),cream,Font::Heading);
   button({364,116,30,30},"x",[this]{setPage(Page::None);},false,"Close this panel");
   divider(164);
 }
 void Council::divider(float y){g.rect({42,y,350,1},line,.57f);}
 void Council::label(float y,std::string_view what,std::string_view value,Colour c){
-  g.text(42,y,what,muted);
-  g.text(391,y,value,c,Font::Bold,Aln::Right);
+  g.text(42,y,i18n::tr(what),muted);
+  g.text(391,y,i18n::tr(value),c,Font::Bold,Aln::Right);
 }
 void Council::stepper(Box b,std::string_view value,Action minus,Action plus){
   button({b.x,b.y,30,b.h},"-",std::move(minus));
   button({b.x+b.w-30,b.y,30,b.h},"+",std::move(plus));
-  g.text(b.centre().x,b.centre().z,value,cream,Font::Bold,Aln::Middle);
+  g.text(b.centre().x,b.centre().z,i18n::tr(value),cream,Font::Bold,Aln::Middle);
 }
 void Council::tip(){
   if(!showTip||hoverTime<.28f)return;
@@ -132,31 +134,31 @@ void Council::tip(){
   for(auto it=hits.rbegin();it!=hits.rend();++it){
     if(!it->box.has(mouse))continue;
     if(it->hint.empty())return;
-    auto& msg=it->hint;
+    const auto msg=i18n::tr(it->hint);
     const auto font=g.length(msg,Font::Body)+46>g.width?Font::Tiny:Font::Body;
     float width=std::min(g.length(msg,font)+30.f,g.width-16.f);
     float x=std::clamp(mouse.x-width*.48f,8.f,g.width-width-8),y=mouse.z>85?mouse.z-50:mouse.z+27;
     g.panel({x,y,width,35});
-    g.text(x+15,y+17,fit(msg,g.width-46,font),cream,font);
+    g.text(x+15,y+17,fit(std::string(msg),g.width-46,font),cream,font);
     return;
   }
 }
 void Council::status(){
   std::string text;
   bool council=false;
-  if(session.notice>0)text=session.status;
+  if(session.notice>0)text=std::string(i18n::tr(session.status));
   if(playing()&&text.empty()){
-    if(world().finished())text=world().winner==players?"Draw":
-        world().winner==world().config.slots[session.local].team?"Victory":"Defeat";
-    else if(manoeuvre!=Verb::Go)text=manoeuvre==Verb::Target?"Click an enemy or advance into the fog    /    Esc to cancel":
+    if(world().finished())text=std::string(i18n::tr(world().winner==players?"Draw":
+        world().winner==world().config.slots[session.local].team?"Victory":"Defeat"));
+    else if(manoeuvre!=Verb::Go)text=std::string(i18n::tr(manoeuvre==Verb::Target?"Click an enemy or advance into the fog    /    Esc to cancel":
         manoeuvre==Verb::Rally?"Choose where to move    /    Esc to cancel":manoeuvre==Verb::Fishery?
-        "Choose open water to fish    /    Esc to cancel":manoeuvre==Verb::Patrol?"Choose a patrol point     /     Esc to cancel":"Choose where to advance     /     Esc to cancel";
-    else if(barrier(plan))text=format("Drag a {}    Shift to continue    Right click to cancel",objectName(plan));
-    else if(plan!=Kind::Count)text=format("{}   /   Left click to place   /   Right click to cancel",objectName(plan));
-    else if(side().defeated>=0)text="Your town has fallen";
-    else if(session.paused)text=session.mode==Mode::Local?"Paused":"Paused by host";
-    else if(page!=Page::War&&!(text=warNotice()).empty())council=true;
-    else if(town().watch.alert(world().tick))text=town().watch.hostiles?"Enemies sighted   /   G to inspect the watch":"Watch on alert   /   G to inspect";
+        "Choose open water to fish    /    Esc to cancel":manoeuvre==Verb::Patrol?"Choose a patrol point     /     Esc to cancel":"Choose where to advance     /     Esc to cancel"));
+    else if(barrier(plan))text=i18n::trf("Drag a {}    Shift to continue    Right click to cancel",objectName(plan));
+    else if(plan!=Kind::Count)text=i18n::trf("{}   /   Left click to place   /   Right click to cancel",objectName(plan));
+    else if(side().defeated>=0)text=std::string(i18n::tr("Your town has fallen"));
+    else if(session.paused)text=std::string(i18n::tr(session.mode==Mode::Local?"Paused":"Paused by host"));
+    else if(page!=Page::War&&!(text=warNotice()).empty()){text=std::string(i18n::tr(text));council=true;}
+    else if(town().watch.alert(world().tick))text=std::string(i18n::tr(town().watch.hostiles?"Enemies sighted   /   G to inspect the watch":"Watch on alert   /   G to inspect"));
   }
   if(text.empty())return;
   const float left=playing()&&page!=Page::None?426.f:12.f;
@@ -176,17 +178,17 @@ void Council::clockHud(){
   const auto& b=session.ballot;
   if(!b.pending()){
     if(viewControl.active()&&session.speed!=1.f&&!session.paused)
-      g.text(g.width-31,35,format("{:g}x     0   Request 1x",session.speed),gold,Font::Tiny,Aln::Right);
+      g.text(g.width-31,35,i18n::trf("{:g}x     0   Request 1x",session.speed),gold,Font::Tiny,Aln::Right);
     return;
   }
   const float x=g.width*.5f-204, y=viewControl.active()?77.f:92.f;
   const auto& name=session.settings.slots[b.proposer].name;
   g.panel({x,y,408,64});
-  g.text(x+15,y+19,format("{} requests 1x",fit(name,160)),cream,Font::Bold);
-  g.text(x+392,y+19,format("{}s",session.secondsLeft()),gold,Font::Tiny,Aln::Right);
-  g.text(x+15,y+44,format("{} of {} agreed",std::popcount(unsigned(b.yes)),
+  g.text(x+15,y+19,i18n::trf("{} requests 1x",fit(name,160)),cream,Font::Bold);
+  g.text(x+392,y+19,i18n::trf("{}s",session.secondsLeft()),gold,Font::Tiny,Aln::Right);
+  g.text(x+15,y+44,i18n::trf("{} of {} agreed",std::popcount(unsigned(b.yes)),
       std::popcount(unsigned(b.voters))),muted,Font::Tiny);
-  g.text(x+392,y+44,b.needs(session.local)?"Y   Agree       N   Decline":"Waiting for everyone",gold,Font::Tiny,Aln::Right);
+  g.text(x+392,y+44,i18n::tr(b.needs(session.local)?"Y   Agree       N   Decline":"Waiting for everyone"),gold,Font::Tiny,Aln::Right);
 }
 iso_overlay Council::draw(const Screen* transit){
   if(!hud||page!=Page::War||viewControl.active()||!playing())offer={};

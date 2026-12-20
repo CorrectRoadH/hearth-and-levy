@@ -1,6 +1,7 @@
 #include "council.hpp"
 #include "item_art.hpp"
 #include "rts/hydrology.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -296,21 +297,21 @@ void Council::openingGoal(){
   Kind goal=Kind::Count;
   Mark icon=Mark::House;
   if(w.valid(side().base)&&!w.objects[side().base].complete()){
-    goal=Kind::Town;title="Found your town";icon=Mark::Castle;
+    goal=Kind::Town;title=std::string(i18n::tr("Found your town"));icon=Mark::Castle;
   }else if(housed<int(t.families.size())){
-    goal=Kind::House;title="Give families a home";
-    note=format("{} of {} housed",housed,t.families.size());
+    goal=Kind::House;title=std::string(i18n::tr("Give families a home"));
+    note=i18n::trf("{} of {} housed",housed,t.families.size());
   }else if(!w.count(session.local,Kind::Farm)){
-    goal=Kind::Farm;title="Plant the first field";icon=Mark::Laurel;
-    note="Grow grain for meals";
+    goal=Kind::Farm;title=std::string(i18n::tr("Plant the first field"));icon=Mark::Laurel;
+    note=std::string(i18n::tr("Grow grain for meals"));
   }else if(!w.count(session.local,Kind::Market)){
-    goal=Kind::Market;title="Open a market";icon=Mark::Coin;
-    note="Trade the town's surplus";
+    goal=Kind::Market;title=std::string(i18n::tr("Open a market"));icon=Mark::Coin;
+    note=std::string(i18n::tr("Trade the town's surplus"));
   }else if(!t.leader.resident){
-    title="Choose a leader";icon=Mark::Laurel;note="Set the next town goal";
+    title=std::string(i18n::tr("Choose a leader"));icon=Mark::Laurel;note=std::string(i18n::tr("Set the next town goal"));
   }else if(!w.count(session.local,Kind::Palisade)&&!w.count(session.local,Kind::Wall)){
-    goal=Kind::Palisade;title="Protect the approach";icon=Mark::Shield;
-    note="Drag to plan a palisade";
+    goal=Kind::Palisade;title=std::string(i18n::tr("Protect the approach"));icon=Mark::Shield;
+    note=std::string(i18n::tr("Drag to plan a palisade"));
   }else return;
   int siteId=0;
   for(int id:w.structures){
@@ -321,7 +322,7 @@ void Council::openingGoal(){
   Action next;
   if(siteId){
     auto& b=w.objects[siteId];
-    if(note.empty()||goal!=Kind::House)note=format("{}% built",int(b.progress()*100));
+    if(note.empty()||goal!=Kind::House)note=i18n::trf("{}% built",int(b.progress()*100));
     call="Locate";
     next=[this,siteId]{
       if(!world().valid(siteId))return;
@@ -331,7 +332,7 @@ void Council::openingGoal(){
   }else if(goal==Kind::Count){
     call="Choose";next=[this]{setPage(Page::Leader);};
   }else if(auto planned=std::ranges::find(t.plans,goal,&Proposal::kind);planned!=t.plans.end()){
-    note="Gathering supplies";
+    note=std::string(i18n::tr("Gathering supplies"));
     call="View";next=[this,p=planned->site]{centre(p);setPage(Page::Projects);};
   }else{
     call="Plan site";next=[this,goal]{startPlan(goal,true);};

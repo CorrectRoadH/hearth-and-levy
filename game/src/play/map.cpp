@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "rts/hydrology.hpp"
+#include "ui/i18n.hpp"
 
 namespace battle::rts {
 using namespace ink;
@@ -56,7 +57,7 @@ void Council::mapView(){
   for(int i=0;i<3;i++){
     button({map.x+70*i,map.y-34,67,27},modes[i],[this,i]{
       chart.zoom(i,{float(screen.cam.target[0]),float(screen.cam.target[2])});
-    },chart.level==i,format("Show {:.0f} m   /   Scroll the map to change scale",Overview::spans[i]));
+    },chart.level==i,i18n::trf("Show {:.0f} m   /   Scroll the map to change scale",Overview::spans[i]));
   }
   g.rect(map,0x0c1d22);
   auto point=[&](Point p){return chart.project(map,p);};
@@ -299,9 +300,9 @@ void Council::markers(){
         g.disc(a,3,cream,1,false);
         g.disc(b,3,cream,1,false);
       }
-      auto text=path.sections>Proposal::maximum?std::string("Maximum 16 sections"):
-        format("{} {}    /    {} {}{}",path.sections,path.sections==1?"section":"sections",path.wood()?path.wood():path.stone(),path.wood()?"wood":"stone",
-               !valid?"    /    Blocked":!funded?(queue?"    /    Gather":"    /    Short"):"");
+      auto text=path.sections>Proposal::maximum?std::string(i18n::tr("Maximum 16 sections")):
+        format("{} {}    /    {} {}{}",path.sections,i18n::tr(path.sections==1?"section":"sections"),path.wood()?path.wood():path.stone(),i18n::tr(path.wood()?"wood":"stone"),
+               i18n::tr(!valid?"    /    Blocked":!funded?(queue?"    /    Gather":"    /    Short"):""));
       float width=g.length(text,Font::Bold)+26;
       float x=std::clamp(mouse.x,14+width*.5f,g.width-14-width*.5f);
       float y=std::max(111.f,mouse.z-54.f);
@@ -328,7 +329,7 @@ void Council::markers(){
         }
         g.line(project(p-delta,2.55f),project(p+delta,2.55f),tint,.93f,2);
       }else ring(p,spec(plan).radius,tint);
-      const auto statusText=clear?(funded?"":queue?"    Gather first":"    Short of supplies"):"    Blocked";
+      const auto statusText=i18n::tr(clear?(funded?"":queue?"    Gather first":"    Short of supplies"):"    Blocked");
       const auto lineText=format("{}    {}{}",objectName(plan),price(cost),statusText);
       const float wide=g.length(lineText,Font::Bold)+28;
       const float left=std::clamp(mouse.x-wide*.5f,12.f,g.width-wide-12);
@@ -347,8 +348,8 @@ void Council::markers(){
     auto tint=a.personal()||a.client||(!a.active()&&r->visit.active())?green:gold;
     g.mark(Mark::Down,p,18,tint);
     if((o.load||r->post.spoils)&&selected.size()==1){
-      auto detail=r->post.spoils?format("{} {}   /   Town stores",r->post.spoils,name(war.reason)):
-        format("{} {}   /   {}",o.load,name(o.cargo),goodsOwner(*r));
+      auto detail=r->post.spoils?i18n::trf("{} {}   /   Town stores",r->post.spoils,i18n::tr(name(war.reason))):
+        format("{} {}   /   {}",o.load,i18n::tr(name(o.cargo)),i18n::tr(goodsOwner(*r)));
       float wide=g.length(detail,Font::Tiny)+21;
       g.rect({p.x-wide*.5f,p.z-37,wide,26},dark,.89f);
       g.text(p.x,p.z-24,detail,tint,Font::Tiny,Aln::Middle);

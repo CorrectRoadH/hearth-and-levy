@@ -1,4 +1,5 @@
 #include "fitting.hpp"
+#include "ui/i18n.hpp"
 #include <array>
 #include <string_view>
 namespace battle::rts {
@@ -115,7 +116,7 @@ iso_overlay Fitting::draw(const Screen& screen){
     g.rect(r,chosen?gold:hover?0x43555b:0x1b292f,.98f);
     g.fade(r,chosen?0xd2974f:0x425256,.27f,true);
     g.border(r,chosen||hover?gold:0x615641,.85f);
-    g.text(r.centre().x,r.centre().z,label,chosen?dark:cream,Font::Bold,Aln::Middle);
+    g.text(r.centre().x,r.centre().z,i18n::tr(label),chosen?dark:cream,Font::Bold,Aln::Middle);
     buttons.push_back({r,ctl,value});
   };
   g.fade({0,0,g.width,160},0x040809,.71f,true);
@@ -123,7 +124,7 @@ iso_overlay Fitting::draw(const Screen& screen){
   g.panel({24,24,342,73});
   g.mark(Mark::Helmet,{65,59},49,gold);
   g.label(108,45,"CHARACTERS");
-  g.text(107,73,tailoring?"Tailoring":"Wardrobe",cream,Font::Heading);
+  g.text(107,73,i18n::tr(tailoring?"Tailoring":"Wardrobe"),cream,Font::Heading);
   button({238,42,111,37},tailoring?"Wardrobe":"Tailoring",Control::Mode,0);
   float x=g.width*.5f-146;
   for(int i=0;i<3;i++)button({x+98*i,38,94,44},std::array{"Both","Male","Female"}[i],Control::Row,i-1,row==i-1);
@@ -135,17 +136,17 @@ iso_overlay Fitting::draw(const Screen& screen){
     float y=g.height*.5f-327;
     g.panel({24,y,342,631});
     g.mark(Mark::Diamond,{54,y+35},10,gold);
-    g.text(72,y+35,tailoring?clothNames[outfit]:names[outfit],cream,Font::Heading);
+    g.text(72,y+35,i18n::tr(tailoring?clothNames[outfit]:names[outfit]),cream,Font::Heading);
     button({253,y+17,91,34},"Reset kit",Control::Reset,0);
     y+=64;
     auto field=[&](std::string_view label,Control ctl,std::string_view value,bool enabled=true){
       g.line({44,y},{343,y},line,.42f);
-      g.text(46,y+21,label,enabled?muted:dim,Font::Body);
+      g.text(46,y+21,i18n::tr(label),enabled?muted:dim,Font::Body);
       if(enabled){
         button({172,y+5,29,32},"<",ctl,-1);
         button({315,y+5,29,32},">",ctl,1);
       }
-      g.text(258,y+21,enabled?value:"Covered",enabled?cream:dim,Font::Bold,Aln::Middle);
+      g.text(258,y+21,i18n::tr(enabled?value:"Covered"),enabled?cream:dim,Font::Bold,Aln::Middle);
       y+=43;
     };
     auto c=current.clothes;
@@ -192,14 +193,14 @@ iso_overlay Fitting::draw(const Screen& screen){
     field("Off hand",Control::Shield,std::array{"Empty","Heater","Round","Scutum","Aspis"}[int(gear.shield)],gear.weapon!=Weapon::Bow);
     }
     g.line({44,y},{343,y},line,.42f);
-    g.text(195,y+24,"Mouse wheel to zoom",muted,Font::Label,Aln::Middle);
+    g.text(195,y+24,i18n::tr("Mouse wheel to zoom"),muted,Font::Label,Aln::Middle);
   }
   x=(g.width-1344)/2;
   float y=g.height-101;
   g.panel({x-12,y,1368,72});
   for(int i=-1;i<10;i++)
     button({x+(i+1)*122,y+13,117,46},i==-1?"Compare":tailoring?clothNames[i]:names[i],Control::Preset,i,outfit==i);
-  g.text(g.width*.5f,y-23,"TAB   Hide controls      /      SPACE   Play action      /      LEFT   RIGHT   Turn      /      ESC   Exit",cream,Font::Label,Aln::Middle);
+  g.text(g.width*.5f,y-23,i18n::tr("TAB   Hide controls      /      SPACE   Play action      /      LEFT   RIGHT   Turn      /      ESC   Exit"),cream,Font::Label,Aln::Middle);
   return g.finish();
 }
 } // namespace battle::rts

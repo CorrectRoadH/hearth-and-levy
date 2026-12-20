@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "item_art.hpp"
+#include "ui/i18n.hpp"
 #include <span>
 
 namespace battle::rts {
@@ -43,7 +44,7 @@ void Council::top(){
   panel(crest);
   g.mark(faction==Faction::Medieval?Mark::Castle:faction==Faction::Rome?Mark::Eagle:Mark::Helmet,{53,46},35);
   g.label(84,33,session.online()?(session.authority()?"HOST":"GUEST"):"SETTLEMENT");
-  g.text(83,55,name(faction),cream,Font::Button);
+  g.text(83,55,i18n::tr(name(faction)),cream,Font::Button);
   hit(crest,[this]{follow=false;centre(side().capital);},"Return to the town centre   Home");
 
   // Keep a founding camp focused on things it can use. The first smith,
@@ -72,10 +73,10 @@ void Council::top(){
       item==Resource::Wood?count<10:!count&&t.market.wanted[item]>0);
     g.text(x+(pop?41:49),43,counterText,urgent?red:cream,f);
     std::string note;
-    if(pop)note=format("{} adults and {} children   Open households",t.adults.size(),total-int(t.adults.size()));
+    if(pop)note=i18n::trf("{} adults and {} children   Open households",t.adults.size(),total-int(t.adults.size()));
     else{
-      note=format("{} {}   {}",count,name(item),portraits::purpose(item));
-      if(t.market.wanted[item])note+=format("   Need {} more",t.market.wanted[item]);
+      note=format("{} {}   {}",count,i18n::tr(name(item)),i18n::tr(portraits::purpose(item)));
+      if(t.market.wanted[item])note+=i18n::trf("   Need {} more",t.market.wanted[item]);
     }
     hit(b,[this,pop,item]{
       if(pop)openFamily(0);
@@ -87,7 +88,7 @@ void Council::top(){
   const int minutes=(360+(w.tick%Community::day)*1440/Community::day)%1440;
   float x=g.width-292;
   panel({x,16,272,59});
-  g.label(x+16,33,format("DAY {}",1+w.tick/Community::day));
+  g.label(x+16,33,i18n::trf("DAY {}",1+w.tick/Community::day));
   g.text(x+15,55,format("{:02}:{:02}",minutes/60,minutes%60),cream,Font::Button);
   const bool host=session.authority();
   const Box pause{x+86,25,47,41},menu{x+215,25,47,41};
@@ -119,7 +120,7 @@ void Council::bar(){
       g.fade({x+1,y,145,49},active?0xb18142:light,.32f,true);
     }
     g.mark(top.symbol,{x+23,y+24},26,active?dark:brass);
-    g.text(x+43,y+24,top.label,tint,Font::Button);
+    g.text(x+43,y+24,i18n::tr(top.label),tint,Font::Button);
     g.mark(Mark::Down,more.centre(),12,active?dark:brass);
     if(i)g.rect({x-1,y+7,1,35},brass,.24f);
     auto expand=[this,i]{drawer=drawer==i?-1:i;showTip=false;};
@@ -127,7 +128,7 @@ void Council::bar(){
       if(top.page==Page::Watch)roster=false;
       setPage(page==top.page?Page::None:top.page);
     },top.hint,expand);
-    hit(more,expand,format("More options for {}",top.label));
+    hit(more,expand,i18n::trf("More options for {}",i18n::tr(top.label)));
     if(drawer!=i)continue;
     const float h=float(items.size())*45.f+16;
     const Box list{x-33,y-h-15,212,h};
@@ -137,7 +138,7 @@ void Council::bar(){
       bool current=tab.page==page;
       if(b.has(mouse)||current)g.rect(b,current?light:blue);
       g.mark(tab.symbol,{b.x+21,b.centre().z},21,brass);
-      g.text(b.x+45,b.centre().z,tab.label,current?gold:cream,Font::Bold);
+      g.text(b.x+45,b.centre().z,i18n::tr(tab.label),current?gold:cream,Font::Bold);
       hit(b,[this,tab]{
         if(tab.page==Page::Inventory)stores(Store::Town);
         else if(tab.page==Page::Households)openFamily(0);

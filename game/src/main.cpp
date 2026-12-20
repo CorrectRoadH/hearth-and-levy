@@ -9,6 +9,7 @@
 #include <string_view>
 #include "army.hpp"
 #include "hud.hpp"
+#include "ui/i18n.hpp"
 #include "rts/app.hpp"
 #include "base/check.hpp"
 
@@ -68,7 +69,7 @@ void input(iso_engine* engine, Window* hwnd, Screen& s, Controls& ui, Battle& si
     ui.attack = false;
     ui.dragging = false;
     ui.flash = 0;
-    announce(ui, std::to_string(each * 2) + " soldiers");
+    announce(ui, i18n::trf("{} soldiers", each * 2));
   };
   for (auto [event, key, m] : events) {
     if (event == InputEvent::FocusLost) {
@@ -160,7 +161,7 @@ struct Options {
   int each = 2048, frames = 0, bench = 0, samples = -1;
   double start = 0;
   Point travel{};
-  std::string shot, video;
+  std::string shot, video, lang;
   bool validate = false, pan = false, smoke = false;
   float zoom = 0;
   Screen screen;
@@ -213,6 +214,8 @@ struct Options {
         ui.paused = true;
       else if (arg == "--speed")
         ui.speed = std::stof(value());
+      else if (arg == "--lang")
+        lang = value();
       else
         throw std::runtime_error("Unknown option " + std::string(arg));
     }
@@ -230,6 +233,7 @@ struct Options {
 };
 
 int run(Options o) {
+  i18n::init(platform::executableDir() / "art" / "lang", o.lang, o.smoke);
   auto boot = Clock::now();
   const bool pipe = o.video == "-";
   if (pipe) platform::setStdoutBinary();
