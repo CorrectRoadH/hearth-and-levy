@@ -133,7 +133,7 @@ std::string message(const ScoutReport &report) {
   case Rock: return "Scout found a stone outcrop beyond town.";
   case Tower: return "Scout turned back at a rival watchtower.";
   case Market: return "Scout sighted a rival market.";
-  case Depot: return "Scout sighted a rival storehouse.";
+  case Depot: return "Scout sighted a rival mine.";
   case Town: return "Scout sighted a rival town centre.";
   case Gate: return "Scout located a rival gate.";
   case Wall: case Palisade: return "Scout located a fortified approach.";

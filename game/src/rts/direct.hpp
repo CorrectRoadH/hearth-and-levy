@@ -26,7 +26,7 @@ constexpr float buildReach = 1.15f, storeReach = 1.18f, tradeReach = 1.4f, doorR
 constexpr int full = 1000, heavyTicks = 9, drawTicks = 16, minDraw = 4, lowerTicks = 7;
 constexpr int stale = 8, releaseAfter = 3 * tickRate;
 inline Point forward(float yaw) {
-  return {std::sin(yaw), std::cos(yaw)};
+  return {steady::sin(yaw), steady::cos(yaw)};
 }
 inline Point direction(float yaw, int buttons) {
   const auto ahead = forward(yaw);

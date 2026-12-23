@@ -2,6 +2,7 @@
 
 #include "counter.hpp"
 #include "hand_prompt.hpp"
+#include "preferences.hpp"
 #include "rts/session.hpp"
 #include "rts/hydrology.hpp"
 
@@ -76,7 +77,21 @@ inline std::string council(const World& w,const TownView& t,int player){
     out+=format(R"({{"kind":{},"site":[{:.3f},{:.3f}],"sections":{}}})",
                 int(plan.kind),plan.site.x,plan.site.z,plan.sections);
   }
-  return out+"]}";
+  out+=R"(],"research":[)";
+  const auto& mine=w.sides[player];
+  for(int i=0;i<techs;++i){
+    if(i)out+=',';
+    const auto what=Tech(i);
+    int left=0;
+    for(int id:w.structures)if(w.objects[id].owner==player)
+      for(const auto& item:w.objects[id].queue)if(item.upgrade==what)left=item.remaining;
+    const auto& cost=research(what).cost;
+    out+=format(R"({{"id":{},"name":{},"known":{},"ticks_left":{},"site":{},"needs_charter":{},"wood":{},"stone":{},"gold":{}}})",
+                i,quote(research(what).name),mine.has(what),left,int(research(what).site),needsCharter(what)&&!mine.has(Tech::Town),
+                cost[1],cost[2],cost[3]);
+  }
+  out+=mine.rallied?format(R"(],"rally":[{:.3f},{:.3f}]}})",mine.rally.x,mine.rally.z):R"(],"rally":null})";
+  return out;
 }
 inline std::string harbour(const World& w,int player){
   if(w.config.map!=Map::Estuary)return R"({"navigable":false,"landing":null,"wharves":[]})";
@@ -133,7 +148,7 @@ inline std::string family(const TownView& t,const Resident& actor,const Object& 
   return out+"]}";
 }
 inline std::string interaction(const World& w,const TownView& t,const Object& u,
-                               float yaw,float pitch,int site,int selection){
+                               float yaw,float pitch,int site,int selection,const Preferences& prefs){
   auto out=format(R"({{"resident":{},"inside":{},"yaw":{:.3f},"pitch":{:.3f},"stamina":{},"counter":{})",
                   u.id,u.inside,yaw*180/pi,pitch*180/pi,t.control.stamina,site);
   if(site&&w.valid(site)){
@@ -152,7 +167,8 @@ inline std::string interaction(const World& w,const TownView& t,const Object& u,
     if(w.valid(hit.site)&&(w.objects[hit.site].owner==u.owner||w.sight[u.owner].at(w.objects[hit.site].p)==2)){
       auto prompt=handPrompt(w,t,u,hit);
       out+=format(R"(,"site":{},"in_reach":{},"gap":{:.3f},"reach":{:.3f},"caption":{},"hint":{},"progress":{:.3f})",
-                  hit.site,hit.ready(),hit.gap,hit.reach,quote(prompt.caption),quote(prompt.hint),prompt.progress);
+                  hit.site,hit.ready(),hit.gap,hit.reach,quote(prefs.spell(prompt.caption,InPerson)),quote(prefs.spell(prompt.hint,InPerson)),
+                  prompt.progress);
     }
   }
   return out+"}";

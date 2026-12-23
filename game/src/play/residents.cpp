@@ -46,7 +46,7 @@ constexpr TradeChoice townJobs[]{
   {Build,Kind::Count,"Build foundations and repair damage."},
   {Trade,Kind::Market,"Take a cart on a funded trading route."},
   {Watch,Kind::Barracks,"Train with a sword or war spear."},
-  {Archer,Kind::Range,"Draw a bow or make one with six timber."},
+  {Archer,Kind::Range,"Draw a bow or make one with six wood."},
   {Fish,Kind::Wharf,"Fit out a skiff and land fresh fish."}
 };
 constexpr std::span<const TradeChoice> roles[]{land,crafts,townJobs};
@@ -85,12 +85,12 @@ void Council::residents(){
               errand?"Household":"Own schedule");
   label(378,military(u.kind)?"Equipment":"Goods belong to",fit(goodsOwner(*r),195),a.personal()||a.client?green:cream);
   auto pay=military(u.kind)?(r->unpaidSince?std::string("Overdue"):format("{} coins per 30 s",2+t.bonus[int(r->job)])):
-    errand?(v.payment?format("{} coins held",v.payment):std::string("No charge")):payment(*r);
+    errand?(v.payment?several(v.payment,"coin")+" held":std::string("No charge")):payment(*r);
   if(errand&&v.action==Allocation::Restock&&v.buyer)
-    pay=format("{} coins held, 1 for delivery",v.payment);
+    pay=several(v.payment,"coin")+" held, 1 for delivery";
   const int bonus=a.premium+(assigned?t.errand.reserved():0);
   if(bonus){
-    if(!a.active()&&!military(u.kind))pay=format("{} coins reserved",bonus);
+    if(!a.active()&&!military(u.kind))pay=several(bonus,"coin")+" reserved";
     else pay+=format("   + {} bonus",bonus);
     hit({42,395,349,26},{},format("Shift bonus {}   /   Errand bonus {}   /   Paid on completion",
                                   a.premium,assigned?t.errand.reserved():0));
@@ -106,13 +106,13 @@ void Council::residents(){
   auto recent=ambitionClue(t,*r);
   g.label(42,476,"HOUSEHOLD");
   auto family=t.provisions(w)[r->family];
-  g.text(391,476,format("{} coins    {} meals",f.coins,family.meals.stored),
+  g.text(391,476,format("{}    {}",several(f.coins,"coin"),several(family.meals.stored,"meal")),
          f.hunger?red:cream,Font::Bold,Aln::Right);
   std::string home=w.valid(f.house)?format("{}   /   {} {}",objectName(w.objects[f.house].kind),
       f.children.size(),f.children.size()==1?"child":"children"):"Looking for a home";
   g.text(42,502,fit(home,348,Font::Body),muted);
   hit({42,462,349,54},[this,id=f.id]{openFamily(id);},
-      format("{} coins held for purchases. Open the family home.",family.held));
+      several(family.held,"coin")+" held for purchases. Open the family home.");
   if(!recent.empty()){
     g.mark(Mark::Laurel,{50,534},16,brass);
     g.text(67,534,fit(recent,322,Font::Body),gold);
@@ -121,23 +121,23 @@ void Council::residents(){
   button({42,564,84,36},"Home",[this,id=f.id]{openFamily(id);},false,"Food, heat, children and savings");
   button({132,564,86,36},"Items",[this]{stores(Store::Personal);},false,"Open personal inventory");
   button({224,564,84,36},"Clothing",[this]{setPage(Page::Clothing);},false,"Clothes and orders");
-  button({314,564,77,36},"Skills",[this]{setPage(Page::Skills);},false,"Life skills and inheritance   L");
+  button({314,564,77,36},"Skills",[this]{setPage(Page::Skills);},false,"Life skills and inheritance   [L]");
   divider(614);
   bool ready=std::ranges::none_of(group,[&](int id){auto p=t.find(id);return !p||t.committed(*p);});
   button({42,627,108,36},follow?"Following":"Follow",[this,id=r->id]{
     follow=!follow;
     if(follow&&world().valid(id))centre(world().objects[id].p);
-  },follow,"Track this resident   F");
+  },follow,"Track this resident   [F]");
   button({158,627,115,36},"Own time",[this,group]{command({Verb::TimeOff,int(Job::Auto),0,{},group});},
     r->freeUntil>w.tick&&r->preference==Job::Auto,"Thirty seconds of personal work for the selection",ready);
   button({281,627,110,36},"Explore",[this,group]{command({Verb::TimeOff,int(Job::Explore),0,{},group});},
     r->freeUntil>w.tick&&r->preference==Job::Explore,"Ask the selection to scout. Fear can keep people close.",ready);
-  button({42,678,170,39},"Field orders   B",[this,group]{
+  button({42,678,170,39},"Field orders   [B]",[this,group]{
     selected=group;setPage(Page::Orders);
   },false,"Fight bare-handed, improvise weapons or train for a role.");
-  button({221,678,170,39},"First person    V",[this,id=r->id]{viewControl.request(id);},true,
+  button({221,678,170,39},"First person    [V]",[this,id=r->id]{viewControl.request(id);},true,
     onDelivery(*r)?"Wait for this soldier to finish the delivery.":
-    viewControl.supported()?"Walk, work and fight as this resident. V returns to town.":"First person requires hardware ray tracing.",viewControl.supported()&&!onDelivery(*r));
+    viewControl.supported()?"Walk, work and fight as this resident. [V] returns to town.":"First person requires hardware ray tracing.",viewControl.supported()&&!onDelivery(*r));
 }
 
 void Council::residentOrders(const Resident& r,const std::vector<int>& group){
@@ -176,7 +176,7 @@ void Council::residentOrders(const Resident& r,const std::vector<int>& group){
     !eligible?std::string("Choose residents who can use this equipment."):
     missing?format("Waiting for a {}",objectName(current->site)):
     job==Job::Watch&&!battle::rts::canTrain(t,r,job)?std::string("Waiting for a sword or spear"):
-    job==Job::Archer&&!battle::rts::canTrain(t,r,job)&&side().stock[1]<bowTimber?std::string("Waiting for a bow or 6 timber"):
+    job==Job::Archer&&!battle::rts::canTrain(t,r,job)&&side().stock[1]<bowTimber?std::string("Waiting for a bow or 6 wood"):
     t.market.office.resident&&job!=Job::Trade&&std::ranges::find(group,t.market.office.resident)!=group.end()?
       std::string("This will end the trader appointment."):std::string("The town funds each shift as it opens.");
   g.text(42,582,fit(hint,349,Font::Body),committed||!eligible?red:missing?gold:muted);

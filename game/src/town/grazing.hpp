@@ -8,7 +8,7 @@ using Yard=Sheep::Yard;
 // including the building rotation. Keep grazing stops off the entry lane.
 struct Pen {
   Point origin,forward,across;
-  explicit Pen(const Object& o):origin(o.p),forward{std::sin(o.angle),std::cos(o.angle)},across(right(forward)){}
+  explicit Pen(const Object& o):origin(o.p),forward{steady::sin(o.angle),steady::cos(o.angle)},across(right(forward)){}
   Point at(float x,float z)const{return origin+across*x+forward*z;}
   Point outside()const{return at(-.34f,4.18f);}
   Point inside()const{return at(-.34f,.93f);}
@@ -39,10 +39,10 @@ inline Point patch(const World& w,const Neighbours& space,const Sheep& a,Point c
     Point p;
     if(pen){
       auto field=Pen(w.objects[pen]);
-      p=field.at(1.72f*radius*std::cos(theta),.19f+1.3f*radius*std::sin(theta));
+      p=field.at(1.72f*radius*steady::cos(theta),.19f+1.3f*radius*steady::sin(theta));
       if(!field.clear(p)||((p-field.inside()).sq()<sq(.846f)))continue;
     }else{
-      p=centre+Point{std::cos(theta),std::sin(theta)}*(radius*2.74f);
+      p=centre+Point{steady::cos(theta),steady::sin(theta)}*(radius*2.74f);
       if((p-town).sq()<sq(5.65f)||(p-town).sq()>sq(12.f))continue;
     }
     if(!w.nav.clear(p))continue;
@@ -125,12 +125,12 @@ inline void advance(World& w,const Neighbours& space,Sheep& a,std::optional<Navi
     if(a.yard!=Yard::Enter&&(!gate||remaining>1.21f))
       aim=aim+gap.unit()*(2.49f*std::max(0.f,1.07f-std::sqrt(gap.sq())));
   }
-  float target=std::atan2(aim.x,aim.z);
+  float target=steady::atan2(aim.x,aim.z);
   a.facing=wrap(a.facing+std::clamp(wrap(target-a.facing),-.114f,.114f));
-  speed*=ease((std::cos(target-a.facing)-.24f)/.76f);
+  speed*=ease((steady::cos(target-a.facing)-.24f)/.76f);
   speed=std::min(speed,std::sqrt(3.6f*remaining));
   a.pace=std::clamp(speed,a.pace-.172f,a.pace+.095f);
-  Point p=a.p+Point{std::sin(a.facing),std::cos(a.facing)}*std::min(remaining,a.pace*tickSeconds);
+  Point p=a.p+Point{steady::sin(a.facing),steady::cos(a.facing)}*std::min(remaining,a.pace*tickSeconds);
   if(!gate)for(const auto& other:w.sheep){
     if(a.id==other.id||(p-other.p).sq()>sq(.789f))continue;
     if((p-other.p).sq()<(a.p-other.p).sq()){

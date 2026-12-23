@@ -98,5 +98,45 @@ void Community::deliberate(int player, TownView &t, Kind project, const Inventor
     }
     d.pressure /= std::max(1, int(homes.size()));
   }
+
+  // Nobody at home goes without for this. The council wants a neighbour's
+  // stores and the households follow. One march is about one kind of goods.
+  auto &c = t.war;
+  int &coveted = reports[player].coveted;
+  coveted = -1;
+  if (!covets(player, t))
+    return;
+  const bool chosen = c.stage >= WarStage::Petition && warIndex(c.reason) > 0;
+  const int i = chosen ? warIndex(c.reason) : warIndex((c.declarations + player) % 2 ? Stone : Wood);
+  auto &d = c.demand[i];
+  if (!d.shortage())
+    coveted = i;
+  d.required = std::max(d.required, d.available + d.arriving + Ambition::spoils);
+  d.support = int(homes.size());
+  d.pressure = 100;
+}
+
+bool Community::covets(int player, const TownView &t) const {
+  const auto &slot = w.config.slots[player];
+  // Scarce timber and ore already set the Frontier's towns against each other.
+  if (!slot.bot() || w.config.map == Map::Frontier || t.families.empty())
+    return false;
+  // Hunger keeps the council from starting a war. A march under way goes on
+  // until half of the homes go without.
+  const auto &c = t.war;
+  const auto plan = ambition(slot.seat);
+  const int rested = std::max(plan.raids * day, reports[player].restUntil);
+  if (w.tick < rested || t.hungryHomes() * (c.stage >= WarStage::Petition ? 2 : 4) > int(t.families.size()))
+    return false;
+  // Before a storm the council stops raiding and gathers its soldiers. When too
+  // few come forward it settles for another raid.
+  const int gathered = c.ready - c.reserve + (ramOf(player) ? Ambition::ramCrew : 0);
+  if (plan.storms && w.tick >= (plan.storms - Ambition::drills) * day && c.stage < WarStage::Scout &&
+      gathered < plan.escort && w.tick < rested + Ambition::patience * day)
+    return false;
+  for (int other = 0; other < players; ++other)
+    if (w.sides[other].defeated < 0 && w.config.slots[other].active() && w.enemy(player, other))
+      return true;
+  return false;
 }
 } // namespace battle::rts

@@ -71,7 +71,7 @@ inline void drawRams(Actors& scene,const World& w,int local,const Screen& screen
                      pitch(std::atan2(rear-front,2.2f))*roll(std::atan2(right-left,1.74f));
     const auto wheels=ram.lastStride.between(ram.stride,alpha);
     const float differential=ram.lastStride.run*2*pi+alpha*wrap((ram.stride.run-ram.lastStride.run)*2*pi);
-    const auto dye=colours[ram.owner];
+    const auto dye=scene.dyes[ram.owner];
     scene.add(scene.art.id("ram-frame"),frame,dye);
     for(float x:{-.879f,.879f})for(float z:{-1.1f,1.1f})
       scene.add(scene.art.id("ram-wheel"),frame*shift({x,.34f,z})*

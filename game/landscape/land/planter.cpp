@@ -1,6 +1,6 @@
 #include "land/planter.hpp"
+#include "base/parallel.hpp"
 
-#include <execution>
 #include <set>
 #include <unordered_map>
 
@@ -189,7 +189,7 @@ void Gardener::setFeatures() {
       const auto seedFor = [](double value) { return std::floor(value * 2147483648.0); };
       Random luck(seedFor(hash(int(place->at[0]), int(place->at[1]), 200 + int(index))));
       for (int k = 0; k < feature.count; k++) {
-        Spot2 spot;
+        Spot2 spot{};
         switch (feature.shape) {
           case Shape::clump: spot = inClump(place->at, feature, k, luck); break;
           case Shape::behind: spot = behind(place->at, feature.from, margin); break;
@@ -324,15 +324,14 @@ void Planter::grow(const std::vector<Place2>& wanted) {
         if (turnOf(other) < turnOf(chunk)) self(self, other);
       }
   };
-  for (const Place2 chunk : wanted) add(add, chunk);
+  for (const Place2& chunk : wanted) add(add, chunk);
   std::vector<std::pair<Place2, Planted*>> fresh;
-  for (const Place2 chunk : seen) fresh.emplace_back(chunk, (chunks_[chunk] = std::make_unique<Planted>()).get());
-  std::for_each(std::execution::par, fresh.begin(), fresh.end(), [](auto& item) {
+  for (const Place2& chunk : seen) fresh.emplace_back(chunk, (chunks_[chunk] = std::make_unique<Planted>()).get());
+  game::inParallel(fresh, [](auto& item) {
     item.second->patch = std::make_unique<Patch>(item.first.first, item.first.second);
   });
   for (const auto& turn : turns)
-    std::for_each(std::execution::par, turn.begin(), turn.end(),
-                  [this](Place2 chunk) { plant(chunk, *chunks_.at(chunk)); });
+    game::inParallel(turn, [this](Place2 chunk) { plant(chunk, *chunks_.at(chunk)); });
 }
 
 void Planter::forget(Place2 middle, int distance) {

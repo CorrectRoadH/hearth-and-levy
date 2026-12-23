@@ -2,20 +2,27 @@
 
 [Home](../README.md) · [Player controls](play.md) · [Python server](../game/tools/mcp/server.py) · [Native game commands](../game/src/play/game_actions.cpp)
 
-Hearth & Levy has an optional [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) server for local playtesting. It uses the [Python SDK](https://github.com/modelcontextprotocol/python-sdk) over standard input and output. The server connects to a single Windows game process through a local named pipe. The game only creates that endpoint with the `--mcp` switch.
+Hearth & Levy has an optional [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) server for local playtesting. It uses the [Python SDK](https://github.com/modelcontextprotocol/python-sdk) over standard input and output. The server connects to a single game process on the same computer, through a named pipe on Windows and a Unix socket on Linux. The game only creates that endpoint with the `--mcp` switch, and only your own account can use it.
 
 Each server controls one player's view. It can read the game frame, issue real orders, operate the menus, enter first person and manage the host clock. Those orders change the running match. Use a test match and a trusted client. LAN play uses the game's separate TCP connection.
 
-## Setup on Windows
+## Setup
 
-Use a checkout of this repository and Python 3.12. Run these commands at the repository root.
+Use a checkout of this repository and Python 3.12. Run these commands at the repository root on Windows.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r .\game\tools\mcp\requirements.txt
 ```
 
-In your MCP client, configure a stdio server with the following executable and arguments. This example uses a source build. Replace the absolute paths with your checkout and the exact game executable you want the server to launch. You can also use the executable from the portable ZIP.
+On Linux, use these instead.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r game/tools/mcp/requirements.txt
+```
+
+In your MCP client, configure a stdio server with the following executable and arguments. This example uses a source build on Windows. Replace the absolute paths with your checkout and the exact game executable you want the server to launch. On Linux these are `.venv/bin/python` and `build/bin/HearthAndLevy`. You can also use the program from a downloaded release.
 
 ```json
 {
@@ -40,6 +47,12 @@ $game.Id
 
 The server remains attached to that process. Close the game normally when you finish. A server configured with only a PID cannot start another game.
 
+### Without a window
+
+Pass `hidden=true` to `game_start` or `game_lan` to play without a window. `view_game` still returns every frame. `game_stop` closes a game that the server launched. A hidden game also closes with its server, or by itself after 20 minutes without a request.
+
+Games with this endpoint leave your settings alone and keep no saved towns or automatic saves. To save anyway, launch the game yourself with `--mcp --data` and a folder for the test.
+
 ## A first run
 
 1. With an executable configured, call `game_start` with `{"map_name":"plains","seed":2187,"rivals":1,"paused":true}`. When attached by PID, start with `game_state` and `controls` instead.
@@ -58,14 +71,17 @@ Use a separate MCP server per player. With `--exe` configured on both, call `gam
 
 | Tools | Use |
 | --- | --- |
-| `game_start`, `game_lan`, `game_state`, `game_clock` | Pass `hero=true` at launch for Hero mode. Inspect the local seat, effective owner, hero, speed and pending proposal. |
+| `game_start`, `game_lan`, `game_stop` | Launch or close a game. Set `level` to `easy`, `normal` or `hard`, `hero=true` for Hero mode and `hidden=true` for no window. |
+| `game_state`, `game_clock` | Inspect the local seat, effective owner, hero, speed, pending proposal and recent chat. Pause or change the pace. |
 | `clock_vote` | Use `request`, `approve` or `decline` for the shared 1× vote. Check `game_state` for the result. |
 | `view_game`, `controls`, `pointer`, `key`, `lobby_text` | Read the current viewport, click a control and type in a focused lobby field. Coordinates use pixels from the top left. Alt+1 to Alt+4 recall groups. |
-| `camera`, `select`, `panel`, `visible_objects` | Navigate the map, select units or sites and inspect visible objects. World X and Z use metres. |
+| `camera`, `select`, `panel`, `visible_objects` | Navigate the map, select units or sites and inspect visible objects. World X and Z use metres. `panel` also opens `settings`, `towns`, `result` and `guide`. |
+| `say` | Write a line to all players of a multiplayer match or to human allies |
 | `household`, `market_book`, `town_council` | Read the local player's accounts, demand, orders, watch and leadership records |
 | `catalogue`, `order`, `build` | Discover verb, good, style and job indices. Give commands and place or queue projects. Supply both endpoints for wall runs. |
 | `field_order`, `equipment`, `battering_ram` | Interrupt work, choose a role, direct a formation, arrange a purchase or loan, and assign a siege crew |
 | `diplomacy`, `justice` | Set travel permissions and review a court decision for the local town |
+| `research`, `rally` | Begin or give up a study and place the flag where new troops gather |
 | `harbour`, `fishing` | Find a surveyed landing, check crew and cargo, launch a skiff and choose or recall its route |
 | `look`, `interaction` | Aim and inspect first-person interactions, counter pages and stamina |
 

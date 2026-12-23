@@ -1,4 +1,5 @@
 // The functions of iso.h. Each one checks what it is given, calls the engine, and turns errors into codes.
+#include <cstring>
 #include <new>
 
 #include "engine.hpp"
@@ -89,6 +90,20 @@ void iso_engine_destroy(iso_engine* engine) { delete engine; }
 
 iso_result iso_engine_resize(iso_engine* engine, uint32_t width, uint32_t height) {
   return with(engine, [&] { engine->resize(width, height); });
+}
+
+iso_result iso_engine_set_vsync(iso_engine* engine, int32_t on) {
+  return with(engine, [&] { engine->waitForDisplay(on != 0); });
+}
+
+iso_result iso_engine_set_detail(iso_engine* engine, float share) {
+  return with(engine, [&] { engine->setDetail(share); });
+}
+
+const char* iso_engine_card(iso_engine* engine, uint32_t index) {
+  const char* name = nullptr;
+  with(engine, [&] { name = engine->card(index); });
+  return name;
 }
 
 iso_result iso_engine_get_info(iso_engine* engine, iso_engine_info* info) {
@@ -248,7 +263,7 @@ iso_result iso_actor_mount(iso_engine* engine, iso_actor actor, uint32_t part, c
   return with(engine, [&] {
     auto& outfits = engine->actor(actor).outfits;
     iso::expect(part < outfits.size(), "Actor {} has no part {}", actor, part);
-    std::memcpy(&outfits[part].look.mount, matrix, sizeof(float) * 16);
+    std::memcpy(static_cast<void*>(&outfits[part].look.mount), matrix, sizeof(float) * 16);
   }, matrix);
 }
 

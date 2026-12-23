@@ -66,7 +66,8 @@ std::string declarations(const World &world, const WarCouncil &war) {
       continue;
     if (!text.empty())
       text += "     /     ";
-    text += format("{} seeks {} {}", townName(world, i), raid.quantity, commodity(raid.good));
+    text += raid.storm() ? format("{} comes for our town. No terms.", townName(world, i))
+                         : format("{} seeks {} {}", townName(world, i), raid.quantity, commodity(raid.good));
   }
   return text;
 }
@@ -129,16 +130,21 @@ std::string Council::warNotice() const {
   const auto &war = town().war;
   std::string text;
   if (war.threatened()) {
-    int count = 0, timeLeft = 0;
+    int count = 0, timeLeft = 0, storm = -1;
     for (int i = 0; i < players; ++i)
-      if (war.incoming[i].tick) {
-        const int seconds = war.incoming[i].secondsLeft(w.tick);
+      if (const auto &notice = war.incoming[i]; notice.tick) {
+        const int seconds = notice.storm() ? 0 : notice.secondsLeft(w.tick);
         if (seconds && (!timeLeft || seconds < timeLeft))
           timeLeft = seconds;
+        if (notice.storm())
+          storm = i;
         if (!count++)
-          text = format("{} declared war over {}", townName(w, i), commodity(war.incoming[i].good));
+          text = format("{} declared war over {}", townName(w, i), commodity(notice.good));
       }
-    if (count > 1)
+    if (storm >= 0) {
+      text = format("{} marches on our town centre", townName(w, storm));
+      timeLeft = 0;
+    } else if (count > 1)
       text = format("{} towns have declared war", count);
     if (timeLeft)
       text += format("   /   Terms open for {} s", timeLeft);
@@ -158,7 +164,7 @@ std::string Council::warNotice() const {
     else if (war.stage == WarStage::Recover)
       text = result(war);
   }
-  return text.empty() ? text : text + "   /   Shift + G";
+  return text.empty() ? text : text + "   /   Shift + [G]";
 }
 
 void Council::warBanner() {
@@ -209,7 +215,7 @@ void Council::warBanner() {
     case WarStage::Shortage:
       title = format("{} shortage", name(c.reason));
       detail = c.reason==Resource::Food&&town().hungryHomes()?
-        format("{} homes have missed two meals.",town().hungryHomes()):
+        several(town().hungryHomes(),"home has","homes have")+" missed two meals.":
         "Families are weighing the cost of war.";
       break;
     case WarStage::Petition:
@@ -573,7 +579,7 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
     g.text(42, 576, fit(guidance, 349, Font::Tiny), hintColour, Font::Tiny);
   divider(596);
   g.label(42, 618, "WAR POLICY");
-  g.text(391, 618, "Shift + G", muted, Font::Tiny, Aln::Right);
+  g.text(391, 618, spelt("Shift + [G]"), muted, Font::Tiny, Aln::Right);
   static constexpr std::array policies{"Ask me", "Delegate", "Defend"};
   static constexpr std::array orders{WarOrder::Consult, WarOrder::Delegate, WarOrder::Defend};
   static constexpr std::array hints{"Approve scouting and attacks separately.",
@@ -647,7 +653,7 @@ void Council::warOrders(int issue, const WatchReport &watchReport) {
   const bool unpaid=owed>0&&offer.attacker<0;
   g.text(216, 771,
          offer.attacker >= 0 ? "Only this raid ends. Other orders stay in force."
-         : unpaid ? format("The town owes its volunteers {} coins.",owed)
+         : unpaid ? "The town owes its volunteers "+several(owed,"coin")+"."
          : defend            ? "Select the watch under Roster to command it."
          : scout ? "One scout goes. The rest of the watch stays home."
          : t.famine() ? "Hungry families may volunteer with their own arms."

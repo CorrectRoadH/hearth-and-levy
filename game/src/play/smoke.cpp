@@ -1,20 +1,21 @@
 #include "council.hpp"
+#include "platform/system.hpp"
+#include <chrono>
 
 namespace battle::rts {
-// Exercise the real Win32 event path and hit boxes with a hidden window.
-void Council::smoke(HWND window,int frame){
-  auto key=[&](WPARAM code){
-    SendMessageW(window,WM_KEYDOWN,code,0);SendMessageW(window,WM_KEYUP,code,0);
+// Exercise the real window events and hit boxes with a hidden window.
+void Council::smoke(Window& surface,int frame){
+  auto key=[&](int code){
+    surface.send(Signal::KeyDown,code);surface.send(Signal::KeyUp,code);
   };
+  auto pixels=[&](float x,float y){return Point{std::floor(x*g.scale),std::floor(y*g.scale)};};
   auto click=[&](float x,float y){
-    LPARAM at=MAKELPARAM(int(x*g.scale),int(y*g.scale));
-    SendMessageW(window,WM_LBUTTONDOWN,0,at);
-    SendMessageW(window,WM_LBUTTONUP,0,at);
+    surface.send(Signal::LeftDown,0,pixels(x,y));
+    surface.send(Signal::LeftUp,0,pixels(x,y));
   };
   auto context=[&](float x,float y){
-    LPARAM at=MAKELPARAM(int(x*g.scale),int(y*g.scale));
-    SendMessageW(window,WM_RBUTTONDOWN,0,at);
-    SendMessageW(window,WM_RBUTTONUP,0,at);
+    surface.send(Signal::RightDown,0,pixels(x,y));
+    surface.send(Signal::RightUp,0,pixels(x,y));
   };
   auto require=[](bool ok,const char* error){if(!ok)throw std::runtime_error(error);};
   if(playing()&&heroMode()&&session.mode==Mode::Local){
@@ -25,9 +26,9 @@ void Council::smoke(HWND window,int frame){
         smokeActor=h.resident;break;
       case 47:key('B');break;
       case 53:require(journalOpen,"Open Hero journal");key('L');break;
-      case 58:require(leavingTown&&!h.outlaw,"Confirm departure");key(VK_ESCAPE);break;
+      case 58:require(leavingTown&&!h.outlaw,"Confirm departure");key(Key::Escape);break;
       case 62:require(!journalOpen&&!leavingTown&&!h.outlaw,"Stay in town");key('B');key('L');break;
-      case 67:key(VK_RETURN);break;
+      case 67:key(Key::Enter);break;
       case 76:
         require(h.outlaw&&session.viewer()==session.local+players&&screen.subject==smokeActor&&
                 town().adults.size()==1,"Controlled outlaw with a private ledger");
@@ -42,34 +43,81 @@ void Council::smoke(HWND window,int frame){
     }
     return;
   }
+  // Finds a control by its words, wherever a page puts it. The top one counts.
+  auto press=[&](std::string_view label){
+    const auto found=std::find_if(hits.rbegin(),hits.rend(),[&](const Hit& h){return h.action&&h.label.starts_with(label);});
+    if(found==hits.rend())throw std::runtime_error(std::format("No control named {}",label));
+    const auto at=found->box.centre();
+    click(at.x,at.z);
+  };
   if((!frame&&playing()&&page==Page::Menu&&session.mode==Mode::Local)||smokeBefore==-16){
-    const float y=(g.height-740)*.5f;
-    if(!frame){
-      smokeBefore=-16;
-      smokeSave=std::filesystem::temp_directory_path()/
-        ("hearth-and-levy-smoke-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())+".town");
-      require(!std::filesystem::exists(smokeSave),"Save test requires an empty slot");
-      smokeActor=world().tick;
-      click(201,344);return;
-    }
-    if(frame==1){
-      require(std::filesystem::exists(smokeSave),"Save from match menu");
-      click(200,345);return;
-    }
-    if(frame==2){require(confirmSave,"Confirm before overwriting");key(VK_ESCAPE);return;}
-    if(frame==3){
-      require(!confirmSave&&page==Page::Menu,"Cancel overwrite");
-      click(175,391);return;
-    }
-    if(frame==4){
-      require(!playing()&&hasSave,"Saved slot available in lobby");
-      click(515,y+88);return;
+    const auto& saved=towns.list();
+    switch(frame){
+      case 0:
+        smokeBefore=-16;
+        smokeFolder=std::filesystem::temp_directory_path()/
+          ("hearth-and-levy-smoke-"+std::to_string(platform::processId())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        require(!std::filesystem::exists(smokeFolder),"Save test requires an empty folder");
+        towns.open(smokeFolder);
+        press("Save town");return;
+      case 1:require(saved.size()==1&&!saved[0].automatic,"Save from the match menu");press("Save town");return;
+      case 2:require(saved.size()==2,"Every save has a file of its own");press("Saved towns");return;
+      case 3:require(overlay==Overlay::Towns,"Open the saved towns");press("Delete");return;
+      case 4:require(saved.size()==2&&!shelf.doomed.empty(),"Ask before deleting");press("Delete it");return;
+      case 5:require(saved.size()==1,"Delete one town");key(Key::Escape);return;
+      case 6:require(overlay==Overlay::None&&page==Page::Menu&&!session.paused,"Back to the menu");press("Settings");return;
+      case 7:require(overlay==Overlay::Preferences&&session.paused,"The town waits for the settings");key(Key::Escape);return;
+      case 8:
+        require(overlay==Overlay::None&&!session.paused,"The town goes on after the settings");
+        smokeActor=world().tick;press("Return to lobby");return;
+      case 9:
+        require(!playing()&&saved.size()==2&&saved[0].automatic&&saved[0].tick==smokeActor,"Leaving keeps the town");
+        press("Continue");return;
     }
     require(frame<600,"Restore timeout");
     if(session.restoring())return;
     require(playing()&&session.paused&&world().tick==smokeActor,"Restored the wrong town");
-    std::filesystem::remove(smokeSave);smokeSave.clear();
+    std::filesystem::remove_all(smokeFolder);
     smokeComplete=true;return;
+  }
+  if((!frame&&playing()&&page==Page::Projects&&projectGroup==3)||smokeBefore==-18){
+    switch(frame){
+      case 0:smokeBefore=-18;smokeActor=side().stock[3];press("Research");return;
+      case 1:
+        require(side().pending==1&&side().stock[3]<smokeActor,"Begin with the town charter");
+        press("Give up");return;
+      case 2:require(!side().pending&&side().stock[3]==smokeActor,"Give up at once for the full price");press("Research");return;
+      case 3:require(side().pending==1,"Begin again");key('B');return;
+      case 4:require(page==Page::Orders,"Open field orders");press("Set rally flag");return;
+      case 5:
+        require(page==Page::None&&manoeuvre==Verb::Rally,"Choose a place for the flag");
+        for(float z=240;z<g.height-190;z+=17)for(float x=420;x<g.width-380;x+=23)
+          if(world().nav.clear(ground({x,z}))&&!covered({x,z})){click(x,z);return;}
+        require(false,"No open ground in view");return;
+      case 6:require(side().rallied&&manoeuvre==Verb::Go,"Raise the flag");key('B');return;
+      case 7:require(page==Page::Orders,"Back to field orders");press("Take the flag down");return;
+      case 8:require(!side().rallied,"Take the flag down");smokeComplete=true;return;
+    }
+  }
+  if((!frame&&overlay==Overlay::Preferences)||smokeBefore==-17){
+    const auto lead=[&]{return std::ranges::find(bindings(),std::string_view("Field orders"),&Binding::label);};
+    switch(frame){
+      case 0:smokeBefore=-17;press("Graphics");return;
+      case 1:require(chooser.chapter==Chapter::Graphics&&prefs.quality()==2,"Graphics start at High");key(Key::Down);key(Key::Left);return;
+      case 2:require(prefs.quality()==1,"Lower the quality with the arrow keys");press("Restore defaults");return;
+      case 3:require(prefs.quality()==2,"Restore the quality");press("Interface");return;
+      case 4:require(chooser.chapter==Chapter::Interface,"Open the interface chapter");key(Key::Down);key(Key::Left);return;
+      case 5:require(prefs.scale==90,"Shrink the interface");press("Restore defaults");return;
+      case 6:require(prefs.scale==100,"Restore the interface");press("Keys");return;
+      case 7:require(chooser.chapter==Chapter::Keys,"Open the keys");press("Orders");return;
+      case 8:
+        require(lead()!=bindings().end()&&chooser.topic==lead()->topic,"Show the keys for orders");
+        press("B");return;
+      case 9:require(chooser.waiting>=0,"Wait for the new key");key('K');return;
+      case 10:require(prefs.meaning('K',InTown)=='B'&&chooser.waiting<0,"Move an action to another key");press("Restore defaults");return;
+      case 11:require(prefs.meaning('B',InTown)=='B'&&prefs.meaning('K',InTown)!='B',"Restore the keys");key(Key::Escape);return;
+      default:require(overlay==Overlay::None,"Close the settings");smokeComplete=true;return;
+    }
   }
   if((!frame&&session.settings.muster&&!viewControl.active()&&
       (session.mode==Mode::Local||session.mode==Mode::Host))||smokeBefore==-15){
@@ -88,7 +136,7 @@ void Council::smoke(HWND window,int frame){
       require(localRivals==3,"Two teams of two");
       click(297,y+655);return;
     }
-    if(session.paused){key(VK_SPACE);smokeBefore=-15;return;}
+    if(session.paused){key(Key::Space);smokeBefore=-15;return;}
     if(smokeActor==0){
       smokeBefore=-15;
       require(world().config.muster&&world().tick>=Community::day*12,"Muster warm start");
@@ -97,20 +145,20 @@ void Council::smoke(HWND window,int frame){
               "Groups for infantry, archers and the whole army");
       require(selected==controlGroups[0]&&formationVisible(),"Player can command deployed soldiers");
       smokeActor=1;
-      SendMessageW(window,WM_SYSKEYDOWN,'3',1<<29);SendMessageW(window,WM_SYSKEYUP,'3',1<<29);return;
+      surface.send(Signal::AltDown,'3');surface.send(Signal::AltUp,'3');return;
     }
     if(smokeActor==1){
       require(selected==controlGroups[2],"Select deployed archers");
       for(auto id:selected)require(world().objects[id].kind==Kind::Bowman,"Mixed archer group");
-      key(VK_F4);smokeActor=2;return;
+      key(Key::F4);smokeActor=2;return;
     }
     if(smokeActor==2){
       require(side().formation==Formation::Loose,"Set formation in the field");
-      SendMessageW(window,WM_SYSKEYDOWN,'1',1<<29);SendMessageW(window,WM_SYSKEYUP,'1',1<<29);smokeActor=3;return;
+      surface.send(Signal::AltDown,'1');surface.send(Signal::AltUp,'1');smokeActor=3;return;
     }
     if(smokeActor==3){
       require(selected==controlGroups[0],"Return to entire field army");
-      key(VK_HOME);smokeActor=4;return;
+      key(Key::Home);smokeActor=4;return;
     }
     require(distance({float(screen.cam.target[0]),float(screen.cam.target[2])},side().capital)<2,
             "Return to town after mobilisation");
@@ -123,7 +171,7 @@ void Council::smoke(HWND window,int frame){
     auto& s=session.settings;
     if(!frame){
       smokeBefore=-7;smokeHouse=!host&&!localSetup;
-      if(smokeHouse){click(464,y+288);return;}
+      if(smokeHouse){press("Local game");return;}
     }
     frame-=smokeHouse;
     if(!frame){require(host||localSetup,"Local game options");click(392,row+42);return;}
@@ -143,12 +191,13 @@ void Council::smoke(HWND window,int frame){
     }
     if(frame==7){require(localRivals==2,"Two local rivals");click(269,y+605);return;}
     if(frame==8){require(localRivals==1,"One local rival");click(392,y+605);return;}
-    if(frame==9){require(localRivals==3,"Three local rivals");click(290,y+660);return;}
+    if(frame==9){require(localRivals==3&&rivalLevel()==Seat::Normal,"Three local rivals");click(508,y+605);return;}
+    if(frame==10){require(rivalLevel()==Seat::Hard,"Hard rivals");click(290,y+660);return;}
     require(playing()&&world().config.map==Map::Frontier&&world().config.limit==200&&
             world().config.count()==players,"Four-town Frontier start");
     for(int i=1;i<players;++i){
       const auto& seat=world().config.slots[i];
-      require(seat.seat==Seat::Normal&&seat.team==(s.slots[0].team+i)%players,"Independent rival town");
+      require(seat.seat==Seat::Hard&&seat.team==(s.slots[0].team+i)%players,"Independent rival town");
     }
     smokeComplete=true;return;
   }
@@ -167,10 +216,10 @@ void Council::smoke(HWND window,int frame){
     require(e.resident==smokeActor&&(e.active()||e.stage==ErrandStage::Paid),"Volunteer as the controlled worker");
     if(frame==6){
       require(e.active()&&e.reserved()&&errandTarget(),"Fund and mark a first-person request");
-      SendMessageW(window,WM_KEYDOWN,'E',0);return;
+      surface.send(Signal::KeyDown,'E');return;
     }
     if(e.stage==ErrandStage::Paid){
-      SendMessageW(window,WM_KEYUP,'E',0);
+      surface.send(Signal::KeyUp,'E');
       require(e.progress==e.goal&&!e.reserved()&&town().find(smokeActor)->earned>=smokeHouse+e.reward,
               "Complete construction and pay the family");
       require(std::ranges::count_if(town().history,[&](const Statement& h){
@@ -186,35 +235,35 @@ void Council::smoke(HWND window,int frame){
     if(!frame){
       smokeBefore=-4;
       smokeActor=screen.subject;
-      if(session.paused)key(VK_SPACE);
+      if(session.paused)key(Key::Space);
       smokeHouse=int(screen.lens.yaw*10000);
     }
     const auto& u=world().objects[smokeActor];
     const auto& state=town().control;
     const bool canFight=u.kind!=Kind::Trader&&!u.load;
     const bool bow=u.kind==Kind::Bowman;
-    auto send=[&](UINT event,WPARAM code=0){SendMessageW(window,event,code,0);};
+    auto send=[&](Signal event,int code=0){surface.send(event,code);};
     switch(frame){
-      case 0:send(WM_KEYDOWN,'W');send(WM_KEYDOWN,VK_SHIFT);break;
-      case 1:input({WM_INPUT,0,{37,4}});break;
+      case 0:send(Signal::KeyDown,'W');send(Signal::KeyDown,Key::Shift);break;
+      case 1:input({Signal::Look,0,{37,4}});break;
       case 15:
         require(int(screen.lens.yaw*10000)!=smokeHouse,"First-person aim");
         require(!canFight||state.stamina<drive::full,"Sprint stamina");
-        send(WM_KEYUP,'W');send(WM_KEYUP,VK_SHIFT);break;
-      case 21:send(WM_RBUTTONDOWN);break;
+        send(Signal::KeyUp,'W');send(Signal::KeyUp,Key::Shift);break;
+      case 21:send(Signal::RightDown);break;
       case 41:
         require(!canFight||bow||u.stance==Stance::Guard,"Block");
-        send(WM_RBUTTONUP);break;
-      case 48:send(WM_LBUTTONDOWN);break;
+        send(Signal::RightUp);break;
+      case 48:send(Signal::LeftDown);break;
       case 104:
         require(!canFight||u.stance==Stance::WindUp,"Charge or bow draw");
-        send(WM_LBUTTONUP);break;
+        send(Signal::LeftUp);break;
       case 110:
         require(!canFight||u.stance==(bow?Stance::Loose:Stance::Power),"Release");
         break;
       // Step off the line of flight to see the lodged shaft side-on.
-      case 121:if(bow)send(WM_KEYDOWN,'A');break;
-      case 134:if(bow)send(WM_KEYUP,'A');break;
+      case 121:if(bow)send(Signal::KeyDown,'A');break;
+      case 134:if(bow)send(Signal::KeyUp,'A');break;
       case 168:key('V');break;
       case 174:
         require(!viewControl.active()&&!state.resident,"Return to strategy camera");
@@ -222,7 +271,7 @@ void Council::smoke(HWND window,int frame){
       case 176:
         require(page==Page::Residents&&person()&&person()->id==smokeActor,"Lost resident selection");
         if(hud){
-          // Exercise the visible control through Win32 even if its row moves.
+          // Exercise the visible control through the window even if its row moves.
           const auto b=std::ranges::find_if(hits,[](const Hit& h){
             return h.action&&h.label.starts_with("First person");
           });
@@ -233,19 +282,19 @@ void Council::smoke(HWND window,int frame){
         break;
       case 182:
         require(screen.subject==smokeActor,"Resident button");
-        key(VK_SPACE);break;
+        key(Key::Space);break;
       case 184:
         require(session.paused,"Pause in first person");
-        key(VK_ESCAPE);break;
+        key(Key::Escape);break;
       case 188:
         require(!viewControl.active(),"Exit during pause");
-        key(VK_SPACE);break;
+        key(Key::Space);break;
       case 193:
         require(!session.paused&&!state.resident,"Resume after pause");
         key('V');break;
       case 199:
         require(screen.subject==smokeActor,"First-person shortcut");
-        send(WM_KILLFOCUS);break;
+        send(Signal::FocusLost);break;
       case 205:
         require(!state.resident&&!viewControl.active(),"Lost focus still controlling");
         key('V');break;
@@ -327,8 +376,8 @@ void Council::smoke(HWND window,int frame){
       require(e.serial==smokeHouse&&e.stage==ErrandStage::Offered,"Locate without accepting");
       require(page==Page::Town&&hud&&!bag.menu.active(),"Town errand shortcut available");
       key('J');
-      require(std::ranges::any_of(events,[](const Input& eKey){return eKey.event==WM_KEYDOWN&&eKey.key=='J';}),
-              "Win32 did not queue the errand key");
+      require(std::ranges::any_of(events,[](const Input& eKey){return eKey.event==Signal::KeyDown&&eKey.key=='J';}),
+              "The window did not queue the errand key");
       return;
     }
     if(frame==2){
@@ -346,7 +395,7 @@ void Council::smoke(HWND window,int frame){
   }
   if(playing()&&((page==Page::Watch&&!roster&&!frame)||smokeBefore==-9)){
     const auto& orders=town().watch;
-    if(!frame){smokeBefore=-9;SendMessageW(window,WM_KEYDOWN,VK_SHIFT,0);}
+    if(!frame){smokeBefore=-9;surface.send(Signal::KeyDown,Key::Shift);}
     if(frame<8){require(orders.guards==frame*5,"Guard increments of five");click(376,339);return;}
     if(frame<12){
       require(orders.guards==40&&orders.archers==(frame-8)*5,"Archer increments of five");
@@ -355,7 +404,7 @@ void Council::smoke(HWND window,int frame){
     if(frame==12){require(orders.guards==40&&orders.archers==20,"Large watch order");click(276,339);return;}
     if(frame==13){
       require(orders.guards==35,"Lower watch minimum by five");
-      click(376,339);SendMessageW(window,WM_KEYUP,VK_SHIFT,0);return;
+      click(376,339);surface.send(Signal::KeyUp,Key::Shift);return;
     }
     require(orders.guards==40&&orders.archers==20,"Restore watch order");
     smokeComplete=true;return;
@@ -368,11 +417,11 @@ void Council::smoke(HWND window,int frame){
       for(int id:selected)require(canCommand(id),"Watch selection must exclude envoys and couriers");
       click(box.x+165,box.y+53);return;
     }
-    if(frame==2){require(side().formation==Formation::Column,"Column formation");key(VK_F3);return;}
+    if(frame==2){require(side().formation==Formation::Column,"Column formation");key(Key::F3);return;}
     if(frame==3){require(side().formation==Formation::Square,"Square shortcut");click(box.x+165,box.y+96);return;}
-    if(frame==4){require(side().formation==Formation::Loose,"Loose formation");key(VK_F1);return;}
-    auto save=[&](WPARAM digit){
-      SendMessageW(window,WM_KEYDOWN,VK_CONTROL,0);key(digit);SendMessageW(window,WM_KEYUP,VK_CONTROL,0);
+    if(frame==4){require(side().formation==Formation::Loose,"Loose formation");key(Key::F1);return;}
+    auto save=[&](int digit){
+      surface.send(Signal::KeyDown,Key::Control);key(digit);surface.send(Signal::KeyUp,Key::Control);
     };
     auto clearSelection=[&]{
       for(float z=148;z<g.height-170;z+=30)for(float x=455;x<g.width-275;x+=30){
@@ -401,7 +450,7 @@ void Council::smoke(HWND window,int frame){
     if(frame==11){require(page==Page::Town,"Plain number opens town");clearSelection();return;}
     if(frame==12){
       require(selected.empty(),"Clear military selection");
-      SendMessageW(window,WM_SYSKEYDOWN,'1',1<<29);SendMessageW(window,WM_SYSKEYUP,'1',1<<29);
+      surface.send(Signal::AltDown,'1');surface.send(Signal::AltUp,'1');
       return;
     }
     if(frame==13){
@@ -461,7 +510,7 @@ void Council::smoke(HWND window,int frame){
     if(frame==5){require(page==Page::War,"Roster to war council");key('G');return;}
     if(frame==6){
       require(page==Page::Watch&&!roster,"Return to watch orders");
-      SendMessageW(window,WM_KEYDOWN,VK_SHIFT,0);key('G');SendMessageW(window,WM_KEYUP,VK_SHIFT,0);
+      surface.send(Signal::KeyDown,Key::Shift);key('G');surface.send(Signal::KeyUp,Key::Shift);
       return;
     }
     if(frame==7){require(page==Page::War,"War council shortcut");click(285,390);return;}
@@ -478,10 +527,10 @@ void Council::smoke(HWND window,int frame){
     require(m.automatic,"Automatic shipments");smokeComplete=true;return;
   }
   if(playing()&&page==Page::Projects&&(frame==0||smokeBefore<0)){
-    auto event=[&](UINT type,Point p){
-      SendMessageW(window,type,type==WM_LBUTTONUP?0:MK_LBUTTON,MAKELPARAM(int(p.x*g.scale),int(p.z*g.scale)));
+    auto event=[&](Signal type,Point p){
+      surface.send(type,type==Signal::LeftUp?0:Held::Left,pixels(p.x,p.z));
     };
-    if(frame==0){smokeBefore=-1;click(331,190);return;}
+    if(frame==0){smokeBefore=-1;press("Defence");return;}
     if(frame==1){require(projectGroup==2,"Defence projects");click(94,350);return;}
     if(frame==2){
       require(plan==Kind::Wall,"Wall tool");
@@ -491,11 +540,11 @@ void Council::smoke(HWND window,int frame){
         bool clear=line.sections==3;
         for(int i=0;i<line.sections;++i)clear&=world().canPlace(session.local,Kind::Wall,line.at(i));
         if(!clear)continue;
-        event(WM_LBUTTONDOWN,a);event(WM_MOUSEMOVE,b);return;
+        event(Signal::LeftDown,a);event(Signal::Move,b);return;
       }
       require(false,"No visible site for a short wall");
     }
-    if(frame==3){require(drag,"Wall drag");event(WM_LBUTTONUP,mouse);return;}
+    if(frame==3){require(drag,"Wall drag");event(Signal::LeftUp,mouse);return;}
     require(!town().plans.empty()&&town().plans.front().kind==Kind::Wall&&town().plans.front().sections==3,"Wall line input");
     smokeComplete=true;return;
   }
@@ -567,26 +616,26 @@ void Council::smoke(HWND window,int frame){
     case 8:require(follow,"Follow resident");click(225,643);break;
     case 9:require(person()->freeUntil>world().tick,"Time off");key('5');break;
     case 10:click(142,225);break;
-    case 11:require(plan==Kind::House,"Building tool");key(VK_ESCAPE);break;
-    case 12:require(plan==Kind::Count,"Cancel placement");key(VK_SPACE);break;
-    case 13:require(session.paused,"Host pause");key(VK_SPACE);key('6');break;
-    case 14:require(!session.paused&&page==Page::Accounts,"Resume and inspect accounts");key(VK_TAB);break;
-    case 15:require(!hud,"Toggle town interface");key(VK_TAB);key(VK_HOME);break;
+    case 11:require(plan==Kind::House,"Building tool");key(Key::Escape);break;
+    case 12:require(plan==Kind::Count,"Cancel placement");key(Key::Space);break;
+    case 13:require(session.paused,"Host pause");key(Key::Space);key('6');break;
+    case 14:require(!session.paused&&page==Page::Accounts,"Resume and inspect accounts");key(Key::Tab);break;
+    case 15:require(!hud,"Toggle town interface");key(Key::Tab);key(Key::Home);break;
     case 16:require(hud&&!follow,"Recenter camera");key('I');break;
     case 17:require(page==Page::Inventory,"Open inventory");context(121,400);break;
     case 18:require(bag.menu.good==Resource::Food,"Right-click item");click(661,bag.popover.y+106);break;
-    case 19:require(bag.menu.quantity==2,"Select quantity");key(VK_ESCAPE);break;
+    case 19:require(bag.menu.quantity==2,"Select quantity");key(Key::Escape);break;
     case 20:require(!bag.menu.active()&&page==Page::Inventory,"Dismiss without ordering");click(201,191);break;
     case 21:require(bag.store==Store::Personal,"Personal belongings");context(145,462);break;
     case 22:require(bag.menu.serial>0&&bag.menu.good==Resource::Shirt,"Inspect fitted shirt");click(577,bag.popover.y+317);break;
     case 23:require(page==Page::Clothing&&draft.slot==people::Slot::Shirt,"Choose garment");click(377,400);break;
     case 24:click(104,718);break;
     case 25:require(person()->preferenceOrder==draft,"Tailor preference");key('L');break;
-    case 26:require(page==Page::Skills,"Life Skills");key('I');break;
+    case 26:require(page==Page::Skills,"Life skills");key('I');break;
     case 27:click(91,193);break;
     case 28:context(172,402);break;
     case 29:require(bag.menu.good==Resource::Food,"Town stores");break;
-    case 30:key(VK_ESCAPE);key('G');break;
+    case 30:key(Key::Escape);key('G');break;
     case 31:require(page==Page::Watch&&!roster,"Open town watch");click(376,339);break;
     case 32:require(town().watch.guards==1,"Guard staffing");click(376,390);break;
     case 33:require(town().watch.archers==1,"Archer staffing");click(308,258);break;

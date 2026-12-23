@@ -40,7 +40,7 @@ bool firstBelow(const Missile &shot, float top, float &near, float far) {
 bool clipCover(const Object &wall, Point a, Point delta, const Missile *arrow, float begin, float &first) {
   if (!wall.hasCover())
     return false;
-  const Point facing{std::sin(wall.angle), std::cos(wall.angle)};
+  const Point facing{steady::sin(wall.angle), steady::cos(wall.angle)};
   const Point along = right(facing);
   auto panel = [&](Point centre, Point axis, float width) {
     float near = begin, far = first;
@@ -62,7 +62,7 @@ bool clipCover(const Object &wall, Point a, Point delta, const Missile *arrow, f
   bool hit = false;
   for (float side : {-1.f, 1.f}) {
     Point hinge = wall.p + along * (side * Object::hinge);
-    Point axis = along * (-side * std::cos(angle)) - facing * std::sin(angle);
+    Point axis = along * (-side * steady::cos(angle)) - facing * steady::sin(angle);
     hit |= panel(hinge + axis * .80f, axis, .93f);
   }
   return hit;
@@ -161,8 +161,8 @@ bool World::arrowImpact(Missile &shot, float begin, float end, Community *host) 
       return;
     Point p = shot.a + delta * first;
     const float vertical = shot.endHeight - shot.startHeight + shot.bowArc() * (1 - 2 * first);
-    shafts.push_back({tick, surface, p, shot.bowHeight(first), std::atan2(delta.x, delta.z),
-                      std::atan2(vertical, std::sqrt(delta.sq()))});
+    shafts.push_back({tick, surface, p, shot.bowHeight(first), steady::atan2(delta.x, delta.z),
+                      steady::atan2(vertical, std::sqrt(delta.sq()))});
   };
   auto groundHit = [&](float time) {
     Point p = shot.a + delta * time;

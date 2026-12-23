@@ -19,8 +19,9 @@ void Council::eyeHud() {
   const bool stone = u.throwing();
   const bool ranged = bow || stone;
   const bool soldier = military(u.kind) || u.levy || u.arms.weapon != Resource::Count;
-  auto title = [&](float x, float at, std::string_view text, Colour c, Font font = Font::Bold,
+  auto title = [&](float x, float at, std::string_view words, Colour c, Font font = Font::Bold,
                    float opacity = 1) {
+    const auto text = spelt(words);
     g.text(x + 1, at + 2, text, 0x050607, font, Aln::Middle, 0, opacity * .92f);
     g.text(x, at, text, c, font, Aln::Middle, 0, opacity);
   };
@@ -46,7 +47,7 @@ void Council::eyeHud() {
     bar(mid - 232, low - 26, 206, float(u.hp) / u.maxHp, 0x842e27, 0xe67751, true);
     bar(mid + 26, low - 26, 206, float(state.stamina) / drive::full, 0x326952, 0x86cd99);
     title(mid, low - 48, residentName(u.id), cream, Font::Bold);
-    title(mid, low + 11, session.paused ? "Town paused" : "E   Step outside         V   Town view", gold,
+    title(mid, low + 11, session.paused ? "Town paused" : "[E]   Step outside         [V]   Town view", gold,
           Font::Button);
     return;
   }
@@ -142,12 +143,12 @@ void Council::eyeHud() {
     for (const auto &a : card.actions) {
       if (!a.key)
         continue;
-      g.text(left, top + 79, std::string_view(&a.key, 1), gold, Font::Bold);
+      g.text(left, top + 79, spelt(format("[{}]", a.key)), gold, Font::Bold);
       g.text(left + 18, top + 79, a.label, cream, Font::Label);
       left += 42 + g.length(a.label, Font::Label);
     }
-    const auto help = card.count > 1 ? format("Wheel   {} / {}       R   Close", card.index + 1, card.count)
-                                     : "R   Close";
+    const auto help = card.count > 1 ? format("Wheel   {} / {}       [R]   Close", card.index + 1, card.count)
+                                     : "[R]   Close";
     const bool moved = recent && state.result == Result::Exchanged;
     title(mid, top + 101, moved ? "Transferred" : help, moved ? green : muted, Font::Tiny);
   } else if (session.paused)
@@ -163,10 +164,10 @@ void Council::eyeHud() {
   else if (recent && state.result == Result::Dispatched)
     prompt.caption = "Cart loaded";
   else if (recent && state.result == Result::NoShipment)
-    prompt = {"No shipment for this resident", "R   Market and freight"};
+    prompt = {"No shipment for this resident", "[R]   Market and freight"};
   else if (recent && state.result == Result::Parry)
     prompt.caption = u.arms.weapon == Resource::Sword && w.tick - u.parrying <= 7
-                         ? "Parried    /    Q   Riposte" : "Parried";
+                         ? "Parried    /    [Q]   Riposte" : "Parried";
   else if (recent && state.result == Result::Deflected)
     prompt.caption = "Deflected";
   else if (recent && state.result == Result::Delivered)
@@ -179,12 +180,14 @@ void Council::eyeHud() {
     const auto aimed = focusAt(w, u, lens.yaw, lens.pitch, 3.f);
     prompt = handPrompt(w, town(), u, aimed);
     if (!town().hero.outlaw && recent && state.result == Result::Unavailable && aimed.ready() &&
-        prompt.caption.starts_with("Hold E"))
+        prompt.caption.starts_with("Hold [E]"))
       prompt.caption = "No funded work available here";
     if (recent && state.result == Result::Unavailable && !aimed.site)
       prompt.caption = "Move closer and face the work site";
   }
   if (!prompt.caption.empty()) {
+    prompt.caption = spelt(prompt.caption);
+    prompt.hint = spelt(prompt.hint);
     const float width =
         std::max(g.length(prompt.caption, Font::Bold), g.length(prompt.hint, Font::Label)) + 48;
     const float at = y + (strength == 1 ? std::min(142.f, g.height * .19f) : 61.f);
@@ -221,15 +224,15 @@ void Council::eyeHud() {
         u.load ? format("{} {}   /   {}", u.load, name(u.cargo), town().hero.outlaw?"Spoils":goodsOwner(r)) : equipment,
         cream, Font::Bold);
   if (viewControl.elapsed() < 9.f) {
-    std::string_view action = delivery ? "Follow the gold marker    /    E   Deliver"
+    std::string_view action = delivery ? "Follow the gold marker    /    [E]   Deliver"
                               : bow    ? "Hold to draw    /    Right click to lower"
                               : stone  ? "Click to throw    /    Hold for distance    /    Right click to lower"
                               : u.arms.weapon == Resource::Sword
-                                  ? "Click   Cut    /    Hold   Power    /    Q   Thrust    /    Right click   Guard"
+                                  ? "Click   Cut    /    Hold   Power    /    [Q]   Thrust    /    Right click   Guard"
                               : soldier
                                   ? "Click to strike    /    Hold for power    /    Right click to block"
-                                  : "E   Town work    /    F   Private    /    R   Inspect";
-    title(mid, g.height - 18, format("Shift   Run       {}       V   {}", action,heroMode()?"Map":"Town"), cream, Font::Tiny,
+                                  : "[E]   Town work    /    [F]   Private    /    [R]   Inspect";
+    title(mid, g.height - 18, format("[Shift]   Run       {}       [V]   {}", action,heroMode()?"Map":"Town"), cream, Font::Tiny,
           1 - ease((viewControl.elapsed() - 7.f) / 2));
   }
 }

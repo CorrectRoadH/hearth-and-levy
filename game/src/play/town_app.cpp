@@ -3,15 +3,20 @@
 #include "handoff.hpp"
 #include "daylight.hpp"
 #include "council.hpp"
+#include "display.hpp"
+#include "loading.hpp"
 #include "map_surface.hpp"
 #include "game_link.hpp"
 #include "rts/woodland.hpp"
 #include "rts/session.hpp"
 #include "base/check.hpp"
+#include "platform/log.hpp"
+#include "platform/system.hpp"
 #include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <memory>
 #include <thread>
 
 namespace battle::rts {
@@ -21,14 +26,16 @@ using game::check;
 struct Options {
   Screen screen;
   Settings settings;
-  bool mcp=false,smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
-  std::string join,shot,review,panel="none",name="Player";
+  bool mcp=false,hidden=false,validate=false,smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
+  std::string join,shot,review,panel="none",name,card,data;
+  int detail=0;
   int port=gamePort,samples=-1,from=0,frames=0;
   float initialRate=0;
   bool loopback=false;
-  Faction faction=Faction::Medieval;
-  bool zoomChosen=false,headingChosen=false,panelChosen=false;
-  bool aim=false,first=false,look=false,depth=false;
+  Faction faction=Faction::Count;
+  Seat level=Seat::Count;
+  bool zoomChosen=false,headingChosen=false,panelChosen=false,sizeChosen=false;
+  bool aim=false,first=false,look=false,depth=false,seedChosen=false;
   int sequence=-1;
   Kind role=Kind::Count;
   LeadershipStyle leader=LeadershipStyle::Count;
@@ -37,18 +44,23 @@ struct Options {
   int tax=0;
   Point angles{};
   Point at{};
+  bool interactive()const{return smoke||(shot.empty()&&!frames);}
   Options(int argc,char** argv){
     screen.cam.heading=1;screen.cam.view_height=23.f;
     bool explicitLimit=false;
     int rivals=0;
     Faction firstRival=Faction::Count;
-    for(int i=1;i<argc;i++){
-      std::string_view arg=argv[i];
-      auto next=[&](){if(++i>=argc)throw std::runtime_error("Missing value");return std::string(argv[i]);};
+    std::string_view arg;
+    try{for(int i=1;i<argc;i++){
+      arg=argv[i];
+      auto next=[&](){if(++i>=argc)throw std::runtime_error(std::format("Add a value after {}",arg));return std::string(argv[i]);};
       if(arg=="--screen"){auto v=next();start=v=="town";}
       else if(arg=="--hero")settings.slots[0].hero=true;
-      else if(arg=="--size"){screen.w=std::stoi(next());screen.h=std::stoi(next());}
+      else if(arg=="--size"){screen.w=std::stoi(next());screen.h=std::stoi(next());sizeChosen=true;}
       else if(arg=="--spp")samples=std::stoi(next());
+      else if(arg=="--card")card=next();
+      else if(arg=="--detail")detail=std::stoi(next());
+      else if(arg=="--data")data=next();
       else if(arg=="--map"){
         const auto value=next();
         settings.muster=value=="muster";
@@ -65,6 +77,13 @@ struct Options {
           throw std::runtime_error("Choose one, two or three local rivals");
         rivals=value.front()-'0';
       }
+      else if(arg=="--level"){
+        const auto value=next();
+        if(value=="easy")level=Seat::Easy;
+        else if(value=="normal")level=Seat::Normal;
+        else if(value=="hard")level=Seat::Hard;
+        else throw std::runtime_error("Choose easy, normal or hard rivals");
+      }
       else if(arg=="--rival"){
         auto value=next();
         if(value=="medieval")firstRival=Faction::Medieval;
@@ -79,6 +98,7 @@ struct Options {
         settings.limit=std::stoi(value);explicitLimit=true;
       }
       else if(arg=="--seed"){
+        seedChosen=true;
         const auto value=next();
         auto result=std::from_chars(value.data(),value.data()+value.size(),settings.seed);
         if(result.ec!=std::errc{}||result.ptr!=value.data()+value.size())
@@ -158,18 +178,24 @@ struct Options {
       else if(arg=="--paused")paused=true;
       else if(arg=="--smoke")smoke=true;
       else if(arg=="--mcp")mcp=true;
+      else if(arg=="--hidden")hidden=true;
+      else if(arg=="--validate")validate=true;
       else if(arg=="--faction"){
         auto v=next();
         if(v!="medieval"&&v!="rome"&&v!="greek")
           throw std::runtime_error("Choose medieval, rome or greek for a human player");
         faction=v=="rome"?Faction::Rome:v=="greek"?Faction::Greek:Faction::Medieval;
-      }else throw std::runtime_error("Unknown town option "+std::string(arg));
-    }
+      }else throw std::runtime_error(std::format("Unknown option {}. Try --help",arg));
+    }}catch(const std::logic_error&){throw std::runtime_error(std::format("{} needs a number",arg));}
     if(!explicitLimit&&settings.map==Map::Frontier)settings.limit=200;
     if(start&&!host&&join.empty()&&(settings.muster||settings.map==Map::Estuary)&&!rivals)rivals=players-1;
     if(rivals){
       if(!start||host||!join.empty())throw std::runtime_error("--rivals needs a local game started with --screen town");
       configureLocalRivals(settings,rivals);
+    }
+    if(level!=Seat::Count){
+      if(host||!join.empty())throw std::runtime_error("Choose the level of each AI town in the host lobby");
+      for(auto& slot:settings.slots)if(slot.bot())slot.seat=level;
     }
     if(firstRival!=Faction::Count){
       if(host||!join.empty())throw std::runtime_error("Choose AI factions in the host lobby");
@@ -187,24 +213,26 @@ struct Options {
       throw std::runtime_error("--sequence needs --review and a start frame from 0 to 108 (135 for Hero)");
     if(!join.empty()&&initialRate)throw std::runtime_error("The host sets the match speed");
     if(loopback&&!host)throw std::runtime_error("--loopback requires --host");
+    if(hidden&&!mcp)throw std::runtime_error("--hidden needs --mcp to control the game");
     if(settings.slots[0].hero&&(leader!=LeadershipStyle::Count||delegateWar||first))
       throw std::runtime_error("Choose either --hero or a town opening");
     if(depth&&!first&&!settings.slots[0].hero)
       throw std::runtime_error("--depth requires the first-person camera");
     if(!review.empty()&&((!first&&!settings.slots[0].hero)||!smoke||!start||host||!join.empty()||paused))
       throw std::runtime_error("--review needs --screen town --smoke and --first-person or --hero in a running local town");
-    if(!settings.valid()||screen.w<640||screen.h<360||screen.w>7680||screen.h>4320||!std::isfinite(screen.cam.view_height)||
-       screen.cam.view_height<2||screen.cam.view_height>110||!std::isfinite(at.x)||!std::isfinite(at.z)||
-       std::abs(at.x)>edge||std::abs(at.z)>edge||frames<0||samples< -1||samples>64||
-       from<0||from>3600||name.empty()||name.size()>18||port<1||port>65535||(host&&!join.empty()))
-      throw std::runtime_error("Invalid town option");
+    const auto demand=[](bool fine,const char* rule){if(!fine)throw std::runtime_error(rule);};
+    demand(!host||join.empty(),"Choose either --host or --join");
+    demand(screen.w>=640&&screen.h>=360&&screen.w<=7680&&screen.h<=4320,"Use a window size from 640 360 to 7680 4320");
+    demand(samples>=-1&&samples<=64,"Use up to 64 light rays per pixel");
+    demand(!detail||(detail>=50&&detail<=100),"Use a rendering resolution from 50 to 100 percent");
+    demand(port>=1&&port<=65535,"Use a port from 1 to 65535");
+    demand(name.size()<=18,"Use a name of up to 18 characters");
+    demand(settings.valid(),"These rules do not make a match. Check the limits for skills, ranks and inheritance");
+    demand(from>=0&&from<=3600,"Use a start time of up to 3600 seconds");
+    demand(frames>=0&&screen.cam.view_height>=2&&screen.cam.view_height<=110&&std::abs(at.x)<=edge&&std::abs(at.z)<=edge,
+           "A camera or measuring option is out of range");
   }
 };
-std::filesystem::path assets(){
-  wchar_t path[32768]{};
-  GetModuleFileNameW(nullptr,path,32768);
-  return std::filesystem::path(path).parent_path()/"art";
-}
 void capture(iso_engine* engine,const Screen& s,const std::string& file){
   std::vector<uint8_t> image(size_t(s.w)*s.h*4);
   check(iso_read_pixels(engine,image.data(),image.size()));
@@ -245,45 +273,83 @@ void backdrop(World& w){
   w.spawn(Berries,-1,{-3.1f,1.24f});
   w.spawn(Berries,-1,{3.5f,-.85f});
 }
-}
-int playTown(int argc,char** argv){
-  Options o(argc,argv);
+struct Closed {};  // while the town was still being prepared
+
+int run(Options& o,const std::filesystem::path& folder){
   auto& s=o.screen;
-  bool interactive=o.smoke||(o.shot.empty()&&!o.frames);
-  HWND window=interactive?windowFor(s,o.smoke):nullptr;
-  if(window)SetWindowTextW(window,L"Hearth & Levy  |  Preparing the town");
+  const bool interactive=o.interactive(),player=interactive&&!o.smoke;
+  // Checks and pictures come out the same for everyone. Only a person's
+  // own start, or a folder named on purpose, brings in saved choices.
+  const auto choices=folder.empty()?folder:folder/"settings.ini";
+  auto prefs=Preferences::read(choices);
+  std::error_code error;
+  const bool firstStart=player&&!choices.empty()&&!std::filesystem::exists(choices,error)&&!o.detail&&o.samples<0;
+  if(!o.card.empty())prefs.card=o.card;
+  if(o.detail)prefs.detail=o.detail;
+  if(!o.name.empty())prefs.name=o.name;
+  if(o.faction!=Faction::Count)prefs.faction=int(o.faction);
+  if(o.level!=Seat::Count)prefs.rivals=int(o.level)-int(Seat::Easy);
+  if(o.sizeChosen)prefs.fullscreen=prefs.maximised=false;
+  // An assistant plays while its person looks at something else.
+  if(o.mcp)prefs.pauseAway=false;
+  std::unique_ptr<Window> window;
+  if(interactive){
+    Window::Options want{s.w,s.h,o.smoke||o.hidden};
+    if(player&&!o.sizeChosen&&!o.hidden)want={prefs.width,prefs.height,false,prefs.fullscreen,prefs.maximised};
+    window=std::make_unique<Window>(want);
+    window->title("Hearth & Levy  |  Preparing the town");
+    s.w=window->size().w;s.h=window->size().h;
+  }
   auto begin=Clock::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
   if(interactive||o.first||o.settings.slots[0].hero)d.flags=ISO_ENGINE_PERSPECTIVE_PLANTS;
-  d.width=s.w;d.height=s.h;d.window=window;
+  if(o.validate)d.flags|=ISO_ENGINE_VALIDATE;
+  d.width=s.w;d.height=s.h;d.window=window?window->surface():nullptr;
   d.log=[](void*,iso_log_level level,const char* text){
+    platform::note(text);
     if(level!=ISO_LOG_INFO||std::string_view(text).find("threads")!=std::string_view::npos)std::fprintf(stderr,"%s\n",text);
   };
+  d.card=prefs.card.c_str();
   iso_engine* engine=nullptr;
   check(iso_engine_create(&d,&engine));
   const std::unique_ptr<iso_engine,decltype(&iso_engine_destroy)> owner(engine,iso_engine_destroy);
   iso_engine_info info=ISO_INIT(iso_engine_info);
   check(iso_engine_get_info(engine,&info));
+  check(iso_engine_set_detail(engine,prefs.detail/100.f));
   if((o.first||o.settings.slots[0].hero)&&!info.hardware_rays)
     throw std::runtime_error("First-person mode requires hardware ray tracing");
-  Actors scene(assets(),info.hardware_rays,true);
+  Actors scene(platform::installDirectory()/"art",info.hardware_rays,true);
   Daylight daylight;
-  scene.samples=o.samples<0?(info.hardware_rays?2:0):o.samples;
+  const auto rays=[&](int wanted){return unsigned(o.samples>=0?o.samples:info.hardware_rays?wanted:0);};
   iso_frame frame=ISO_INIT(iso_frame);
   frame.camera=s.cam;frame.sun_elevation=.66f;frame.sun_azimuth=-2.19f;
-  Landscape land(engine,frame,[]{pump();if(!open)throw std::runtime_error("Closed during load");});
+  std::optional<LoadingScreen> curtain;
+  if(window)curtain.emplace();
+  Landscape land(engine,frame,[&](float share){
+    pump();
+    if(!open)throw Closed{};
+    events.clear();
+    if(!curtain)return;
+    if(const auto area=window->size();area.w>0&&area.h>0&&(s.w!=area.w||s.h!=area.h)){
+      s.w=area.w;s.h=area.h;
+      check(iso_engine_resize(engine,s.w,s.h));
+    }
+    frame.overlay=curtain->draw(s,share);
+  });
+  frame.overlay=nullptr;
+  curtain.reset();
   Woodland wood(land);
   Session session;
   session.settings=o.settings;
-  session.settings.slots[0].name=o.name;
-  session.settings.slots[0].faction=o.faction;
+  session.settings.slots[0].name=prefs.name;
+  session.settings.slots[0].faction=Faction(prefs.faction);
   Settings quiet;
   quiet.fog=false;
   World lobby(quiet,backdrop);
   if(o.host){
     session.settings.slots[1].seat=Seat::Open;
     session.host(o.port,o.smoke||o.loopback);
-  }else if(!o.join.empty())session.join(o.join,o.name,o.faction);
+  }else if(!o.join.empty())session.join(o.join,prefs.name,Faction(prefs.faction));
   else if(o.start){
     if(!session.start())throw std::runtime_error(session.status);
     if(o.delegateWar)session.command({Verb::War,int(WarOrder::Delegate)});
@@ -319,16 +385,34 @@ int playTown(int argc,char** argv){
     }
     if(o.paused&&!o.first&&!o.settings.slots[0].hero)session.pause(true);
   }
-  if(window)SetWindowTextW(window,L"Hearth & Levy  |  Town");
-  std::printf("Town ready in %.2f s\n",std::chrono::duration<double>(Clock::now()-begin).count());
+  if(window)window->title("Hearth & Levy");
+  const auto loading=std::chrono::duration<double>(Clock::now()-begin).count();
+  std::printf("Town ready in %.2f s\n",loading);
   std::fflush(stdout);
+  platform::note(std::format("Ready after {:.1f} s",loading));
   GameLink link(o.mcp);
   Handoff camera;
   const bool reviewClock=o.smoke&&(o.first||o.settings.slots[0].hero);
-  Council council(session,s,o.hud,o.panel,assets()/"inventory.rgba");
-  council.viewControl.configure(o.smoke?nullptr:window,info.hardware_rays!=0);
-  unsigned overheadSamples=scene.samples;
+  Council council(session,s,prefs,o.hud,o.panel);
+  council.viewControl.configure(o.smoke||o.hidden?nullptr:window.get(),info.hardware_rays!=0);
+  council.machine={info.device,platform::systemName(),{},folder};
+  council.towns.open(folder.empty()?folder:folder/"saves");
+  council.newLand=player&&!o.mcp&&!o.seedChosen;
+  for(uint32_t i=0;const char* name=iso_engine_card(engine,i);++i)council.machine.cards.push_back(name);
+  std::optional<Display> display;
+  std::optional<QualityTrial> trial;
+  if(firstStart)trial.emplace(prefs);
   auto last=Clock::now();
+  if(player){
+    council.window=window.get();
+    display.emplace(*window,engine,prefs,choices);
+    // A host keeps the match going for everyone while dragging the window.
+    window->whileHeld([&,held=Clock::now()]()mutable{
+      const auto now=Clock::now();
+      session.update(std::min(std::chrono::duration<double>(now-held).count(),.05));
+      last=held=now;
+    });
+  }
   auto initial=s.cam;
   World* previous=nullptr;
   iso_crowd crowd{};
@@ -342,19 +426,19 @@ int playTown(int argc,char** argv){
     if(reviewClock)dt=1./60;
     last=now;
     if(interactive){
-      if(o.smoke&&frameId>=0)council.smoke(window,frameId);
+      if(o.smoke&&frameId>=0)council.smoke(*window,frameId);
       pump();
-      RECT box{};
-      GetClientRect(window,&box);
-      if(box.right>0&&box.bottom>0&&(s.w!=box.right||s.h!=box.bottom)){
-        s.w=box.right;s.h=box.bottom;
+      if(display)display->update();
+      const auto area=window->size();
+      if(area.w>0&&area.h>0&&(s.w!=area.w||s.h!=area.h)){
+        s.w=area.w;s.h=area.h;
         check(iso_engine_resize(engine,s.w,s.h));
       }
       for(auto& e:events)council.input(e);
       events.clear();
     }
     session.update(o.smoke&&!reviewClock?tickSeconds:dt);
-    if(window&&IsIconic(window)){
+    if(window&&window->minimised()){
       link.poll(council,nullptr);
       std::this_thread::sleep_for(std::chrono::milliseconds(12));
       continue;
@@ -400,13 +484,14 @@ int playTown(int argc,char** argv){
     float alpha=playing?session.alpha:1.f;
     const Point focus{float(s.cam.target[0]),float(s.cam.target[2])};
     s.cam.target[1]=playing?mapSurface(world.config,focus)+1.4f:heightAt(focus.x,focus.z)+1.83f;
-    auto picture=interactive&&playing?camera.frame(world,local,s,alpha,float(dt)):s;
+    auto picture=interactive&&playing&&!prefs.calm?camera.frame(world,local,s,alpha,float(dt)):s;
     if(picture.subject)land.focus(float(picture.lens.eye[0]),float(picture.lens.eye[2]));
     else land.focus(float(picture.cam.target[0]),float(picture.cam.target[2]));
     wood.update(world,alpha,local);
     frame.camera=picture.cam;
     frame.time=(world.tick+alpha)*tickSeconds;
-    scene.samples=picture.subject?(o.samples>0?unsigned(o.samples):3u):overheadSamples;
+    scene.samples=rays(picture.subject?prefs.eyeSamples:prefs.samples);
+    scene.dyes=prefs.distinct?distinctColours:colours;
     scene.draw(world,local,alpha,picture,council.selected,session.ledger());
     Architecture::draw(scene,world,local,picture,alpha);
     crowd=scene.finish();
@@ -419,6 +504,19 @@ int playTown(int argc,char** argv){
     check(iso_render(engine,&frame,nullptr));
     check(iso_get_stats(engine,&stats));
     link.poll(council,engine);
+    // Nobody can see or close a hidden game whose controller has gone.
+    if(o.hidden&&link.silence()>std::chrono::minutes(20)){
+      platform::note("Closing the hidden game after 20 minutes without a request");
+      break;
+    }
+    if(trial&&playing)trial.reset();
+    if(trial&&trial->judge(stats.gpu_milliseconds)){
+      const int level=std::max(prefs.quality(),0);
+      if(trial->lowered())session.message(std::format("Picture quality set to {} for this computer.",qualities[size_t(level)].name));
+      platform::note(std::format("Picture quality {}, {} %",qualities[size_t(level)].name,prefs.detail));
+      trial.reset();
+    }
+    if(display)display->pace();
     if(!o.review.empty()&&frameId>=0){
       constexpr int marks[]{0,14,40,58,76,93,104,109,116,122,128,139,164,175,181,186,204,216};
       const bool selected=o.sequence<0?std::ranges::find(marks,frameId)!=std::end(marks):
@@ -432,6 +530,7 @@ int playTown(int argc,char** argv){
     }
     if(o.smoke&&council.smokeComplete)break;
   }
+  if(player)council.keepTown();
   if(!o.shot.empty())capture(engine,s,o.shot);
   if(s.subject)std::printf("Hardware perspective, resident %d, eye %.2f %.2f %.2f, yaw %.1f pitch %.1f\n",
     s.subject,s.lens.eye[0],s.lens.eye[1],s.lens.eye[2],s.lens.yaw*180/pi,s.lens.pitch*180/pi);
@@ -445,5 +544,28 @@ int playTown(int argc,char** argv){
       session.world?session.world->tick:0,gpu.size(),wall*1000/gpu.size(),gpu[gpu.size()/2],gpu[gpu.size()*95/100]);
   }
   return 0;
+}
+}
+int playTown(int argc,char** argv){
+  Options o(argc,argv);
+  const bool person=o.interactive()&&!o.smoke&&!o.mcp;
+  const std::filesystem::path folder=!o.data.empty()?std::filesystem::path(o.data):person?platform::userDirectory():std::filesystem::path{};
+  if(!person)return run(o,folder);
+  if(!folder.empty()){
+    platform::beginLog(folder);
+    platform::catchCrashes(folder);
+  }
+  platform::note(std::format("Hearth & Levy " GAME_VERSION " on {}",platform::systemName()));
+  try{
+    const int code=run(o,folder);
+    platform::note("Closed");
+    return code;
+  }catch(const Closed&){
+    return 0;
+  }catch(const std::exception& error){
+    platform::note(error.what());
+    platform::alert("Hearth & Levy",std::format("Hearth & Levy has to stop.\n\n{}",error.what()));
+    throw;
+  }
 }
 } // namespace battle::rts

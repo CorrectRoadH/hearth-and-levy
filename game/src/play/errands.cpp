@@ -159,7 +159,7 @@ void Council::errandCard() {
             centre(world().objects[id].p);
           }
         },
-        format("Follow {}. Press V to step in. {}", who, errandHint()));
+        format("Follow {}. Press [V] to step in. {}", who, errandHint()));
   else if (offered)
     hit({42, 606, 232, 78}, [this, serial] { locateErrand(serial); }, errandHint());
   if (!openRequest) {
@@ -173,17 +173,17 @@ void Council::errandCard() {
   if (offered) {
     const bool funded = side().stock[3] >= e.reward;
     button(
-        {279, 613, 103, 30}, "Assign   J", [this, serial] { errandOrder(serial, 0); }, false,
+        {279, 613, 103, 30}, "Assign   [J]", [this, serial] { errandOrder(serial, 0); }, false,
         funded ? format("Assign an available {} and reserve {}. {}",
                         e.kind == ErrandKind::Escort ? "soldier" : "worker", pay, errandHint())
                : "The treasury cannot cover this bonus.",
         enabled && funded);
     button(
         {279, 649, 103, 28}, "Locate", [this, serial] { locateErrand(serial); }, false,
-        "Locate the work site. In first person, press J to volunteer.", known);
+        "Locate the work site. In first person, press [J] to volunteer.", known);
   } else {
     button(
-        {279, 613, 103, 30}, "Locate   J", [this, serial] { locateErrand(serial); }, false, errandHint(),
+        {279, 613, 103, 30}, "Locate   [J]", [this, serial] { locateErrand(serial); }, false, errandHint(),
         known);
     button(
         {279, 649, 103, 28}, "Cancel", [this, serial, id = e.resident] { errandOrder(serial, id, true); },
@@ -199,14 +199,14 @@ void Council::errandHud(const Resident &r, const Object &u) {
   const bool paid = e.stage == ErrandStage::Paid;
   const auto tint = paid || e.active() ? green : gold;
   const auto subtitle = offered && side().stock[3] < e.reward ? std::string("Waiting for treasury funds")
-                        : offered     ? format("J   Volunteer    /    {} for your family", coins(e.reward))
+                        : offered     ? format("[J]   Volunteer    /    {} for your family", coins(e.reward))
                         : paid        ? format("{} paid to your family", coins(e.reward))
                         : !e.active() ? std::string("No bonus paid")
                         : e.kind == ErrandKind::Escort ? std::string("Stay within 9 m through delivery")
                         : u.order.task == Task::Deposit
-                            ? std::string("Follow the marker. Press E to deliver.")
-                        : e.kind == ErrandKind::Supply ? std::string("Hold E to gather for the town")
-                                                       : std::string("Hold E at the marked site");
+                            ? std::string("Follow the marker. Press [E] to deliver.")
+                        : e.kind == ErrandKind::Supply ? std::string("Hold [E] to gather for the town")
+                                                       : std::string("Hold [E] at the marked site");
   const auto labelText = offered      ? "TOWN ERRAND"
                          : e.active() ? "YOUR ERRAND"
                          : paid       ? "ERRAND PAID"
@@ -218,6 +218,6 @@ void Council::errandHud(const Resident &r, const Object &u) {
   if (offered || e.active())
     g.text(319, 32+offset, format("{} s", timeLeft(e, world().tick)), cream, Font::Tiny, Aln::Right);
   g.text(36, 56+offset, fit(errandTitle(), 310), cream, Font::Bold);
-  g.text(36, 80+offset, subtitle, cream, Font::Tiny);
+  g.text(36, 80+offset, spelt(subtitle), cream, Font::Tiny);
 }
 } // namespace battle::rts

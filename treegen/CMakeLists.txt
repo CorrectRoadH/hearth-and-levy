@@ -1,7 +1,7 @@
 # TreeGen as a native library. It needs nothing but a C++ 23 compiler, and can be built on its own:
 #   cmake -S native/treegen -B native/build-treegen && cmake --build native/build-treegen --config Release
 cmake_minimum_required(VERSION 3.28)
-project(treegen VERSION 0.1.0 LANGUAGES C CXX)
+project(treegen VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

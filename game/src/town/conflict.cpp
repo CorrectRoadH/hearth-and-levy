@@ -120,8 +120,11 @@ int Community::visibleForces(int observer, int defendingTeam, Point centre, floa
 // observations of places, never handles into an unseen town's current ledger.
 void Community::observeStores(int player) {
   auto &sites = reports[player].stores;
+  // A computer town with designs on its neighbours does not forget where their halls stand.
+  const bool keen = w.config.slots[player].bot() && w.config.map != Map::Frontier;
   std::erase_if(sites, [&](const Report &s) {
-    return w.tick - s.seen >= 2 * day || w.sight[player].at(s.p) == 2 || !w.enemy(player, s.owner);
+    return (w.tick - s.seen >= 2 * day && !(keen && s.kind == Kind::Town)) || w.sight[player].at(s.p) == 2 ||
+           !w.enemy(player, s.owner);
   });
   for (int id : w.structures) {
     const auto &b = w.objects[id];
@@ -148,7 +151,8 @@ void Community::campaign(int player, TownView &t) {
     const auto &u = w.objects[r.id];
     if (r.post.duty == Duty::Expedition) {
       party.push_back(r.id);
-      overdue |= r.unpaidSince != 0 && c.reason!=Resource::Food;
+      // Late pay ends a march for supplies. Nobody turns back in sight of plunder.
+      overdue |= r.unpaidSince != 0 && c.reason != Resource::Food && !intel.storming && intel.coveted < 0;
     } else if (canServe(r, u, famine) && w.nearTown(player, u.p))
       available.push_back(r.id);
   }
@@ -169,21 +173,27 @@ void Community::campaign(int player, TownView &t) {
   if (c.stage == Recover) {
     if (w.tick < c.until)
       return;
+    // Rest after a march. A plan dropped on the way is soon taken up again.
+    const int pause = c.sent > 1 ? ambition(w.config.slots[player].seat).pause : 1;
     clearMotion(c);
     change(c, Peace, w.tick);
+    intel.restUntil = w.tick + pause * day;
+    intel.storming = false;
   }
   const int families = int(t.families.size());
   bool alarm = t.watch.alert(w.tick) || c.threatened();
+  if (w.config.slots[player].bot() && ramOf(player) && !c.declared() && w.tick - intel.ramSince > Ambition::patience * day)
+    retireRam(player);
   if (c.active()) {
     if (alarm) {
       recall(player, WarOutcome::Alarm);
       return;
     }
-    if (overdue || party.empty() || 2 * c.away <= c.sent) {
+    if (overdue || party.empty() || (!breaking(player) && (intel.storming ? 3 : 2) * c.away <= c.sent)) {
       recall(player, WarOutcome::Losses);
       return;
     }
-    if (!c.cause()->shortage()) {
+    if (!intel.storming && !c.cause()->shortage()) {
       if (!intel.quietSince)
         intel.quietSince = w.tick;
       if (w.tick - intel.quietSince >= tickRate * 4) {
@@ -199,7 +209,7 @@ void Community::campaign(int player, TownView &t) {
     if (c.stage == Muster) {
       if (w.tick < c.until)
         return;
-      change(c, March, w.tick, day);
+      change(c, March, w.tick, intel.storming ? 2 * day : day);
       w.apply(player, {Verb::AttackMove, 0, 0, c.objective, party});
       for (int id : party)
         w.objects[id].order.raid = true;
@@ -213,6 +223,10 @@ void Community::campaign(int player, TownView &t) {
         recall(player, WarOutcome::Outnumbered);
       else if (w.tick >= c.until)
         recall(player, WarOutcome::Timeout);
+      else if (intel.storming) {
+        if (!escortRam(player, party))
+          stormHall(player, party);
+      }
       else if (!intel.quietSince)
         takeStores(player, party);
       return;
@@ -282,12 +296,41 @@ void Community::campaign(int player, TownView &t) {
       bestScore = score;
     }
   }
+  // The town itself comes first for a council that is strong enough: half as
+  // many soldiers again as were seen there, with a ram or in great numbers.
+  int storming = 0;
+  if (const auto *hall = c.stage == Scout || alarm ? nullptr : assault(player, t)) {
+    const auto plan = ambition(w.config.slots[player].seat);
+    int ram = ramOf(player), spare = c.ready - c.reserve;
+    if (!ram && spare >= plan.escort && orderRam(player, available)) {
+      ram = ramOf(player);
+      c.ready = int(available.size());
+      spare = c.ready - c.reserve;
+    }
+    const bool built = w.valid(ram) && w.objects[ram].kind == Kind::Ram;
+    if (ram && !built) {
+      c.block = WarBlock::Troops;
+      return;
+    }
+    const int needed = std::max(plan.escort + (built ? 0 : Ambition::unaided), (3 * hall->defenders + 1) / 2);
+    if (spare >= needed) {
+      target = hall;
+      storming = needed;
+    } else if (w.tick < std::max(intel.restUntil, plan.storms * day) + Ambition::patience * day) {
+      // Better to wait for the ram and the last recruits than to waste the soldiers on a raid.
+      c.block = built ? WarBlock::Troops : WarBlock::Funds;
+      return;
+    }
+  }
+  intel.storming = storming > 0;
   const int previous = c.rival;
   c.rival = target ? target->owner : -1;
   c.site = target ? target->kind : Kind::Count;
   c.observed = target ? target->defenders : -1;
   // An estimate from a sighting is a floor, never a peek at today's roster.
   c.minimum = std::max(WarCouncil::minimumForce, (4 * c.observed + 4) / 5);
+  if (intel.coveted == item)
+    c.minimum = std::max({c.minimum, ambition(w.config.slots[player].seat).band, storming});
   if (target && intel.lostRival == c.rival && w.tick < intel.lostUntil)
     c.minimum = std::max(c.minimum, intel.regroup);
   c.minimum = std::min(c.minimum, w.config.limit);
@@ -345,7 +388,8 @@ void Community::campaign(int player, TownView &t) {
     return;
   }
   // Give a funded relief shipment time to finish before breaking the route.
-  bool enRoute = std::ranges::any_of(t.adults, [&](const Resident &r) {
+  const bool greedy = intel.coveted == item;
+  bool enRoute = !greedy && std::ranges::any_of(t.adults, [&](const Resident &r) {
     const auto &a = r.agreement;
     return r.job == Job::Trade && a.active() && a.good == c.reason &&
            (a.stage == Delivery::Import ||
@@ -355,7 +399,7 @@ void Community::campaign(int player, TownView &t) {
     c.block = WarBlock::Trade;
     return;
   }
-  auto order = t.market.request.quantity ? t.market.request : relief(player, t);
+  auto order = greedy ? TradeRequest{} : t.market.request.quantity ? t.market.request : relief(player, t);
   if (order.buy && order.good == c.reason && order.quantity) {
     if (!intel.tradeSince)
       intel.tradeSince = w.tick;
@@ -448,7 +492,7 @@ void Community::campaign(int player, TownView &t) {
   }
   int force = std::min({funding, int(available.size()) - c.reserve, maxSelection});
   if(force<c.minimum){c.block=WarBlock::Funds;return;}
-  if (raid) {
+  if (raid && !intel.storming) {
     force = std::min(force, raiders::expedition(c.minimum, c.cause()->shortage()));
     std::stable_partition(available.begin(), available.end(),infantry);
   }
@@ -459,8 +503,8 @@ void Community::campaign(int player, TownView &t) {
   c.ready -= int(available.size());
   c.sent = c.away = int(available.size());
   intel.quoteAtDeparture = t.market.listings[c.rival].serial;
-  towns[c.rival].war.incoming[player] = {c.reason, w.tick,
-                                         std::min(c.cause()->shortage(), WarCouncil::termsLimit)};
+  towns[c.rival].war.incoming[player] = {
+      c.reason, w.tick, intel.storming ? 0 : std::min(c.cause()->shortage(), WarCouncil::termsLimit)};
   // Close new offers and return any undelivered payment. A completed
   // exchange remains binding, even when its cart has yet to get home.
   for (int seat : {player, c.rival}) {
@@ -475,8 +519,9 @@ void Community::campaign(int player, TownView &t) {
     }
   }
   listings();
-  auto notice = w.config.slots[player].name + " declared war on " + w.config.slots[c.rival].name +
-                " over " + std::string(name(c.reason)) + ".";
+  auto notice = w.config.slots[player].name + (intel.storming ? " marches on " : " declared war on ") +
+                w.config.slots[c.rival].name +
+                (intel.storming ? std::string(" to take the town.") : " over " + std::string(name(c.reason)) + ".");
   w.notify(player, notice, c.objective);
   w.notify(c.rival, notice, c.objective);
   muster(player, available, side.capital + (c.objective - side.capital).unit() * 12.f);

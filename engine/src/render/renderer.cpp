@@ -86,7 +86,7 @@ Renderer::Renderer(Device& device, Frames& frames, Land& land)
 }
 
 // Screen-sized textures. History comes in pairs: one to read, one to write.
-void Renderer::resize(uint32_t width, uint32_t height) {
+void Renderer::resize(uint32_t width, uint32_t height, uint32_t shown_width, uint32_t shown_height) {
   width_ = width + 2 * guard;
   height_ = height + 2 * guard;
   previous_.reset();
@@ -109,7 +109,7 @@ void Renderer::resize(uint32_t width, uint32_t height) {
   t.sunlight = image(VK_FORMAT_R32G32_SFLOAT, written, width_, height_);
   t.soft = image(half_format, drawn, width_ / 2, height_ / 2);
   t.shown = image(shown_format, drawn, width + 2 * edge, height + 2 * edge);
-  t.picture = image(byte_format, drawn, width, height);
+  t.picture = image(byte_format, drawn, shown_width, shown_height);
   t.irradiance = pair(half_format);
   t.light = pair(VK_FORMAT_R32G32B32A32_SFLOAT);
   t.mean_albedo = pair(half_format);
@@ -207,6 +207,8 @@ View Renderer::viewOf(const Projection& camera, const Projection& past, const Sc
   view.previousOrigin = narrow(past.origin);
   view.shift = narrow(camera.shift);
   view.size = {float(width_), float(height_)};
+  view.traceX = float(width_ - 2 * guard) / float(targets_.picture.desc.width);
+  view.traceY = float(height_ - 2 * guard) / float(targets_.picture.desc.height);
   view.jitter = {float(halton(turn, 2) - 0.5), float(halton(turn, 3) - 0.5)};
   view.sunDirection = narrow(scene.sky.direction);
   view.sunRadius = float(scene.sky.radius);
@@ -385,7 +387,7 @@ void Renderer::perspective(Commands& commands, const Scene& scene, View view) {
   view.up = {-rise * x, run, -rise * z};
   view.toEye = {-run * x, -rise, -run * z};
   view.focus = {float(lens.eye[0]), float(lens.eye[1]), float(lens.eye[2])};
-  view.pixelsPerMetre = .5f * t.picture.desc.height / std::tan(.5f * lens.vertical_fov);
+  view.pixelsPerMetre = .5f * float(height_ - 2 * guard) / std::tan(.5f * lens.vertical_fov);
   view.shift = {};
   view.jitter = {};
   // The perspective pass uses the same moving spectrum as the overhead
@@ -426,8 +428,9 @@ void Renderer::present(Commands& commands, const Scene& scene) {
   const uint32_t now = (frame_ + 1) % 2;
   Bounds bounds{view(),     t.light[now],   t.mean_albedo[now], t.irradiance[0], t.normal,    nullptr,
                 land_.info, t.carried[now], t.bed[now],         t.mirror[now],   t.water[now]};
-  bounds.append_range(actors_.shown());
-  bounds.append_range(Bounds{t.depth, land_.heights, device_.samplers.repeat, t.soft, waves_.texture, wake_.texture()});
+  const Bounds shown = actors_.shown();
+  bounds.insert(bounds.end(), shown.begin(), shown.end());
+  bounds.insert(bounds.end(), {t.depth, land_.heights, device_.samplers.repeat, t.soft, waves_.texture, wake_.texture()});
   if (softness > 0) {
     fill(commands, t.soft, soft_, bounds);
     commands.endDrawing();

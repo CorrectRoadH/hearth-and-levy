@@ -12,7 +12,7 @@ constexpr Project townPlans[]{
   {Kind::Farm,"Plant wheat, barley or peas. Click the field to choose."},
   {Kind::Market,"Trade with households and other towns."},
   {Kind::Pasture,"Raise sheep for wool and hides."},
-  {Kind::Wharf,"Choose a surveyed riverbank or coast. A skiff takes 24 more timber."}};
+  {Kind::Wharf,"Choose a surveyed riverbank or coast. A skiff takes 24 more wood."}};
 constexpr Project crafts[]{
   {Kind::Weaver,"Turn three wool into two cloth or make dye."},
   {Kind::Tannery,"Turn one hide and one wood into three leather."},
@@ -22,7 +22,7 @@ constexpr Project crafts[]{
   {Kind::Armoury,"Issue individual loans and train militia."}};
 constexpr Project militaryPlans[]{
   {Kind::Barracks,"Train soldiers with a sword or war spear."},
-  {Kind::Range,"Train with a bow. A bowyer can make one with six timber."},
+  {Kind::Range,"Train with a bow. A bowyer can make one with six wood."},
   {Kind::Tower,"Guard nearby streets and increase sight."},
   {Kind::Wall,"Stone holds longer. Drag a line to extend a wall."},
   {Kind::Palisade,"Quick timber defence. Drag to build up to 16 sections."},
@@ -95,7 +95,7 @@ void Council::market(){
           [target]{target(Resource::Gold,5);});
   divider(479);
   button({42,489,208,32},m.office.resident?format("Trader   /   {}",residentName(m.office.resident)):"Appoint trader",
-    [this]{setPage(Page::Trader);},false,"Choose a resident and set trade priorities   T");
+    [this]{setPage(Page::Trader);},false,"Choose a resident and set trade priorities   [T]");
   button({260,489,131,32},m.automatic?"Auto trade on":"Auto trade off",
     [this]{command({Verb::TradePolicy,!town().market.automatic});},m.automatic&&market,
     m.automatic?"Switch to manual shipments. Orders already agreed keep their terms.":
@@ -107,8 +107,9 @@ void Council::market(){
   const int need=m.wanted[good];
   const int purse=std::max(0,side().stock[3]-m.goal[Resource::Gold]);
   const int spare=std::min(m.offered[good],std::max(0,held-m.goal[good]));
-  const int load=need?std::min({18,need,purse/std::max(1,m.postBuy[good])}):
-                 m.household[good]?0:std::min(18,spare);
+  const int most=side().cartLoad();
+  const int load=need?std::min({most,need,purse/std::max(1,m.postBuy[good])}):
+                 m.household[good]?0:std::min(most,spare);
   std::string outlook=need?format("Town needs {} {}",need,name(good)):
     m.household[good]?format("Families need {} {}",m.household[good],name(good)):
     m.offered[good]?format("{} {} on offer",m.offered[good],name(good)):format("{} target met",name(good));
@@ -183,7 +184,7 @@ void Council::market(){
   }else{
     g.text(42,542,"Load",muted);
     stepper({95,527,112,30},std::to_string(amount),[this]{amount=std::max(1,amount-1);},
-            [this]{amount=std::min(18,amount+1);});
+            [this,most]{amount=std::min(most,amount+1);});
     auto own=m.listings[session.local];
     if(!own.serial&&held){
       g.text(222,542,"Ask",muted);
@@ -195,7 +196,7 @@ void Council::market(){
         name(m.request.good)),cream,Font::Tiny);
       button({307,580,84,33},"Cancel",[this,market]{command({Verb::Cancel,0,0,{},{market}});},false,"Cancel a waiting shipment");
     }else{
-      auto quote=[this](int price){return format("{} coin{}",amount*price,amount*price==1?"":"s");};
+      auto quote=[this](int price){return several(amount*price,"coin");};
       button({42,580,169,33},"Buy for "+quote(m.postBuy[good]),
         [this,market]{command({Verb::Buy,int(good),amount,{},{market}});},need&&load>=amount,
         "Request a purchase at the trading post. The final price is set when the cart leaves.");
@@ -233,16 +234,18 @@ void Council::market(){
     const int price=lot.quantity*lot.price;
     if(!market||m.request.quantity||price>side().stock[3]){
       const auto state=!market?"Market needed":m.request.quantity?"Order pending":"Short of coins";
-      g.text(391,758,format("{}   /   {} coins",state,price),muted,Font::Tiny,Aln::Right);
-    }else button({offers>1?160.f:42.f,741,offers>1?231.f:349.f,33},format("Collect for {} coins",price),
+      g.text(391,758,format("{}   /   {}",state,several(price,"coin")),muted,Font::Tiny,Aln::Right);
+    }else button({offers>1?160.f:42.f,741,offers>1?231.f:349.f,33},"Collect for "+several(price,"coin"),
       [this,i,market,lot]{command({Verb::TakeOffer,i,lot.serial,{},{market}});},true,
       "Dispatch a trader to the seller's market");
   }
 }
 void Council::projects(){
   heading("Projects",Mark::House,687);
-  for(int i=0;i<3;++i)button({42+i*118.f,175,113,32},std::array{"Settlement","Workshops","Defence"}[i],
+  constexpr Box tabs[]{{42,175,97,32},{143,175,92,32},{239,175,74,32},{317,175,74,32}};
+  for(int i=0;i<4;++i)button(tabs[i],std::array{"Settlement","Workshops","Defence","Research"}[i],
     [this,i]{projectGroup=i;plan=Kind::Count;},i==projectGroup);
+  if(projectGroup==3){researchPage();return;}
   auto show=[&](std::span<const Project> choices){
     for(int i=0;i<int(choices.size());i++){
     auto k=choices[i].kind;
@@ -268,7 +271,7 @@ void Council::projects(){
     button({222,479,169,41},"Materials",[this]{good=Resource::Cloth;setPage(Page::Market);});
   }else{
     button({42,479,169,41},"Armoury",[this]{setPage(Page::Armoury);});
-    button({222,479,169,41},"Town watch",[this]{roster=false;setPage(Page::Watch);},true,"Manage guards, archers and patrols   G");
+    button({222,479,169,41},"Town watch",[this]{roster=false;setPage(Page::Watch);},true,"Manage guards, archers and patrols   [G]");
   }
   divider(542);
   button({42,560,170,37},"Submit plan",[this]{queue=true;},queue,"Collect missing materials before breaking ground");
@@ -293,15 +296,15 @@ void Council::projects(){
 void Council::accounts(){
   auto& t=town();
   heading("Accounts",Mark::Laurel,692);
-  label(192,"Available treasury",format("{} coins",side().stock[3]),gold);
+  label(192,"Available treasury",several(side().stock[3],"coin"),gold);
   int townHeld=t.heldCoins;
   for(auto& r:t.adults)if(r.visit.action==Allocation::Sell)townHeld+=r.visit.payment;
-  label(222,"Promised payments",format("{} coins   /   {} meals",townHeld,t.heldMeals));
+  label(222,"Promised payments",format("{}   /   {}",several(townHeld,"coin"),several(t.heldMeals,"meal")));
   int purses=0,held=0;
   for(auto& f:t.families)purses+=f.coins;
   for(auto& supply:t.provisions(world()))held+=supply.held;
-  label(252,"Private purses",format("{} coins   /   {} held",purses,held),green);
-  label(282,"Trade receipts",format("{} coins   /   {} trips",side().earned,side().trips));
+  label(252,"Private purses",format("{}   /   {} held",several(purses,"coin"),held),green);
+  label(282,"Trade receipts",format("{}   /   {}",several(side().earned,"coin"),several(side().trips,"trip")));
   divider(308);
   g.label(42,337,"RECENT ACTIVITY");
   int pages=std::max(1,(int(t.history.size())+6)/7);
@@ -312,7 +315,7 @@ void Council::accounts(){
     auto& h=t.history[i];
     float y=370+n*50.f;
     auto title=h.resident?residentName(h.resident):"Town";
-    const auto coinsText=h.coins?format("{} coin{}",h.coins,h.coins==1?"":"s"):std::string{};
+    const auto coinsText=h.coins?several(h.coins,"coin"):std::string{};
     auto activity=h.reason==Entry::CivicDuty?(h.quantity?"Extra shift owed":"Extra shift served"):name(h.reason);
     g.text(42,y,fit(format("{}   /   {}",title,activity),338-g.length(coinsText,Font::Bold)),cream,Font::Bold);
     if(h.coins)g.text(390,y,coinsText,gold,Font::Bold,Aln::Right);

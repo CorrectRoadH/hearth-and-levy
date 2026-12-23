@@ -1,6 +1,5 @@
 #include "assets.hpp"
-#include <windows.h>
-#include <compressapi.h>
+#include "platform/unpack.hpp"
 #include <atomic>
 #include <cmath>
 #include <span>
@@ -32,14 +31,9 @@ void Assets::load(const std::filesystem::path& file){
   constexpr uint32_t limit=128u<<20;
   ensure(!std::memcmp(header.magic,"ISOPACK3",8) && header.raw && header.raw<=limit &&
     header.compressed && header.compressed<=limit && length==std::streamoff(sizeof(Header)+header.compressed));
-  std::vector<char> compressed(header.compressed),content(header.raw);
-  ensure(bool(stream.read(compressed.data(),header.compressed)));
-  DECOMPRESSOR_HANDLE decoder{};
-  ensure(CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF,nullptr,&decoder)!=0);
-  size_t written=0;
-  bool ok=Decompress(decoder,compressed.data(),compressed.size(),content.data(),content.size(),&written)!=0;
-  CloseDecompressor(decoder);
-  ensure(ok&&written==content.size());
+  std::vector<uint8_t> compressed(header.compressed);
+  ensure(bool(stream.read(reinterpret_cast<char*>(compressed.data()),header.compressed)));
+  const auto content=unpackXpress(compressed,header.raw);
   std::span<const char> bytes(content);
   auto read=[&](auto* out,size_t count=1){
     ensure(count<=bytes.size()/sizeof(*out));

@@ -56,7 +56,9 @@ $crestArgs = @('--output', $target)
 if ($FromScenes) { $crestArgs += @('--source', (Join-Path $scenes 'crest.blend')) }
 & $cli (Join-Path $tools 'crest.py') @crestArgs
 if ($LASTEXITCODE) { throw 'Crest rendering failed.' }
-$crestFiles = 'blender\crest.blend', 'brand\crest.png', 'brand\crest.ico'
+& $cli (Join-Path $tools 'crest_pixels.py') --source (Join-Path $target 'brand\crest.png') --output (Join-Path $target 'runtime\crest.rgba')
+if ($LASTEXITCODE) { throw 'Crest conversion failed.' }
+$crestFiles = 'blender\crest.blend', 'brand\crest.png', 'brand\crest.ico', 'runtime\crest.rgba'
 foreach ($path in $crestFiles) {
     if ((Get-Item -LiteralPath (Join-Path $target $path)).Length -lt 16) { throw "Empty file $path" }
 }

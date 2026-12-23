@@ -33,8 +33,8 @@
 extern "C" {
 #endif
 
-#define ISO_VERSION_MAJOR 0
-#define ISO_VERSION_MINOR 1
+#define ISO_VERSION_MAJOR 1
+#define ISO_VERSION_MINOR 0
 #define ISO_VERSION ((ISO_VERSION_MAJOR << 16) | ISO_VERSION_MINOR)
 
 /* Sets a structure to zero and fills in its size: iso_frame frame = ISO_INIT(iso_frame); */
@@ -88,18 +88,32 @@ enum {
   ISO_ENGINE_PERSPECTIVE_PLANTS = 8 /* include light species in hardware perspective rays */
 };
 
+/* What `window` points at on systems with X11. */
+typedef struct iso_x11_window {
+  void* display;         /* Display* */
+  unsigned long window;  /* Window */
+} iso_x11_window;
+
 typedef struct iso_engine_desc {
   uint32_t size;
   uint32_t flags;
-  void* window;          /* HWND to draw into, or NULL to draw only for iso_read_pixels */
+  void* window;          /* HWND or iso_x11_window* to draw into, or NULL to draw only for iso_read_pixels */
   uint32_t width, height; /* of the image in pixels */
   iso_log_function log;  /* may be NULL. Called from any thread */
   void* log_user;
+  const char* card;      /* name of the graphics card to use. NULL, or a name that is not found, picks the best */
 } iso_engine_desc;
 
 ISO_API iso_result iso_engine_create(const iso_engine_desc* desc, iso_engine** out);
 ISO_API void iso_engine_destroy(iso_engine* engine);
 ISO_API iso_result iso_engine_resize(iso_engine* engine, uint32_t width, uint32_t height);
+/* Whether pictures wait for the display. Starts as the flags say. */
+ISO_API iso_result iso_engine_set_vsync(iso_engine* engine, int32_t on);
+/* The share of the image's width and height in which light is traced, from 0.5 to 1. The result is
+ * enlarged before the overlay is drawn, which therefore stays sharp. Starts at 1. */
+ISO_API iso_result iso_engine_set_detail(iso_engine* engine, float share);
+/* The name of a graphics card that this library can use, the best one first, or NULL beyond the last. */
+ISO_API const char* iso_engine_card(iso_engine* engine, uint32_t index);
 
 typedef struct iso_engine_info {
   uint32_t size;
@@ -292,6 +306,9 @@ typedef struct iso_overlay {
   const uint8_t* colour_sheet; /* optional RGBA8 pixels */
   uint32_t sheet_width,sheet_height;
   uint64_t sheet_id; /* nonzero to cache immutable sheet data between frames */
+  uint64_t coverage_id; /* nonzero to cache the atlas until this number changes */
+  uint32_t coverage_live; /* rows from the top that are copied in every frame regardless */
+  uint32_t covers; /* nonzero if the sprites hide the whole picture. The world behind them is not drawn then. */
 } iso_overlay;
 
 /* A foreground surface with changing shape. Positions and normals are

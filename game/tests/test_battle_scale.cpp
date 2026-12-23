@@ -298,7 +298,7 @@ int main(int argc, char **argv) {
   }
   check(engaged > 200 && casualties > 50 && w.nav.visits, "mass combat or pathfinding missing");
   std::printf("Host %d troops  %d peak engaged  %d casualties  %llu path searches  %llu visits\n",
-              players * w.config.limit, engaged, casualties, w.nav.searches, w.nav.visits);
+              players * w.config.limit, engaged, casualties, (unsigned long long)w.nav.searches, (unsigned long long)w.nav.visits);
   if (network)
     std::printf("Loopback %d of %d snapshots complete in first poll\n", network->arrived, network->sent);
   simulation.print("Simulation");

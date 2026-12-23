@@ -17,4 +17,4 @@ Compare the running game with [the original fighter close-up](docs/fighters.png)
 * Preserve the names supplied for places, projects and factions.
 * Keep local builds, saves, user settings, captures and credentials out of the repository. Check licences and retain attribution for imported work.
 
-The Windows build and test commands live in [README.md](README.md).
+The build and test commands for Windows and Linux live in [README.md](README.md).

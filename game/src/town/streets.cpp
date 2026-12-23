@@ -6,7 +6,7 @@ namespace battle::rts {
 namespace {
 using enum Kind;
 Point frontOf(const Object& b) {
-  return {std::sin(b.angle),std::cos(b.angle)};
+  return {steady::sin(b.angle),steady::cos(b.angle)};
 }
 
 // Keep the entrance visible from the nearest stretch of public street.
@@ -74,7 +74,7 @@ Point shopLanding(const Navigation& nav,const Object& b) {
   if(b.kind==Wharf)facing=facing*(-1.f);
   for(int n=0;n<32;++n){
     float a=((n+1)/2)*(n%2?1.f:-1.f)*pi/16;
-    auto p=b.p+(facing*std::cos(a)+right(facing)*std::sin(a))*(b.radius()+.87f);
+    auto p=b.p+(facing*steady::cos(a)+right(facing)*steady::sin(a))*(b.radius()+.87f);
     if(nav.clear(p))return p;
   }
   return b.p;

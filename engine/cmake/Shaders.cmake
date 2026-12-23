@@ -2,6 +2,13 @@
 # is a single file. An entry point is a line such as:  // entry: lightMain compute
 # Those that end with "rays" exist twice: lightMain walks voxels, lightMainHardware uses ray tracing hardware.
 function(iso_embed_shaders target)
+  if(ISO_SPIRV)
+    if(NOT EXISTS "${ISO_SPIRV}/all.hpp")
+      message(FATAL_ERROR "ISO_SPIRV does not hold generated shader headers")
+    endif()
+    target_include_directories(${target} PRIVATE "${ISO_SPIRV}")
+    return()
+  endif()
   set(folder ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
   set(out ${CMAKE_CURRENT_BINARY_DIR}/shaders)
   file(MAKE_DIRECTORY ${out})

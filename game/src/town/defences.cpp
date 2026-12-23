@@ -5,7 +5,7 @@ namespace battle::rts {
 using enum Kind;
 namespace {
 Point facing(const Object& post){
-  return {std::sin(post.angle),std::cos(post.angle)};
+  return {steady::sin(post.angle),steady::cos(post.angle)};
 }
 // A full pantry can feed its own family even when the public bin has
 // just sold its last meal. A rich family's surplus cannot feed a neighbour

@@ -1,18 +1,26 @@
 """Local-only, single-player-view transport for the opt-in --mcp game window."""
 from __future__ import annotations
 
+import errno
 import json
+import os
 from pathlib import Path
+import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 import zlib
 
-import pywintypes
-import win32file
-import winerror
-import win32pipe
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    import pywintypes
+    import win32file
+    import winerror
+    import win32pipe
+
+REPLY_LIMIT = 128 * 1024 * 1024 + 8
 
 
 def png(frame: bytes) -> bytes:
@@ -35,19 +43,44 @@ class Game:
         self.exe: Path | None = None
         self.lock = threading.RLock()
         self.process: subprocess.Popen | None = None
+        self.hidden = False
 
     def start(self, args: list[str]) -> dict:
         with self.lock:
             if self.exe is None or not self.exe.is_file():
-                raise ValueError("Set --exe to the trusted HearthAndLevy.exe in the server configuration")
+                raise ValueError("Set --exe to the trusted HearthAndLevy program in the server configuration")
             if self.process and self.process.poll() is None:
                 raise ValueError("A game launched by this server is already running")
             self.process = subprocess.Popen(
                 [str(self.exe), '--screen', 'town', '--mcp', *args], cwd=self.exe.parent,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW)
+                creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
             self.pid = self.process.pid
-            return self.command("state", timeout=150)
+            self.hidden = '--hidden' in args
+            try:
+                return self.command("state", timeout=300)
+            except RuntimeError as exc:
+                if self.ended():
+                    raise
+                raise TimeoutError("The game is still preparing its world. Call game_state in a minute.") from exc
+
+    def stop(self) -> dict:
+        with self.lock:
+            if not self.process or self.process.poll() is not None:
+                raise ValueError("No game launched by this server is running")
+            try:
+                self.pid = self.process.pid
+                self.command("quit")
+                self.process.wait(15)
+            except (OSError, EOFError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+                self.process.kill()
+                self.process.wait(15)
+            return {"closed": True, "status": self.process.returncode}
+
+    def abandon(self) -> None:
+        """A game without a window must not outlive the server that controls it."""
+        if self.hidden and self.process and self.process.poll() is None:
+            self.stop()
 
     def exchange(self, *args, timeout=6) -> bytes:
         if self.pid <= 0:
@@ -55,15 +88,57 @@ class Game:
         payload = ' '.join(map(str, args)).encode('ascii')
         if len(payload) > 4096:
             raise ValueError("Request too large")
-        pipe = rf'\\.\pipe\hearth-and-levy-{self.pid}'
         deadline = time.monotonic() + timeout
+        return self.through_pipe(payload, deadline) if WINDOWS else self.through_socket(payload, deadline)
+
+    def ended(self) -> bool:
+        return bool(self.process and self.pid == self.process.pid and self.process.poll() is not None)
+
+    def through_socket(self, payload: bytes, deadline: float) -> bytes:
+        path = f"{os.environ.get('XDG_RUNTIME_DIR') or '/tmp'}/hearth-and-levy-{self.pid}.sock"
+        while True:
+            link = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                link.connect(path)
+                break
+            except OSError as exc:
+                link.close()
+                if self.ended():
+                    raise RuntimeError(f"Game exited with status {self.process.returncode}") from exc
+                if exc.errno not in (errno.ENOENT, errno.ECONNREFUSED, errno.EAGAIN) or time.monotonic() > deadline:
+                    raise RuntimeError(f"No available --mcp town for PID {self.pid} ({exc.strerror})") from exc
+                time.sleep(.012)
+
+        def read(count: int) -> bytes:
+            parts = bytearray()
+            while len(parts) < count:
+                # As on Windows, a slow frame must never repeat an order.
+                link.settimeout(max(.01, deadline - time.monotonic()))
+                try:
+                    data = link.recv(min(count - len(parts), 1024 * 1024))
+                except TimeoutError as exc:
+                    raise TimeoutError("The game has not replied. Inspect state before repeating this action.") from exc
+                if not data:
+                    raise EOFError("Incomplete game response")
+                parts += data
+            return bytes(parts)
+
+        with link:
+            link.sendall(struct.pack('<I', len(payload)) + payload)
+            length = struct.unpack('<I', read(4))[0]
+            if length > REPLY_LIMIT:
+                raise ValueError("Reply too large")
+            return read(length)
+
+    def through_pipe(self, payload: bytes, deadline: float) -> bytes:
+        pipe = rf'\\.\pipe\hearth-and-levy-{self.pid}'
         while True:
             try:
                 handle = win32file.CreateFile(pipe, win32file.GENERIC_READ | win32file.GENERIC_WRITE,
                                                0, None, win32file.OPEN_EXISTING, 0, None)
                 break
             except pywintypes.error as exc:
-                if self.process and self.pid == self.process.pid and self.process.poll() is not None:
+                if self.ended():
                     raise RuntimeError(f"Game exited with status {self.process.returncode}") from exc
                 if exc.winerror not in (2, 231) or time.monotonic() > deadline:
                     raise RuntimeError(f"No available --mcp town for PID {self.pid} ({exc.winerror})") from exc
@@ -77,7 +152,7 @@ class Game:
                     raise TimeoutError("The game has not replied. Inspect state before repeating this action.")
                 time.sleep(.004)
             length = struct.unpack('<I', win32file.ReadFile(handle, 4)[1])[0]
-            if length > 128 * 1024 * 1024 + 8:
+            if length > REPLY_LIMIT:
                 raise ValueError("Reply too large")
             parts = []
             while length:

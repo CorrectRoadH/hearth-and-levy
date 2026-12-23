@@ -1,6 +1,7 @@
 #include "hydrology.hpp"
 #include "world.hpp"
 #include "terrain.hpp"
+#include <climits>
 #include <queue>
 
 namespace battle::rts {
@@ -52,10 +53,10 @@ struct Coast {
       const float reach=std::sqrt(1+sq(.5f*(section(z+1).x-section(z-1).x)));
       for(int i=-extent;i<=extent;++i){
         const float x=float(i);
-        const float tide=1.46f*std::sin(.18f*z+.092f*x)+.67f*std::sin(.47f*z-.22f*x)+
-                         .29f*std::cos(.63f*x+.81f*z);
+        const float tide=1.46f*steady::sin(.18f*z+.092f*x)+.67f*steady::sin(.47f*z-.22f*x)+
+                         .29f*steady::cos(.63f*x+.81f*z);
         float riverbank=(std::abs(x-river.x)-river.span)/reach+tide;
-        float coast=167.f+12*std::sin(.039f*x)+5*std::cos(.113f*x)+tide-z;
+        float coast=167.f+12*steady::sin(.039f*x)+5*steady::cos(.113f*x)+tide-z;
         // Two sheltered inlets in the ocean-facing headlands.
         for(auto c:{Point{-141,162},Point{112,167}}){
           const auto a=(x-c.x)*.83f,b=(z-c.z)*1.09f;
@@ -130,7 +131,7 @@ float bankDistance(const Settings& s,Point p){
 float bankWidth(Point p){
   // The swift reaches are narrow and steep. Below the last crossing
   // a wider beach slopes gently into the sheltered inlets.
-  const float windward=.5f+.5f*std::cos(.092f*p.x+.067f*p.z);
+  const float windward=.5f+.5f*steady::cos(.092f*p.x+.067f*p.z);
   const float shore=std::clamp((p.z-94.f)/45.f,0.f,1.f);
   return 4.f+1.35f*windward+(3.4f+3.6f*windward)*shore;
 }
@@ -176,7 +177,7 @@ std::optional<Berth> berth(const Settings& s,Point shore,float reach){
     std::array<Point,64> options{};
     for(int i=0;i<int(options.size());++i){
       const float a=2*pi*i/options.size();
-      options[i]={std::sin(a),std::cos(a)};
+      options[i]={steady::sin(a),steady::cos(a)};
     }
     return options;
   }();
@@ -194,7 +195,7 @@ std::optional<Berth> berth(const Settings& s,Point shore,float reach){
     float score=high+.33f*bankDistance(s,boat)+.3f*bankDistance(s,quay);
     if(score>=best)continue;
     best=score;
-    result=Berth{boat,quay,std::atan2(dir.x,dir.z)};
+    result=Berth{boat,quay,steady::atan2(dir.x,dir.z)};
   }
   return result;
 }

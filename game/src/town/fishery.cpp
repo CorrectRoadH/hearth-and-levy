@@ -38,7 +38,7 @@ bool passage(const Settings& s,Point from,Point to,std::vector<Point>& route){
 bool pickGround(const World& w,Skiff& boat){
   for(int trial=0;trial<24;++trial){
     const float angle=boat.bow+((trial+boat.trips*3)%8-3.5f)*.47f;
-    Point q=boat.berth+Point{std::sin(angle),std::cos(angle)}*(12.f+9.f*(trial/8));
+    Point q=boat.berth+Point{steady::sin(angle),steady::cos(angle)}*(12.f+9.f*(trial/8));
     if(!navigableWater(w.config,q,1.8f)||remaining(w,q)<3)continue;
     if(std::ranges::any_of(w.boats,[&](const Skiff& other){
       return other.port!=boat.port&&other.afloat()&&distance(other.ground,q)<5;
@@ -292,11 +292,11 @@ void Community::sail(){
     else if(boat.next<int(boat.course.size())){
       Point goal=boat.course[boat.next];
       const Point offset=goal-boat.p;
-      const float angle=std::atan2(offset.x,offset.z);
+      const float angle=steady::atan2(offset.x,offset.z);
       const float delta=wrap(angle-boat.heading);
       boat.heading=wrap(boat.heading+std::clamp(delta,-.125f,.125f));
-      float pulse=.9f+.1f*std::sin(2*pi*(w.tick+boat.port)/float(1.55f*tickRate));
-      float stride=2.85f*pulse*std::max(0.f,std::cos(delta))*tickSeconds;
+      float pulse=.9f+.1f*steady::sin(2*pi*(w.tick+boat.port)/float(1.55f*tickRate));
+      float stride=2.85f*pulse*std::max(0.f,steady::cos(delta))*tickSeconds;
       if(offset.sq()<=stride*stride){
         boat.p=goal;
         ++boat.next;

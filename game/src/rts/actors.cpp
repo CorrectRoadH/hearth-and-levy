@@ -1,11 +1,11 @@
 #include "actors.hpp"
+#include "base/parallel.hpp"
 #include "combat_visibility.hpp"
 #include "loadouts.hpp"
 #include "town/ledger.hpp"
 #include "people/combat_pose.hpp"
 #include "people/rowing.hpp"
 #include <cstring>
-#include <execution>
 namespace battle::rts {
 using enum Kind;
 namespace {
@@ -231,7 +231,7 @@ void Actors::human(const World& w,const Object& o,float a,float time,Basis root,
     saved.tick=w.tick;
   }
   u.p=o.p;u.previous=o.prev;u.facing=o.angle;u.lastFacing=o.lastAngle;
-  V dye=colours[o.owner]*(.794f+.321f*u.seed);
+  V dye=dyes[o.owner]*(.794f+.321f*u.seed);
   bool rider=o.id==screen.subject&&!screen.external;
   if(rider)subject={poses.size()-1,parts.size()};
   characters.compose(saved.person,kit,u,root,a,time,o.id,dye,pose,parts);
@@ -271,7 +271,7 @@ void Actors::drawRower(const Object& o,Basis boat,float phase,bool rowing){
   people::Loadout kit;
   kit.clothes.outfit=o.outfit;
   kit.clothes.belt=true;
-  characters.compose(person,kit,motion,boat,1,0,o.id,colours[o.owner],poses.emplace_back(),
+  characters.compose(person,kit,motion,boat,1,0,o.id,dyes[o.owner],poses.emplace_back(),
                      pieces,nullptr,&stroke);
   add(art.id("skiff-left"),boat*stroke.oar(-1));
   add(art.id("skiff-right"),boat*stroke.oar(1));
@@ -400,7 +400,7 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
     const auto count=(visible.size()+group-1)/group;
     if(batches.size()<count)batches.resize(count);
     std::span work(batches.data(),count);
-    std::for_each(std::execution::par,work.begin(),work.end(),[&](Batch& batch){
+    game::inParallel(work, [&](Batch& batch){
       batch.parts.clear();
       batch.failure=nullptr;
       const auto first=(&batch-work.data())*group;
@@ -413,7 +413,7 @@ iso_crowd Actors::draw(const World& w,int local,float alpha,const Screen& screen
     });
     for(auto& batch:work){
       if(batch.failure)std::rethrow_exception(batch.failure);
-      pieces.append_range(batch.parts);
+      pieces.insert(pieces.end(),batch.parts.begin(),batch.parts.end());
     }
   }
   effects(w,local,time,screen);

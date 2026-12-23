@@ -8,30 +8,30 @@ using std::format;
 namespace {
 struct RouteTab {Page page;Mark symbol;std::string_view label,hint;};
 constexpr RouteTab townTabs[]{
-  {Page::Town,Mark::Castle,"Town","Current needs, progress and errands   1"},
+  {Page::Town,Mark::Castle,"Town","Current needs, progress and errands   [1]"},
   {Page::Leader,Mark::Laurel,"Leader","Appoint a leader and set a goal"},
   {Page::Justice,Mark::Flag,"Town court","Review debts and complaints"},
-  {Page::Contracts,Mark::Coin,"Work & pay","Set the charter and job incentives   3"},
-  {Page::Accounts,Mark::Flag,"Accounts","Treasury, wages and recent activity   6"}};
+  {Page::Contracts,Mark::Coin,"Work & pay","Set the charter and job incentives   [3]"},
+  {Page::Accounts,Mark::Flag,"Accounts","Treasury, wages and recent activity   [6]"}};
 constexpr RouteTab peopleTabs[]{
-  {Page::Residents,Mark::Person,"People","Meet residents and take direct control   2"},
-  {Page::Households,Mark::House,"Households","Homes, meals and family budgets   U"},
-  {Page::Skills,Mark::Laurel,"Life skills","Experience and inheritance   L"},
-  {Page::Clothing,Mark::Helmet,"Clothing","Request a fitted garment   8"}};
+  {Page::Residents,Mark::Person,"People","Meet residents and take direct control   [2]"},
+  {Page::Households,Mark::House,"Households","Homes, meals and family budgets   [U]"},
+  {Page::Skills,Mark::Laurel,"Life skills","Experience and inheritance   [L]"},
+  {Page::Clothing,Mark::Helmet,"Clothing","Request a fitted garment   [8]"}};
 constexpr RouteTab buildTabs[]{
-  {Page::Projects,Mark::House,"Build","Choose a site and pay for construction   5"},
+  {Page::Projects,Mark::House,"Build","Choose a site and pay for construction   [5]"},
   {Page::Docks,Mark::Flag,"Fishing","Build a wharf and manage fishing crews"},
   {Page::Fields,Mark::Flag,"Farms","Choose what to sow and inspect crops"}};
 constexpr RouteTab tradeTabs[]{
-  {Page::Market,Mark::Coin,"Trade","Prices, demand and trading partners   4"},
-  {Page::Inventory,Mark::Castle,"Inventory","Town stores, belongings and chests   I"},
+  {Page::Market,Mark::Coin,"Trade","Prices, demand and trading partners   [4]"},
+  {Page::Inventory,Mark::Castle,"Inventory","Town stores, belongings and chests   [I]"},
   {Page::Relations,Mark::Flag,"Neighbours","Free trade, visitors and settlement rights"},
-  {Page::Trader,Mark::Person,"Trader","Appoint a trader and set priorities   T"}};
+  {Page::Trader,Mark::Person,"Trader","Appoint a trader and set priorities   [T]"}};
 constexpr RouteTab watchTabs[]{
-  {Page::Orders,Mark::Swords,"Orders","Take command of residents or raise a militia   B"},
+  {Page::Orders,Mark::Swords,"Orders","Take command of residents or raise a militia   [B]"},
   {Page::Armoury,Mark::Helmet,"Armoury","Loans, purchases and manufacturing"},
-  {Page::Watch,Mark::Shield,"Watch","Train and position guards   G"},
-  {Page::War,Mark::Swords,"War council","Respond to threats and supply petitions   Shift + G"}};
+  {Page::Watch,Mark::Shield,"Watch","Train and position guards   [G]"},
+  {Page::War,Mark::Swords,"War council","Respond to threats and supply petitions   Shift + [G]"}};
 constexpr std::span<const RouteTab> groups[]{townTabs,peopleTabs,buildTabs,tradeTabs,watchTabs};
 }
 
@@ -44,7 +44,7 @@ void Council::top(){
   g.mark(faction==Faction::Medieval?Mark::Castle:faction==Faction::Rome?Mark::Eagle:Mark::Helmet,{53,46},35);
   g.label(84,33,session.online()?(session.authority()?"HOST":"GUEST"):"SETTLEMENT");
   g.text(83,55,name(faction),cream,Font::Button);
-  hit(crest,[this]{follow=false;centre(side().capital);},"Return to the town centre   Home");
+  hit(crest,[this]{follow=false;centre(side().capital);},"Return to the town centre   [Home]");
 
   // Keep a founding camp focused on things it can use. The first smith,
   // weapon, or an inspection of the watch expands the military stores.
@@ -72,7 +72,7 @@ void Council::top(){
       item==Resource::Wood?count<10:!count&&t.market.wanted[item]>0);
     g.text(x+(pop?41:49),43,counterText,urgent?red:cream,f);
     std::string note;
-    if(pop)note=format("{} adults and {} children   Open households",t.adults.size(),total-int(t.adults.size()));
+    if(pop)note=format("{} and {}   Open households",several(t.adults.size(),"adult"),several(total-int(t.adults.size()),"child","children"));
     else{
       note=format("{} {}   {}",count,name(item),portraits::purpose(item));
       if(t.market.wanted[item])note+=format("   Need {} more",t.market.wanted[item]);
@@ -92,11 +92,11 @@ void Council::top(){
   const bool host=session.authority();
   const Box pause{x+86,25,47,41},menu{x+215,25,47,41};
   button(pause,"",[this]{session.pause(!session.paused);},session.paused,
-     host?(session.paused?"Resume   Space":"Pause   Space"):"The host controls time",host);
+     host?(session.paused?"Resume   [Space]":"Pause   [Space]"):"The host controls time",host);
   g.mark(session.paused?Mark::Play:Mark::Pause,pause.centre(),20,host?(session.paused?dark:cream):dim);
   button({x+137,25,63,41},format("{:g}x",session.speed),[this,host]{
     if(host)session.cycleRate();else session.requestNormal();
-  },false,host?"Change pace   Left or right click   0 for normal":"Request normal speed   0",
+  },false,host?"Change pace   Left or right click   0 for normal":"Request normal speed   [0]",
     host||session.speed!=1.f,[this,host]{if(host)session.cycleRate(-1);});
   button(menu,"",[this]{setPage(page==Page::Menu?Page::None:Page::Menu);},page==Page::Menu,
     "Match settings and controls   Esc");

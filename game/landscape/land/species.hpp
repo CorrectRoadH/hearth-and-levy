@@ -1,6 +1,7 @@
 // What grows and lies on the map, and the recipes that TreeGen makes it from.
 #pragma once
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 

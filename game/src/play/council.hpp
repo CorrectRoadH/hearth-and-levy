@@ -2,6 +2,8 @@
 #include "rts/app.hpp"
 #include "first_person.hpp"
 #include "overview.hpp"
+#include "preferences.hpp"
+#include "saved_towns.hpp"
 #include "rts/session.hpp"
 #include "ui/canvas.hpp"
 #include <functional>
@@ -9,16 +11,29 @@
 #include <optional>
 
 namespace battle::rts {
-void configureLocalRivals(Settings&,int rivals);
+void configureLocalRivals(Settings&,int rivals,Seat level=Seat::Normal);
 
+// Pages that lie over the lobby or a match.
+enum class Overlay { None, Preferences, Towns, Result, Guide };
 enum class Page { None, Town, Residents, Contracts, Market, Projects, Accounts, Inventory, Clothing, Help, Menu, Skills, Fields, Watch, Households, Trader, War, Leader, Orders, Armoury, Relations, Justice, Docks };
+
+// What the settings page tells about this computer.
+struct Machine {
+  std::string card,system;
+  std::vector<std::string> cards;
+  std::filesystem::path folder;  // of settings, saved towns and the log
+};
 
 class Council {
   friend class GameLink;
   friend class GameActions;
  public:
-  Council(Session&,Screen&,bool visible,std::string_view panel,const std::filesystem::path& portraits);
+  Council(Session&,Screen&,Preferences&,bool visible,std::string_view panel);
   FirstPerson viewControl;
+  Machine machine;
+  Window* window=nullptr;
+  SavedTowns towns;
+  bool newLand=false;  // each match gets a seed of its own
   void input(const Input&);
   void move(float seconds);
   void enter(bool match);
@@ -26,8 +41,10 @@ class Council {
   iso_overlay draw(const Screen* transit=nullptr);
   std::vector<int> selected;
   bool hud=true;
-  void smoke(HWND,int frame);
+  void smoke(Window&,int frame);
   bool smokeComplete=false;
+  // Keeps the running match before its host leaves it.
+  void keepTown();
 
  private:
   using Action=std::function<void()>;
@@ -54,9 +71,8 @@ class Council {
   int projectGroup=0,workGroup=0,plot=0;
   int fittingResident=0;
   bool roster=false,limitChosen=false,localSetup=false;
-  bool confirmSave=false,hasSave=false;
-  std::optional<Mode> saveMode;
   int localRivals=1;
+  Seat rivalLevel()const{return Seat(int(Seat::Easy)+prefs.rivals);}
   std::array<std::vector<int>,4> controlGroups;
   int activeGroup=-1;
   int rosterPage=0,familyPage=0,familyId=0;
@@ -75,9 +91,84 @@ class Council {
   void docks();
   Point planStart{};
   Request draft;
-  enum class Field { None, Address, Name };
+  enum class Field { None, Address, Name, Chat };
+  Overlay overlay=Overlay::None;
+  bool resumeAfter=false;  // a match that only waits for the page over it
+  struct Shelf {
+    static constexpr int rows=7;
+    int first=0;
+    std::filesystem::path doomed;  // waits for a second click
+  } shelf;
+  std::optional<SavedTown> resuming;  // a shared match that waits for its players
+  float sinceSave=0;
+  bool resultShown=false,rematch=false;
+  void openOverlay(Overlay);
+  void closeOverlay();
+  bool overlayKey(int);
+  void drawOverlay();
+  Box sheet(float wide,float high,Mark,std::string_view title);
+  void townsPage();
+  void scrollTowns(int by);
+  void openTown(const SavedTown&);
+  bool saveTown(bool automatic);
+  void resultPage();
+  void guidePage();
+  int guideTopic=0;
+  void tend(float seconds);
+  void startMatch();
+  Colour sideColour(int owner)const;
+  // What was said and what happened, newest last.
+  struct Bulletin {
+    std::string who,text;
+    Colour colour=ink::cream;
+    double time=0;
+    std::optional<Point> place;
+  };
+  std::deque<Bulletin> feed;
+  uint32_t newsSeen=0;
+  double chatSeen=-1;
+  std::string words;    // of the line being written
+  bool toAllies=false;  // rather than to everyone
+  bool leaveAsked=false,yieldAsked=false;
+  bool canTalk()const{return session.mode==Mode::Host||session.mode==Mode::Guest;}
+  bool hasAllies()const;
+  void talk(bool on);
+  bool typing(const Input&);
+  bool enterTaken=false;  // by a question that this key has answered
+  void gather();
+  void bulletins();
+  void chatLine(Box);
+  void lobbyChat();
+  enum class Chapter { Display, Graphics, Interface, Controls, Keys, Game, About, Count };
+  struct Chooser {
+    Chapter chapter=Chapter::Display;
+    Topic topic=Topic::View;
+    int waiting=-1;  // the action that takes the next key
+    int row=-1;      // reached with the arrow keys
+    float y=0;
+    Box area{};
+    std::vector<std::pair<Action,Action>> steps;
+    std::string note;
+  } chooser;
+  std::function<void(Point)> dragging;
+  void preferenceKey(int);
+  void takeKey(int);
+  void preferencePage();
+  void displayOptions();
+  void graphicsOptions();
+  void interfaceOptions();
+  void controlOptions();
+  void keyOptions();
+  void gameOptions();
+  void about();
+  void usual(Chapter);
+  Box option(std::string_view name,std::string_view about,Action less,Action more);
+  void choice(Box,std::string_view value,Action less,Action more);
+  void toggle(Box,bool on,Action flip);
+  void slider(Box,int value,int low,int high,int step,std::string_view text,std::function<void(int)> set);
   Session& session;
   Screen& screen;
+  Preferences& prefs;
   Canvas g;
   std::vector<Hit> hits;
   std::vector<Box> surfaces;
@@ -93,7 +184,7 @@ class Council {
   void openingGoal();
   void startPlan(Kind kind,bool defer);
   float pickHeight(const Object&)const;
-  std::filesystem::path smokeSave;
+  std::filesystem::path smokeFolder;
   int smokeHouse=0,smokeActor=0,smokeBefore=0;
   bool smokeEntered=false,smokeCollected=false;
   Point mouse{},down{},origin{};
@@ -108,9 +199,11 @@ class Council {
   bool queue=true;
   Field focus=Field::None;
   bool replace=false;
-  std::string address="127.0.0.1:27770",nickname;
+  std::string address,nickname;
   std::vector<std::string> addresses;
   std::array<bool,256> keys{};
+  std::array<int,Key::Count> meant{};  // the meaning of a key when it went down
+  bool waitingForFocus=false;
   bool playing()const;
   const World& world()const{return *session.world;}
   const TownView& town()const{return *session.ledger();}
@@ -131,7 +224,9 @@ class Council {
   void mapMove(Point);
   void select(Point,bool);
   void rightClick(Point);
-  void key(int);
+  void key(int meaning,int pressed);
+  int meaning(const Input&);
+  std::string spelt(std::string_view text)const{return prefs.spell(text,viewControl.active()?InPerson:InTown);}
   bool covered(Point)const;
   void panel(Box,bool raised=false);
   void hit(Box,Action,std::string_view hint={},Action context={});
@@ -200,6 +295,7 @@ class Council {
   void market();
   void trader();
   void projects();
+  void researchPage();
   void accounts();
   void help();
   void menu();

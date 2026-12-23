@@ -110,7 +110,7 @@ WarCouncil readCouncil(Reader& r, int tick, int limit) {
     n.tick=bounded(r,tick);
     if(n.tick){
       n.good=Resource(r.byte()); n.quantity=r.byte();
-      if(warIndex(n.good)<0||!n.quantity||n.quantity>WarCouncil::termsLimit)throw Error{};
+      if(warIndex(n.good)<0||n.quantity>WarCouncil::termsLimit)throw Error{};
     }
   }
   const int signedWith=r.byte();
@@ -347,7 +347,7 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
     if(q.site){
       q.crop=Resource(r.byte());q.timber=flag();
       q.freight=Resource(r.byte());q.quantity=r.byte();q.buy=flag();
-      if((q.crop!=Resource::Count&&!mealRecipe(q.crop,q.timber).meals)||q.quantity>18||
+      if((q.crop!=Resource::Count&&!mealRecipe(q.crop,q.timber).meals)||q.quantity>Realm::guildCart||
          (q.quantity?!merchandise(q.freight):q.freight!=Resource::Count))throw Error{};
       if(flag())for(auto g:goods){
         auto& line=q.lines[int(g)];
@@ -423,12 +423,12 @@ void readLedger(Reader& r,TownView& t,int tick,int limit,const SkillRules& rules
   for(auto* inventory:{&m.goal,&m.wanted,&m.offered,&m.price,&m.postBuy,&m.postSell,&m.household})bag(*inventory);
   m.open=flag();m.automatic=flag();
   m.request.good=Resource(r.byte());m.request.quantity=r.byte();m.request.buy=flag();
-  if(!merchandise(m.request.good)||m.request.quantity>18)throw Error{};
+  if(!merchandise(m.request.good)||m.request.quantity>Realm::guildCart)throw Error{};
   m.request.partner=int(r.byte())-1;m.request.serial=r.small();m.nextOffer=bounded(r,65536);
   if(m.request.partner>=players||m.nextOffer<1)throw Error{};
   for(auto& lot:m.listings){
     lot.good=Resource(r.byte());lot.serial=r.small();lot.market=id(r);lot.quantity=r.byte();lot.price=r.byte();
-    if(!merchandise(lot.good)||lot.quantity>18||lot.price>25||
+    if(!merchandise(lot.good)||lot.quantity>Realm::guildCart||lot.price>25||
        (lot.serial&&(!lot.market||!lot.quantity||!lot.price)))throw Error{};
   }
   if(m.request.partner>=0&&(!m.request.serial||m.listings[m.request.partner].serial!=m.request.serial))

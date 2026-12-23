@@ -136,6 +136,11 @@ struct Upgrade {
 constexpr int kinds=int(Kind::Count), techs=int(Tech::Count);
 const Spec& spec(Kind k);
 const Upgrade& tech(Tech t);
+// The same advance priced and explained for a town, where food means cooked
+// meals and a full store holds tens of goods.
+const Upgrade& research(Tech t);
+constexpr bool needsCharter(Tech t){return t>=Tech::Masonry;}
+constexpr bool teaches(Kind k){return k==Kind::Town||k==Kind::Farm||k==Kind::Forge||k==Kind::Range||k==Kind::Market;}
 std::string_view name(Kind k,Faction f);
 std::string_view name(Faction f);
 std::string_view name(Seat s);
@@ -180,5 +185,7 @@ inline Point right(Point p){return {p.z,-p.x};}
 inline Point clampToMap(Point p,float margin=0){
   return {std::clamp(p.x,margin-edge,edge-margin),std::clamp(p.z,margin-edge,edge-margin)};
 }
-std::string price(const Stock& cost);
+std::string price(const Stock& cost); // "40 stone and 25 coins"
+// "1 coin", "2 coins" or, with a plural of its own, "3 children".
+std::string several(int64_t n,std::string_view one,std::string_view many={});
 } // namespace battle::rts

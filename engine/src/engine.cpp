@@ -66,7 +66,8 @@ Engine::Engine(const iso_engine_desc& desc)
     : log_{desc.log, desc.log_user},
       device_({.validate = (desc.flags & ISO_ENGINE_VALIDATE) != 0,
                .software_rays = (desc.flags & ISO_ENGINE_SOFTWARE_RAYS) != 0,
-               .window = desc.window},
+               .window = desc.window,
+               .card = desc.card ? desc.card : ""},
               log_),
       frames_(device_),
       width_(desc.width),
@@ -86,8 +87,23 @@ void Engine::resize(uint32_t width, uint32_t height) {
   expect(width >= 2 && height >= 2 && width <= 16384 && height <= 16384, "A picture of {} x {} makes no sense", width, height);
   width_ = width;
   height_ = height;
-  if (renderer_) renderer_->resize(width, height);
+  if (renderer_) renderer_->resize(traced(width), traced(height), width, height);
   if (screen_) screen_->resize();
+}
+
+void Engine::waitForDisplay(bool on) {
+  if (screen_) screen_->waitForDisplay(on);
+}
+
+void Engine::setDetail(float share) {
+  expect(share >= 0.5f && share <= 1, "A share of {} makes no sense", share);
+  if (detail_ == double(share)) return;
+  detail_ = share;
+  if (renderer_) renderer_->resize(traced(width_), traced(height_), width_, height_);
+}
+
+const char* Engine::card(uint32_t index) const {
+  return index < device_.cards.size() ? device_.cards[index].c_str() : nullptr;
 }
 
 void Engine::createWorld(const iso_world_desc& desc) {
@@ -113,7 +129,7 @@ void Engine::createWorld(const iso_world_desc& desc) {
   land_.reset();
   land_ = std::make_unique<Land>(device_, frames_, jobs_, soils, water);
   renderer_ = std::make_unique<Renderer>(device_, frames_, *land_);
-  renderer_->resize(width_, height_);
+  renderer_->resize(traced(width_), traced(height_), width_, height_);
   baker_ = std::make_unique<Baker>(device_, jobs_);
 }
 
@@ -208,7 +224,7 @@ bool Engine::render(const iso_frame& frame) {
            "Invalid local light position, radius or colour");
   }
   adoptSpecies();
-  const Projection camera = project(overhead, height_);
+  const Projection camera = project(overhead, traced(height_));
   const iso_lantern lantern = frame.lantern ? *frame.lantern : dark;
   const bool has_cut = frame.cut_strength > 0;
 
@@ -217,18 +233,19 @@ bool Engine::render(const iso_frame& frame) {
   std::vector<double> cut;
   if (has_cut) cut = {frame.cut_position[0], frame.cut_position[1], frame.cut_position[2], frame.cut_radius, frame.cut_strength};
   std::vector<double> picture{double(camera.heading), camera.pixels_per_metre, camera.origin[0], camera.origin[1],
-                              camera.focus.x, camera.focus.y, camera.focus.z, double(width_), double(frame.debug_view),
+                              camera.focus.x, camera.focus.y, camera.focus.z, double(traced(width_)), double(frame.debug_view),
                               double(land_->version), double(land_->props.version)};
-  picture.append_range(lighting);
-  picture.append_range(cut);
+  picture.insert(picture.end(), lighting.begin(), lighting.end());
+  picture.insert(picture.end(), cut.begin(), cut.end());
   const bool is_moving = !land_->changes.empty();
   const bool shadows_moved = std::ranges::any_of(land_->changes, &Change::shadows);
   seen_.since_cut = track(seen_.cut, std::move(cut), seen_.since_cut);
   seen_.since_light = track(seen_.lighting, std::move(lighting), seen_.since_light);
   seen_.since_picture = track(seen_.picture, std::move(picture), seen_.since_picture);
+  const bool covered = !frame.perspective && frame.overlay && frame.overlay->covers;
   // A perspective frame never contributes to the isometric accumulation.
-  if (is_moving || frame.perspective) seen_.since_picture = 0;
-  if (shadows_moved) seen_.since_light = 0;
+  if (is_moving || frame.perspective || covered) seen_.since_picture = 0;
+  if (shadows_moved || covered) seen_.since_light = 0;
 
   Scene scene;
   scene.time = frame.time;
@@ -245,13 +262,13 @@ bool Engine::render(const iso_frame& frame) {
   scene.cut_strength = frame.cut_strength;
   scene.cut_moved = seen_.since_cut < cut_frames;
   scene.marker = {frame.marker_position[0], frame.marker_position[1], frame.marker_radius, frame.marker_strength};
-  scene.softness = double(frame.softness) * height_;
+  scene.softness = double(frame.softness) * traced(height_);
   scene.debug_view = frame.debug_view;
   // A plain average would hold on to light from before a change. This weighs fresh samples
   // twice as much, so old light fades with the square of time.
   scene.history_limit = shadows_moved ? 0 : clamp(seen_.since_light / 2.0, moving_frames, gpu::STILL_FRAMES);
   scene.cache_refreshes = seen_.since_light / gpu::CACHE_SLICES;
-  scene.is_finished = samples() > gpu::STILL_FRAMES;
+  scene.is_finished = covered || samples() > gpu::STILL_FRAMES;
 
   renderer_->render(camera, scene, actors_);
   if (screen_) screen_->show(frames_, renderer_->picture());
@@ -345,7 +362,7 @@ uint32_t Engine::createActor(uint32_t skeleton) {
     actor->sizes = actor->skeleton->sizesFor(actor->build);
   }
   // Places are used again, so that numbers stay small.
-  auto free = std::ranges::find(actors_, nullptr);
+  auto free = std::ranges::find_if(actors_, [](const auto& actor) { return !actor; });
   if (free == actors_.end()) free = actors_.insert(free, nullptr);
   *free = std::move(actor);
   const auto number = uint32_t(free - actors_.begin()) + 1;

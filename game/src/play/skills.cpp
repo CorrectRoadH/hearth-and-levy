@@ -5,7 +5,7 @@ namespace battle::rts {
 using namespace ink;
 using std::format;
 void Council::skills() {
-  heading("Life Skills", Mark::Laurel, 703);
+  heading("Life skills", Mark::Laurel, 703);
   auto *r = person();
   if (!r) {
     g.text(42, 196, "No resident available.", muted);

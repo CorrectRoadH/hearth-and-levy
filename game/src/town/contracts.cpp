@@ -401,6 +401,7 @@ void Community::finishStation(Resident& r,Object& u){
     r.nextPay=w.tick+day/4;r.post={};
     u.levy=false;
     role(u,bow?Bowman:a.good==Resource::WarSpear?Spear:Guard);
+    ++towns[u.owner].enlisted;
     complete=true;
   }
   settle(r,u,complete);

@@ -61,11 +61,22 @@ private:
   void outlawWork(Object&);
   void scoutTown(int player,TownView&);
   std::string ordnance(int player,const Command&);
+  std::string study(int player,const Command&);
+  void improve(int player,TownView&);
+  std::array<uint32_t,players> learnt{};
+  void gatherAtFlag(Object&);
   std::string fieldOrder(int player,const Command&);
   std::array<std::vector<int>,players> machines;
   std::string fitRam(int player,const Command&);
   void siegeWork(int player);
   void releaseCrew(int player,int station);
+  bool besieging(int player)const;
+  bool savesForRam(int player,const TownView&)const;
+  void saveUp(int player,TownView&);
+  int ramOf(int player)const;
+  bool orderRam(int player,std::vector<int>& available);
+  void retireRam(int player);
+  bool escortRam(int player,const std::vector<int>& party);
   void interruptDuty(TownView&,Resident&,Object&);
   void improvise(TownView&,Resident&,Object&);
   void fieldService(int player,TownView&);
@@ -246,6 +257,10 @@ private:
   static bool atStore(const Object&,const Object&);
   const Object* observedStore(const WarCouncil&) const;
   void takeStores(int player,const std::vector<int>&);
+  void stormHall(int player,const std::vector<int>&);
+  bool breaking(int player)const;
+  bool covets(int player,const TownView&) const;
+  void keepWatch(int player,TownView&);
   void bringHome(int player);
   struct Report { Point p{}; Kind kind=Kind::Count; int owner=-1, seen=0, defenders=0; };
   struct Intelligence {
@@ -256,8 +271,13 @@ private:
     std::array<int,players> truceUntil{};
     int lostRival=-1, lostUntil=0, regroup=0;
     int route=0, nextScout=0, tradeSince=0, quietSince=0, holdingSince=0;
+    int restUntil=0, coveted=-1; // Pause between a computer town's own wars, and the good it is after.
+    int ramSince=0, usualGold=0, usualWood=0; // Stock goals to return to after saving for a ram.
+    bool saving=false;
+    bool storming=false;
   };
   std::array<Intelligence,players> reports;
+  const Report* assault(int player,const TownView&)const;
   void marketDay(int,TownView&);
   std::string houseRule(int,const Command&);
   void beginVisit(Resident&,Object&,Visit);

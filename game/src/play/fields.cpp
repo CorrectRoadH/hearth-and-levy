@@ -84,7 +84,7 @@ void Council::fields() {
     g.text(109, y + 12, format("{} seconds   /   {} yield", info.seconds, info.yield), muted, Font::Tiny);
     g.text(378, y - 10, format("{} stored", t.granary[seed]), t.granary[seed] ? green : red, Font::Tiny,
            Aln::Right);
-    g.text(378, y + 12, format("{} meals", info.meals), cream, Font::Tiny, Aln::Right);
+    g.text(378, y + 12, several(info.meals, "meal"), cream, Font::Tiny, Aln::Right);
     if (farm.complete())
       hit(
           row, [this, id = plot, seed] { command({Verb::CropPlan, int(seed), id}); },

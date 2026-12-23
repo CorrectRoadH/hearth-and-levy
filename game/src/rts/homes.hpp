@@ -14,7 +14,7 @@ inline Point homeDoor(const Object& b,Faction faction){
   };
   int row=b.kind==Kind::Hall?3:b.kind==Kind::Manor?4:architectureStyle(faction);
   auto d=offsets[row][b.housePlan];
-  Point forward{std::sin(b.angle),std::cos(b.angle)};
+  Point forward{steady::sin(b.angle),steady::cos(b.angle)};
   return b.p+Point{forward.z,-forward.x}*d.x+forward*d.z;
 }
 } // namespace battle::rts

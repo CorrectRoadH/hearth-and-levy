@@ -1,6 +1,8 @@
 #include "vulkan/api.hpp"
 
-#include <windows.h>
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 #include "base/error.hpp"
 
@@ -8,10 +10,16 @@ namespace iso::vk {
 
 void loadGlobal() {
   if (vkGetInstanceProcAddr) return;
-  const HMODULE driver = LoadLibraryA("vulkan-1.dll");
+#ifdef _WIN32
+  const HMODULE driver = LoadLibraryExA("vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
   if (!driver) fail(ISO_ERROR_DEVICE, "This computer has no Vulkan driver (vulkan-1.dll is missing)");
-  vkGetInstanceProcAddr =
-      reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(driver, "vkGetInstanceProcAddr")));
+  void* const entry = reinterpret_cast<void*>(GetProcAddress(driver, "vkGetInstanceProcAddr"));
+#else
+  void* const driver = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+  if (!driver) fail(ISO_ERROR_DEVICE, "This computer has no Vulkan loader (libvulkan.so.1 is missing)");
+  void* const entry = dlsym(driver, "vkGetInstanceProcAddr");
+#endif
+  vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(entry);
 #define LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(nullptr, #name));
   ISO_VK_GLOBAL(LOAD)
 #undef LOAD

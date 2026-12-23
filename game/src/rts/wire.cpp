@@ -1,7 +1,14 @@
 #include "wire.hpp"
 #include <bit>
 namespace battle::rts::wire {
-Writer::Writer(Message type){integer(protocol);byte(int(type));}
+std::optional<uint32_t> otherVersion(std::span<const uint8_t> message){
+  uint32_t head=0;
+  if(message.size()<=sizeof(head))return {};
+  for(size_t i=0;i<sizeof(head);++i)head|=uint32_t(message[i])<<(8*i);
+  if(head==protocol||(head^protocol)>>8)return {};
+  return head;
+}
+Writer::Writer(Message type,uint32_t version){integer(version);byte(int(type));}
 void Writer::byte(int value){data.push_back(uint8_t(value));}
 void Writer::small(int value){byte(value);byte(value>>8);}
 void Writer::integer(uint32_t v){small(v&65535);small(v>>16);}

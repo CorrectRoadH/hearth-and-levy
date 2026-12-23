@@ -14,6 +14,7 @@ uint64_t World::digest() const{
     for(auto r:s.stock)put(r);
     put(s.automated);put(s.nextWave);put(s.base);put(s.defeated);put(s.upgrades);put(s.pending);
     put(s.population);put(s.capacity);put(s.reserved);put(s.formation);
+    put(s.rallied);point(s.rally);
   }
   for(const auto& u:objects){
     if(!u.alive())continue;

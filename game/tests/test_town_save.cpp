@@ -181,8 +181,22 @@ void control(const Files &files) {
   check(!player.save(files.damaged), "saved with an uncommitted order");
   player.pause(false);
   advance(player, 1);
-  check(player.ledger()->control.resident == resident && !player.save(files.damaged),
-        "saved during a first person shift");
+  check(player.ledger()->control.resident == resident && player.save(files.damaged),
+        "cannot save during a first person shift");
+  {
+    // The restored town starts from the view of the council.
+    Session back;
+    check(back.load(files.damaged) && back.world->digest() == player.world->digest(), "first person shift lost");
+    back.pause(false);
+    advance(back, 1);
+    check(!back.ledger()->control.resident && !back.world->objects[resident].controlled(), "resident still led on foot");
+    back.command({Verb::Possess, 0, resident});
+    advance(back, 1);
+    check(back.ledger()->control.resident == resident, "cannot return to the same resident");
+    check(back.save(files.damaged), "cannot save the continued shift");
+    Session again;
+    check(again.load(files.damaged) && again.world->digest() == back.world->digest(), "continued shift drifted");
+  }
   player.command({Verb::Direct, 1, resident, {.3f, -.2f}});
   advance(player, 5);
   player.command({Verb::Relinquish, 0, resident});
@@ -325,8 +339,64 @@ void network(const Files &files) {
     back.host.update(0.);
     std::this_thread::sleep_for(1ms);
   }
-  check(back.host.settings.slots[1].seat == Seat::Open && !back.host.save(files.lan),
-        "an abandoned seat overwrote the hosted save");
+  check(back.host.settings.slots[1].seat == Seat::Open, "seat still taken");
+  advance(back.host, 1);
+  check(back.host.world->config.slots[1].seat == Seat::Normal, "the council did not take over");
+  advance(back.host, 3 * tickRate);
+  check(back.host.save(files.town), "cannot save after a player left");
+
+  // The match goes on without that seat, and nobody can sit down in it.
+  Match later;
+  later.host.settings.slots[1].seat = Seat::Open;
+  check(later.host.host(0, true), "cannot open the second session");
+  check(later.host.restoreTown(files.town), "cannot stage a match with an abandoned seat");
+  while (later.host.restoring())
+    later.host.update(0.);
+  check(later.host.world && State(later.host) == State(back.host), "abandoned seat drifted");
+
+  // Players find their seats by name. A stranger is turned away.
+  Match reunion;
+  check(reunion.host.host(0, true), "cannot open the reunion");
+  reunion.host.await(live.host.settings);
+  check(reunion.host.awaiting() && reunion.host.awaits(1) && reunion.host.settings.slots[1].seat == Seat::Open,
+        "former seat not kept free");
+  const auto address = "127.0.0.1:" + std::to_string(reunion.host.port());
+  check(reunion.guest.join(address, "Stranger", Faction::Greek), "stranger cannot dial");
+  for (int i = 0; i < 4000 && reunion.guest.online(); ++i) {
+    reunion.host.update(0.);
+    reunion.guest.update(0.);
+    std::this_thread::sleep_for(1ms);
+  }
+  check(!reunion.guest.online() && reunion.host.awaits(1) && reunion.guest.status.contains("former players"),
+        "stranger took a kept seat");
+  check(reunion.guest.join(address, "Neighbour", Faction::Greek), "former player cannot dial");
+  reunion.pump([&] { return reunion.guest.mode == Mode::Guest; });
+  check(!reunion.host.awaits(1) && reunion.guest.settings.slots[1].faction == Faction::Rome &&
+            !reunion.guest.settings.slots[1].ready,
+        "former seat not returned");
+  check(!reunion.host.restoreTown(files.lan), "match resumed before everyone was ready");
+  auto profile = reunion.guest.settings.slots[1];
+  profile.faction = Faction::Greek;
+  profile.ready = true;
+  reunion.guest.ready(profile);
+  reunion.pump([&] { return reunion.host.settings.slots[1].ready; });
+  check(reunion.host.settings.slots[1].faction == Faction::Rome, "a kept seat changed its people");
+  check(reunion.host.restoreTown(files.lan, true), "cannot resume with everyone back");
+  reunion.pump([&] { return !reunion.host.restoring(); });
+  check(State(reunion.host) == server && !reunion.host.awaiting(), "reunion restored another match");
+  advance(reunion.host, 0);
+
+  // Without its player, a town passes to its council for good.
+  Match alone;
+  check(alone.host.host(0, true), "cannot open the last session");
+  alone.host.await(live.host.settings);
+  check(!alone.host.restoreTown(files.lan) && alone.host.restoreTown(files.lan, true), "missing player not replaced");
+  while (alone.host.restoring())
+    alone.host.update(0.);
+  check(alone.host.world && alone.host.world->digest() == server.digest, "restored without the player's past");
+  alone.host.pause(false);
+  advance(alone.host, 5);
+  check(alone.host.world->config.slots[1].seat == Seat::Normal && alone.host.save(files.town), "council did not step in");
   std::printf("Restored host and guest at tick %d with separate household accounts.\n",
               back.host.world->tick);
 }

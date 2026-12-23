@@ -4,6 +4,26 @@ add_library(terrain STATIC src/terrain.cpp)
 target_include_directories(terrain PUBLIC src)
 target_link_libraries(terrain PUBLIC iso_options PRIVATE land_noise)
 
+if(WIN32)
+  set(PLATFORM win32)
+  set(PLATFORM_LIBRARIES user32 gdi32 shell32 ole32 advapi32)
+  set(NETWORK_LIBRARIES ws2_32 iphlpapi)
+else()
+  find_package(X11 REQUIRED COMPONENTS Xi Xrandr)
+  set(PLATFORM posix)
+  set(PLATFORM_LIBRARIES X11::X11 X11::Xi X11::Xrandr)
+  set(NETWORK_LIBRARIES)
+endif()
+# Everything that differs between operating systems.
+add_library(platform STATIC src/platform/unpack.cpp src/platform/log.cpp src/platform/system_${PLATFORM}.cpp
+  src/platform/endpoint_${PLATFORM}.cpp src/platform/window_$<IF:$<PLATFORM_ID:Windows>,win32,x11>.cpp)
+target_include_directories(platform PUBLIC src)
+target_link_libraries(platform PUBLIC iso_options iso PRIVATE ${PLATFORM_LIBRARIES})
+
+# What a player chose for this computer.
+add_library(preferences STATIC src/play/preferences.cpp)
+target_link_libraries(preferences PUBLIC platform)
+
 add_subdirectory(src/people)
 
 add_library(tactics STATIC src/battle.cpp)
@@ -11,8 +31,8 @@ target_include_directories(tactics PUBLIC src)
 target_link_libraries(tactics PUBLIC motion terrain)
 
 add_library(strategy STATIC
-  src/town/siege.cpp src/town/fishery.cpp src/town/borders.cpp src/town/justice.cpp src/town/armoury.cpp src/town/bandits.cpp src/town/hero.cpp src/town/hero_band.cpp src/town/personal.cpp src/town/field.cpp src/town/improvise.cpp src/town/interruption.cpp src/town/perimeter.cpp src/town/scouts.cpp
-  src/town/layout.cpp src/town/community.cpp src/town/ambitions.cpp src/town/grievances.cpp src/town/conflict.cpp src/town/expedition.cpp src/town/terms.cpp src/town/errands.cpp src/town/leadership.cpp src/town/frontier.cpp src/town/muster.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
+  src/town/siege.cpp src/town/fishery.cpp src/town/borders.cpp src/town/justice.cpp src/town/armoury.cpp src/town/bandits.cpp src/town/hero.cpp src/town/hero_band.cpp src/town/personal.cpp src/town/field.cpp src/town/improvise.cpp src/town/interruption.cpp src/town/perimeter.cpp src/town/scouts.cpp src/town/study.cpp
+  src/town/layout.cpp src/town/community.cpp src/town/ambitions.cpp src/town/grievances.cpp src/town/conflict.cpp src/town/expedition.cpp src/town/storm.cpp src/town/terms.cpp src/town/errands.cpp src/town/leadership.cpp src/town/frontier.cpp src/town/muster.cpp src/town/life.cpp src/town/ledger.cpp src/town/contracts.cpp src/town/work.cpp
   src/town/market.cpp src/town/provisions.cpp src/town/trade.cpp src/town/trader.cpp src/town/offers.cpp src/town/flock.cpp src/town/farming.cpp src/town/housing.cpp src/town/visits.cpp src/town/tailoring.cpp
   src/rts/direct.cpp src/town/control.cpp src/town/duel.cpp src/town/districts.cpp src/town/streets.cpp
   src/town/orders.cpp src/town/counters.cpp src/town/schedule.cpp src/town/watch.cpp src/town/walls.cpp src/town/defences.cpp
@@ -21,37 +41,58 @@ add_library(strategy STATIC
 target_link_libraries(strategy PUBLIC tactics)
 
 add_library(multiplayer STATIC src/town/view.cpp src/town/ledger_wire.cpp src/rts/transport.cpp src/rts/session.cpp src/rts/clock_vote.cpp src/rts/wire.cpp src/rts/save.cpp src/rts/town_save.cpp)
-target_link_libraries(multiplayer PUBLIC strategy ws2_32 iphlpapi)
+target_link_libraries(multiplayer PUBLIC strategy PRIVATE ${NETWORK_LIBRARIES})
+target_compile_definitions(multiplayer PRIVATE GAME_VERSION="${PROJECT_VERSION}")
+
+# Text, icons and shapes, drawn the same way on every system.
+add_library(ui STATIC src/ui/outline.cpp src/ui/typeface.cpp src/ui/canvas.cpp)
+target_link_libraries(ui PUBLIC motion terrain platform iso)
 
 
 add_library(battle_art STATIC src/army.cpp src/field.cpp src/hud.cpp src/rts/woodland.cpp src/rts/gardens.cpp
   src/rts/actors.cpp src/rts/loadouts.cpp src/play/architecture.cpp src/play/daylight.cpp)
-target_link_libraries(battle_art PUBLIC people strategy iso realm gdi32 user32)
+target_link_libraries(battle_art PUBLIC people strategy iso realm ui)
 add_executable(battle src/main.cpp
-  src/play/field_orders.cpp src/play/diplomacy.cpp src/play/docks.cpp src/play/navigation.cpp src/play/selection.cpp src/play/game_link.cpp src/play/game_actions.cpp
-  src/play/town_app.cpp src/play/first_person.cpp src/play/handoff.cpp src/play/eye_hud.cpp src/play/hero_ui.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
+  src/play/field_orders.cpp src/play/diplomacy.cpp src/play/docks.cpp src/play/navigation.cpp src/play/selection.cpp src/play/game_actions.cpp
+  src/play/town_app.cpp src/play/display.cpp src/play/preference_page.cpp src/play/overlays.cpp src/play/guide_page.cpp src/play/research_page.cpp src/play/bulletins.cpp src/play/loading.cpp src/play/saved_towns.cpp src/play/first_person.cpp src/play/handoff.cpp src/play/eye_hud.cpp src/play/hero_ui.cpp src/play/council.cpp src/play/controls.cpp src/play/map.cpp src/play/lobby.cpp
   src/play/households.cpp src/play/residents.cpp src/play/errands.cpp src/play/leadership.cpp src/play/watch.cpp src/play/war.cpp src/play/families.cpp src/play/trader.cpp src/play/commerce.cpp src/play/inventory.cpp
   src/play/outfitter.cpp src/play/skills.cpp src/play/fields.cpp src/play/smoke.cpp
-  src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp src/ui/canvas.cpp)
+  src/inspection/app.cpp src/inspection/review.cpp src/inspection/player.cpp src/inspection/fitting.cpp src/inspection/lineup.cpp)
+set(GAME_ART company.pack equipment.pack atelier.pack settlement.pack grips.pack inventory.rgba crest.rgba)
+list(TRANSFORM GAME_ART PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/")
+file(GLOB GAME_FONTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/art/fonts/*")
 add_custom_target(battle_assets
-  COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/company.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/equipment.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/atelier.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/settlement.pack" "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/grips.pack"
-    "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/inventory.rgba" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/art/"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:battle>/art/fonts"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GAME_ART} "$<TARGET_FILE_DIR:battle>/art/"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GAME_FONTS} "$<TARGET_FILE_DIR:battle>/art/fonts/"
   VERBATIM)
 add_dependencies(battle battle_assets)
 set_target_properties(battle PROPERTIES OUTPUT_NAME "HearthAndLevy")
 if(WIN32)
   enable_language(RC)
   configure_file(src/ui/windows.rc.in "${CMAKE_CURRENT_BINARY_DIR}/windows.rc" @ONLY)
-  target_sources(battle PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows.rc")
+  target_sources(battle PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/windows.rc" src/ui/windows.manifest)
+  # No terminal opens beside the game. One that starts it still shows its output.
+  set_target_properties(battle PROPERTIES WIN32_EXECUTABLE ON)
+  target_link_options(battle PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/ENTRY:mainCRTStartup>)
 endif()
-target_link_libraries(battle PRIVATE battle_art multiplayer advapi32)
+target_link_libraries(battle PRIVATE battle_art multiplayer preferences)
+target_compile_definitions(battle PRIVATE GAME_VERSION="${PROJECT_VERSION}")
 
 if(BUILD_TESTING)
+  add_executable(test_steady tests/test_steady.cpp)
+  target_link_libraries(test_steady PRIVATE motion)
+  add_test(NAME steady COMMAND test_steady)
+  add_executable(test_preferences tests/test_preferences.cpp)
+  target_link_libraries(test_preferences PRIVATE preferences)
+  add_test(NAME preferences COMMAND test_preferences)
+  add_executable(test_saved_towns tests/test_saved_towns.cpp src/play/saved_towns.cpp)
+  target_link_libraries(test_saved_towns PRIVATE multiplayer)
+  add_test(NAME saved_towns COMMAND test_saved_towns)
   add_executable(test_handoff tests/test_handoff.cpp src/play/handoff.cpp)
   target_link_libraries(test_handoff PRIVATE battle_art multiplayer)
   add_test(NAME handoff COMMAND test_handoff)
-  foreach(case IN ITEMS hero clock_vote scouts interruption personal bandits levy_battle siege survey estuary_network hunger_network food_war hand_arms field_orders fish_meals borders fishery)
+  foreach(case IN ITEMS hero clock_vote wild_orders scouts interruption personal bandits levy_battle siege survey estuary_network hunger_network food_war hand_arms field_orders fish_meals borders fishery)
     add_executable(test_${case} tests/test_${case}.cpp)
     target_link_libraries(test_${case} PRIVATE multiplayer)
     add_test(NAME ${case} COMMAND test_${case})
@@ -179,7 +220,7 @@ if(BUILD_TESTING)
   add_executable(test_conflict_lifecycle tests/test_conflict_lifecycle.cpp)
   target_link_libraries(test_conflict_lifecycle PRIVATE multiplayer)
   add_test(NAME conflict_lifecycle COMMAND test_conflict_lifecycle)
-  foreach(civic IN ITEMS leadership errands civic_network civic_policies trade_reward survival muster)
+  foreach(civic IN ITEMS rivals research leadership errands civic_network civic_policies trade_reward survival muster)
     add_executable(test_${civic} tests/test_${civic}.cpp)
     target_link_libraries(test_${civic} PRIVATE multiplayer)
     add_test(NAME ${civic} COMMAND test_${civic})

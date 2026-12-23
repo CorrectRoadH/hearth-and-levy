@@ -131,8 +131,8 @@ void invalidCouncil(const World &w, const TownView &valid) {
     reject([&](WarCouncil &c) { c.rival = seat; });
     reject([&](WarCouncil &c) { c.incoming[seat] = {Resource::Wood, w.tick, 6}; });
   }
-  for (int n : {0, WarCouncil::termsLimit + 1})
-    reject([&](WarCouncil &c) { c.incoming[0] = {Resource::Wood, w.tick, n}; });
+  // Zero announces an attack on the town itself. It is no offer of terms.
+  reject([&](WarCouncil &c) { c.incoming[0] = {Resource::Wood, w.tick, WarCouncil::termsLimit + 1}; });
   reject([](WarCouncil &c) { c.pledged = 1; });
   reject([](WarCouncil &c) { c.minimum = 4; });
   reject([](WarCouncil &c) { c.away = 2; });

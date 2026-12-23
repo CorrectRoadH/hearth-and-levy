@@ -52,7 +52,7 @@ FieldViews::FieldViews(const std::filesystem::path &art, const std::filesystem::
   frame.camera = screen.cam;
   scene = std::make_unique<Actors>(art, info.hardware_rays, true);
   scene->samples = info.hardware_rays ? 4 : 0;
-  land = std::make_unique<Landscape>(engine, frame, [] {});
+  land = std::make_unique<Landscape>(engine, frame, [](float) {});
   woods = std::make_unique<Woodland>(*land);
   std::printf("Field camera %s %dx%d, %u samples\n", info.device, screen.w, screen.h, scene->samples);
 }

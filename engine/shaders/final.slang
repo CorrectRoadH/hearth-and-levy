@@ -1,5 +1,5 @@
 // Shows the finished image. The path tracer works on whole pixels of the world, but the camera glides
-// between them, so the image is moved by the part of a pixel that is left.
+// between them, so the image is moved by the part of a pixel that is left. It may also be enlarged.
 #include "view.slang"
 
 [[vk::binding(0)]] ConstantBuffer<View> view;
@@ -19,7 +19,7 @@ float4 finalVertex(uint index : SV_VertexID) : SV_Position {
 // entry: finalFragment fragment
 [shader("fragment")]
 float4 finalFragment(float4 position : SV_Position) : SV_Target {
-  let place = position.xy + EDGE + view.shift * float2(1.0, -1.0);
+  let place = position.xy * float2(view.traceX, view.traceY) + EDGE + view.shift * float2(1.0, -1.0);
   let middle = floor(place - 0.5) + 0.5;
   let f = place - middle;
   let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));

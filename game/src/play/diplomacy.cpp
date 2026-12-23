@@ -51,7 +51,7 @@ void Council::relations(){
   g.text(42,464,!signedPact?"Sign a pact to allow civilian travel.":link.policy==Travel::Stay?
       "No visitors. Caravans can still trade.":link.policy==Travel::Visit?
       "Visitors shop, meet neighbours and return home.":"Both towns must allow a permanent move.",muted,Font::Tiny);
-  label(500,"Market visits",format("{} trips   /   {} purchases",link.visits,link.purchases));
+  label(500,"Market visits",format("{}   /   {}",several(link.visits,"trip"),several(link.purchases,"purchase")));
   label(529,"New neighbours",format("{} arrived   /   {} left",link.arrivals,link.moved));
   divider(551);
   const auto& report=t.survey;
@@ -96,7 +96,7 @@ void Council::justice(){
      [this,prev=cases[(cursor+count-1)%count]]{caseId=prev;confirmExile=0;},
      [this,next=cases[(cursor+1)%count]]{caseId=next;confirmExile=0;});
   label(295,"Offences",std::to_string(r.offences));
-  label(326,"Debt",format("{} coins",r.debt),r.debt?red:cream);
+  label(326,"Debt",several(r.debt,"coin"),r.debt?red:cream);
   label(357,"Payment due",!r.debt?"Settled":world().tick>=r.deadline?"Overdue":
         format("In {} s",1+(r.deadline-world().tick)/tickRate),r.debt&&world().tick>=r.deadline?red:cream);
   label(388,"Savings",format("{} personal   /   {} family",r.pocket,f.coins));

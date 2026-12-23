@@ -2,13 +2,13 @@
 
 Start a town on Estuary to settle beside a river that widens into a sheltered bay. The western and eastern banks have their own trade roads. Three permanent bridges connect them. A two-player match starts beside the lower crossing. Three- and four-player matches also use the upper crossing. The middle bridge and the trade posts along its approaches give military columns and merchants a choice of routes.
 
-Launch `Estuary.cmd` for a local game against three towns. The host can also select **Estuary** in the LAN lobby.
+Launch `Estuary.cmd` on Windows or `estuary.sh` on Linux for a local game against three towns. **Estuary** is also among the maps of a local game. The host can also select **Estuary** in the LAN lobby.
 
 ## Founding a landing
 
 Follow the gate road towards a bridge and send a resident along the riverbank. Look for deep water close to firm ground. The fishing wharf needs a dry foundation, room for its gangway, a floating deck and a clear place for a skiff. A broad beach or the foot of a bridge may have no such site. The planning tool can suggest nearby sites once the surrounding ground is in sight. It keeps an exact legal placement when possible.
 
-Open **Market → Kitchen → Fishing**. The wharf costs 72 wood and 12 stone. If you submit a plan and the shore disappears into fog, the town can pay for a daylight survey. Keep the landing safe for the returning scout.
+Open **Build → Fishing**. The wharf costs 72 wood and 12 stone. If you submit a plan and the shore disappears into fog, the town can pay for a daylight survey. Keep the landing safe for the returning scout.
 
 Commission a skiff for 24 timber and hire a fisher. Use **Pick water** to direct the crew, **Follow boat** to watch them cast off and **Return & hold** to call them in. A catch counts when it comes ashore. At a working landing, the fish counter faces the river and the porter’s path connects to the dry side of the building. The crew can sail to a fishing ground and bring a catch home. Other crews can work the same water. Look at the food stores to distinguish fish from the meals prepared in the kitchen.
 

@@ -33,7 +33,8 @@ struct Track {
   float extent()const{return width+(clipsGrass()?1.72f:1.04f);}
 };
 struct Landscape {
-  Landscape(iso_engine*,iso_frame&,const std::function<void()>&,bool settlement=true);
+  // Reports the share of all plants that has grown, before each frame drawn meanwhile.
+  Landscape(iso_engine*,iso_frame&,const std::function<void(float)>& progress,bool settlement=true);
   ~Landscape();
   void reset(std::span<const Track> tracks,const rts::Settings* map=nullptr);
   void addTracks(std::span<const Track> tracks);

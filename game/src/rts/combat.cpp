@@ -139,7 +139,7 @@ int World::acquire(const Object& u,float radius)const{
 }
 Point World::stoneOrigin(const Object& u)const{
   const auto dir=drive::forward(u.angle);
-  const auto hand=clampToMap(u.p+dir*(.42f*std::cos(u.lookPitch))-right(dir)*.10f);
+  const auto hand=clampToMap(u.p+dir*(.42f*steady::cos(u.lookPitch))-right(dir)*.10f);
   // At point-blank range the hand may already be beyond a shut gate.
   return wallCover(u.p,hand)?u.p:hand;
 }
@@ -242,7 +242,7 @@ bool World::attack(Object& u,Community* host){
   // the panel itself so its head reaches the timber on the contact tick.
   float contactReach=reach;
   if(u.kind==Ram&&v.raisedWall()){
-    Point normal{std::sin(v.angle),std::cos(v.angle)};
+    Point normal{steady::sin(v.angle),steady::cos(v.angle)};
     const auto line=delta.unit();
     const float face=std::min(v.halfDepth()/std::max(.001f,std::abs(dot(line,normal))),
                               v.halfSpan()/std::max(.001f,std::abs(dot(line,right(normal)))));
@@ -264,7 +264,7 @@ bool World::attack(Object& u,Community* host){
       return true;
     }
   }
-  if(!fixed)u.angle=std::atan2(delta.x,delta.z);
+  if(!fixed)u.angle=steady::atan2(delta.x,delta.z);
   if(u.swing<0 && !u.delay && dist<=contactReach && (fixed ||std::abs(wrap(u.angle-u.lastAngle))<.66f)){
     u.swing=tick;u.delay=duration;
     uint32_t dice=hash(config.seed+uint32_t(u.id)*537u+tick*179u);
@@ -293,7 +293,7 @@ bool World::attack(Object& u,Community* host){
     }
     const bool parry=managed?v.shield():(v.kind==Guard||v.kind==Champion||v.kind==Spear);
     if(!v.controlled()&&!ranged&&u.kind!=Ram&&parry&&
-       dot(delta.unit(),{std::sin(v.angle),std::cos(v.angle)})<-.48f && dice%100<21){
+       dot(delta.unit(),{steady::sin(v.angle),steady::cos(v.angle)})<-.48f && dice%100<21){
       v.parrying=tick+int(duration*contact);
     }
   }

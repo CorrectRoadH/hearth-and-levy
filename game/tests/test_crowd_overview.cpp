@@ -155,7 +155,7 @@ void render(Actors &scene, World &w, Screen screen, const char *path) {
   frame.camera = screen.cam;
   frame.sun_elevation = .66f;
   frame.sun_azimuth = -2.19f;
-  Landscape landscape(handle, frame, [] {});
+  Landscape landscape(handle, frame, [](float) {});
   landscape.flush();
   Daylight daylight;
   scene.samples = info.hardware_rays ? 2 : 0;

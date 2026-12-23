@@ -63,7 +63,7 @@ void World::ai(int player){
     for(int n=0;n<134;n++){
       float theta=n*2.399963f+int(kind)*.65f;
       float radius=7.f+n*.127f;
-      Point p=home+front*(radius*std::cos(theta))+right(front)*(radius*std::sin(theta));
+      Point p=home+front*(radius*steady::cos(theta))+right(front)*(radius*steady::sin(theta));
       if(kind==Tower && (dot(p-home,front)<7 || radius<11))continue;
       if(!canPlace(player,kind,p,true))continue;
       int who=builder(p);

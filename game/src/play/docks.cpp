@@ -50,8 +50,8 @@ void Council::docks(){
     g.portrait(int(Resource::Fish),{74,220},70);
     g.text(122,208,"Find a sheltered landing",cream,Font::Button);
     g.text(122,233,"Scout the riverbank or coast.",muted,Font::Body);
-    label(297,"Wharf",format("{} timber    {} stone",cost[1],cost[2]));
-    label(331,"Skiff",format("{} timber",Skiff::timber));
+    label(297,"Wharf",format("{} wood    {} stone",cost[1],cost[2]));
+    label(331,"Skiff",format("{} wood",Skiff::timber));
     button({42,363,349,41},bank?"Plan near town":"Place on the bank",[this,bank]{
       if(bank)centre(*bank);
       startPlan(Kind::Wharf,true);
@@ -60,9 +60,9 @@ void Council::docks(){
     divider(489);
     g.label(42,520,"SUPPLY THE KITCHEN");
     g.text(42,551,"Build a wharf, then commission a skiff.",cream);
-    g.text(42,582,"A fisher works for wages or a share of the catch.",muted,Font::Tiny);
-    g.text(42,610,"Each trip can land six to eight fish.",muted,Font::Body);
-    g.text(42,638,"Cooks use three fish and one log for six meals.",muted,Font::Tiny);
+    g.text(42,580,"A fisher works for wages or a share of the catch.",muted,Font::Tiny);
+    g.text(42,603,"Each trip can land six to eight fish.",muted,Font::Tiny);
+    g.text(42,626,"Cooks use three fish and one wood for six meals.",muted,Font::Tiny);
     button({42,684,349,39},"Check food supplies",[this]{good=Resource::Fish;setPage(Page::Market);});
     return;
   }
@@ -87,7 +87,7 @@ void Council::docks(){
     button({42,402,349,40},"Assign a builder",[this]{job=Job::Build;workCategory=2;workOrders=true;setPage(Page::Residents);});
   }else if(!boat){
     g.text(42,354,"The berth is ready.",cream,Font::Button);
-    button({42,391,349,42},format("Commission skiff    /    {} timber",Skiff::timber),
+    button({42,391,349,42},format("Commission skiff    /    {} wood",Skiff::timber),
            [act]{act(Fishery::Launch);},true,"Fit out the boat at the wharf using a paid shift.",
            side().stock[1]>=Skiff::timber&&std::ranges::count(w.boats,session.local,&Skiff::owner)<Skiff::perTown);
     g.text(42,459,"Each town can work up to four skiffs.",muted,Font::Body);
@@ -97,7 +97,7 @@ void Council::docks(){
       boat->stage==Sailing::Outward?"Rowing out":boat->stage==Sailing::Nets?"Hauling nets":"Returning";
     label(348,boat->crew?residentName(boat->crew):"Skiff",state,gold);
     label(381,"On board",format("{} / {} fish",boat->cargo,Skiff::capacity));
-    label(413,"Landed",format("{} fish   /   {} trips",boat->landed,boat->trips),green);
+    label(413,"Landed",format("{} fish   /   {}",boat->landed,several(boat->trips,"trip")),green);
     button({42,443,170,38},"Pick water",[this]{fieldCursor(Verb::Fishery);},false,
            "Choose a known reach of open water. Crews find their own fishing grounds by default.",
            boat->stage!=Sailing::Inward);
@@ -107,7 +107,7 @@ void Council::docks(){
   }
   divider(498);
   label(527,"Fish in stores",std::to_string(town().granary[Resource::Fish]),gold);
-  g.text(42,559,"Three fish and one log make six meals.",muted);
+  g.text(42,559,"Three fish and one wood make six meals.",muted);
   button({42,587,170,37},"Hire a fisher",[this]{job=Job::Fish;workCategory=2;workOrders=true;setPage(Page::Residents);});
   button({221,587,170,37},"Set wages",[this]{workGroup=1;setPage(Page::Contracts);});
   button({42,636,170,38},"Food prices",[this]{good=Resource::Fish;setPage(Page::Market);});

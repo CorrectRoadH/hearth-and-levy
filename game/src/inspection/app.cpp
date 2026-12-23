@@ -7,6 +7,7 @@
 #include "rts/woodland.hpp"
 
 #include "base/check.hpp"
+#include "platform/system.hpp"
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -76,11 +77,6 @@ struct Options {
       throw std::runtime_error("Invalid character scene options");
   }
 };
-std::filesystem::path installDirectory(){
-  wchar_t path[32768]{};
-  GetModuleFileNameW(nullptr,path,32768);
-  return std::filesystem::path(path).parent_path();
-}
 void screenshot(iso_engine* engine,const Screen& s,const std::string& path){
   std::vector<uint8_t> image(size_t(s.w)*s.h*4);
   check(iso_read_pixels(engine,image.data(),image.size()));
@@ -106,10 +102,14 @@ int inspectCharacters(int argc,char** argv){
   }
 
   const bool interactive=o.review.empty() && (o.smoke||(o.shot.empty() && !o.bench));
-  HWND hwnd=interactive?windowFor(s,o.smoke):nullptr;
+  std::unique_ptr<Window> window;
+  if(interactive){
+    window=std::make_unique<Window>(Window::Options{s.w,s.h,o.smoke});
+    s.w=window->size().w;s.h=window->size().h;
+  }
   auto before=Timer::now();
   iso_engine_desc d=ISO_INIT(iso_engine_desc);
-  d.width=s.w;d.height=s.h;d.window=hwnd;
+  d.width=s.w;d.height=s.h;d.window=window?window->surface():nullptr;
   if(o.validate)d.flags=ISO_ENGINE_VALIDATE;
   d.log=[](void*,iso_log_level level,const char* text){
     if(level!=ISO_LOG_INFO||std::string_view(text).find("threads")!=std::string_view::npos)
@@ -119,7 +119,7 @@ int inspectCharacters(int argc,char** argv){
   const std::unique_ptr<iso_engine,decltype(&iso_engine_destroy)> owner(engine,iso_engine_destroy);
   iso_engine_info device=ISO_INIT(iso_engine_info);check(iso_engine_get_info(engine,&device));
   const bool architecture=o.screen=="architecture";
-  Actors scene(installDirectory()/"art",device.hardware_rays,architecture);
+  Actors scene(platform::installDirectory()/"art",device.hardware_rays,architecture);
   if(o.samples>=0)scene.samples=unsigned(o.samples);
   Settings settings;
   settings.fog=false;
@@ -155,9 +155,9 @@ int inspectCharacters(int argc,char** argv){
   iso_frame frame=ISO_INIT(iso_frame);
   frame.camera=s.cam;
   frame.sun_elevation=.609f;frame.sun_azimuth=-2.163f;
-  Landscape landscape(engine,frame,[]{pump();if(!open)throw std::runtime_error("Closed during load");});
+  Landscape landscape(engine,frame,[](float){pump();if(!open)throw std::runtime_error("Closed during load");});
   Woodland woods(landscape);
-  if(hwnd)SetWindowTextW(hwnd,player?L"Hearth & Levy  |  Motion":fitting?L"Hearth & Levy  |  Wardrobe":L"Hearth & Levy  |  Battlefield");
+  if(window)window->title(player?"Hearth & Levy  |  Motion":fitting?"Hearth & Levy  |  Wardrobe":"Hearth & Levy  |  Battlefield");
   if(o.screen=="clash" || o.screen=="company"){
       const bool duel=o.screen=="clash";
       world.config.fog=false;
@@ -237,37 +237,37 @@ int inspectCharacters(int argc,char** argv){
     clock+=dt;last=now;
     if(interactive){
       if(studio&&o.smoke&&i>=0){
-        // Exercise the Windows event queue and real panel hit targets.
-        auto key=[&](WPARAM k){SendMessageW(hwnd,WM_KEYDOWN,k,0);};
+        // Exercise the window event queue and real panel hit targets.
+        auto key=[&](int k){window->send(Signal::KeyDown,k);};
         auto click=[&](float x,float y){
           float scale=std::min(s.w/1460.f,s.h/900.f);
-          LPARAM at=MAKELPARAM(int(x*scale),int(y*scale));
-          SendMessageW(hwnd,WM_LBUTTONDOWN,0,at);
-          SendMessageW(hwnd,WM_LBUTTONUP,0,at);
+          const Point at{std::floor(x*scale),std::floor(y*scale)};
+          window->send(Signal::LeftDown,0,at);
+          window->send(Signal::LeftUp,0,at);
         };
         switch(i){
           case 0:key('1');break;
           case 1:click(326,s.h/std::min(s.w/1460.f,s.h/900.f)*.5f-327+64+43*2+21);break;
           case 2:if(studio->current.clothes.head!=people::Headwear::Cap)throw std::runtime_error("Hat control failed");
-            key('F');key(VK_SPACE);key(VK_LEFT);break;
+            key('F');key(Key::Space);key(Key::Left);break;
           case 3:if(studio->row!=1||!studio->moving||studio->heading>=0)throw std::runtime_error("Preview input failed");
             key('6');break;
           case 4:if(studio->current.gear.weapon!=people::Weapon::Bow)throw std::runtime_error("Bow control failed");
             key('M');key('4');break;
-          case 5:key('B');key(VK_TAB);break;
-          case 6:key('A');key(VK_TAB);break;
+          case 5:key('B');key(Key::Tab);break;
+          case 6:key('A');key(Key::Tab);break;
         }
       }
       pump();
       for(const auto& event:events){
         if(player)player->input(event);
         else if(studio)studio->input(event);
-        else if(event.event==WM_KEYDOWN){
-          if(event.key==VK_ESCAPE)open=false;
-          if(event.key==VK_SPACE)o.paused=!o.paused;
-          if(event.key==VK_LEFT||event.key==VK_RIGHT)s.cam.heading=(s.cam.heading+(event.key==VK_LEFT?7:1))&7;
-        }else if(event.event==WM_MOUSEWHEEL)
-          s.cam.view_height=std::clamp(s.cam.view_height*(GET_WHEEL_DELTA_WPARAM(event.key)>0?.86f:1.163f),1.f,32.f);
+        else if(event.event==Signal::KeyDown){
+          if(event.key==Key::Escape)open=false;
+          if(event.key==Key::Space)o.paused=!o.paused;
+          if(event.key==Key::Left||event.key==Key::Right)s.cam.heading=(s.cam.heading+(event.key==Key::Left?7:1))&7;
+        }else if(event.event==Signal::Wheel)
+          s.cam.view_height=std::clamp(s.cam.view_height*(event.key>0?.86f:1.163f),1.f,32.f);
       }
       events.clear();
     }

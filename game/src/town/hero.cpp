@@ -88,7 +88,7 @@ void Community::beginHeroes(){
     // Look along the main approach, out of the founding crowd.
     if(!w.tick){
       Point ahead=(w.sides[seat].capital*-1.f).unit();
-      u.angle=u.lastAngle=std::atan2(ahead.x,ahead.z);
+      u.angle=u.lastAngle=steady::atan2(ahead.x,ahead.z);
     }
     wearOwn(t,*first,u,w.personSeed(u.id),w.tick);
     t.war.policy=WarPolicy::Delegate;
@@ -190,7 +190,7 @@ std::string Community::heroOrder(int player,const Command& c){
     band.camp=camp;
     band.site=*site;
     auto& b=w.objects[camp];
-    b.angle=b.lastAngle=std::atan2(-std::sin(controllers[player].yaw),-std::cos(controllers[player].yaw));
+    b.angle=b.lastAngle=steady::atan2(-steady::sin(controllers[player].yaw),-steady::cos(controllers[player].yaw));
     w.sides[players+player].capital=*site;
     w.sides[players+player].base=camp;
     refreshHeroes();

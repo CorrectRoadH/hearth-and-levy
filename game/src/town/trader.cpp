@@ -60,7 +60,7 @@ TradeRequest Community::guidedTrade(int player, const TownView &t, int purse) co
       if (!t.plans.empty() && (g == Wood || g == Stone))
         keep = std::max(keep, t.plans.front().cost()[int(g)]);
       int price = post.quote(g, false);
-      int units = std::min({18, t.balance(side, g) - keep, post.stock[Gold] / price});
+      int units = std::min({side.cartLoad(), t.balance(side, g) - keep, post.stock[Gold] / price});
       if (units * price <= std::max(3, income))
         continue;
       best = {g, units, false};
@@ -75,7 +75,7 @@ TradeRequest Community::guidedTrade(int player, const TownView &t, int purse) co
     int shortfall = std::max(3, strength.guards.vacancies()) - t.armoury[Sword]-t.armoury[WarSpear];
     if (auto order = buy(Sword, std::min(4, shortfall)); order.quantity)
       return order;
-    if (auto order = buy(Stone, std::min(18, m.wanted[Stone])); order.quantity)
+    if (auto order = buy(Stone, std::min(side.cartLoad(), m.wanted[Stone])); order.quantity)
       return order;
     if (auto order = buy(Ore, std::min(12, m.wanted[Ore])); order.quantity && w.count(player, Kind::Forge))
       return order;

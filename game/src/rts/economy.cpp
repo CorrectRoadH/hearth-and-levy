@@ -41,7 +41,7 @@ void World::produce(Object& site){
 Point World::nearby(Point origin,float radius,int salt)const{
   for(int i=0;i<80;i++){
     float angle=i*2.39996f+salt*.538f;
-    Point pos=clampToMap(origin+Point{std::sin(angle),std::cos(angle)}*(radius+i*.072f),1.51f);
+    Point pos=clampToMap(origin+Point{steady::sin(angle),steady::cos(angle)}*(radius+i*.072f),1.51f);
     if(!nav.clear(pos))continue;
     bool free=true;
     space.around(pos,2,[&](int id){if((objects[id].p-pos).sq()<sq(objects[id].radius()+.51f))free=false;});
@@ -56,7 +56,7 @@ void World::finishUnit(Object& b,Kind k){
   if(!id)return;
   ++side.trained;
   auto& u=objects[id];
-  u.angle=u.lastAngle=std::atan2(u.p.x-b.p.x,u.p.z-b.p.z);
+  u.angle=u.lastAngle=steady::atan2(u.p.x-b.p.x,u.p.z-b.p.z);
   if(k==Trader)u.home=b.id;
   if(b.hasRally){
     auto order=valid(b.rallyId)?target(u,objects[b.rallyId]):Order{military(k)?Task::AttackMove:Task::Move,0,b.rally};

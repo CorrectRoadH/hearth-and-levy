@@ -9,7 +9,7 @@
 namespace battle::rts {
 using namespace wire;
 namespace {
-constexpr int ledgerVersion=25;
+constexpr int ledgerVersion=26;
 // Use the same 1/128 m grid as street generation. Relative offsets leave
 // room for both ends of a 512 m map, including the exact positive edge.
 int gridPoint(float value){return int(std::lround(value*128.f));}
@@ -54,12 +54,17 @@ Writer snapshot(const World &w, const TownView &t, int player) {
   s.point(side.capital);
   for (int value : side.stock)
     s.integer(value);
-  for (int value : {side.ore, side.population, side.trips, t.foodPrice, t.births, t.adultsGrown,
+  for (int value : {side.ore, side.population, side.trips, t.foodPrice, t.births, t.adultsGrown, t.enlisted,
                     t.raidTick + 1})
     s.integer(value);
   for(int n:{side.earned,side.raised,side.trained,side.capacity,side.defeated+1})s.integer(n);
   for(int n:side.collected)s.integer(n);
+  s.integer(side.slain);
   s.byte(int(side.formation));
+  static_assert(techs<=8);
+  s.byte(int(side.upgrades));
+  s.byte(side.rallied);
+  if(side.rallied)s.point(side.rally);
   writeLedger(s,t);
   auto &sight = w.sight[player];
   writeVisibility(s,sight);
@@ -79,6 +84,10 @@ Writer snapshot(const World &w, const TownView &t, int player) {
     s.small(own||o.owner<0?o.amount:0);
     if(residence(o.kind))s.byte(o.housePlan);
     if(o.kind==Kind::Gate)s.byte(o.gate);
+    if(own&&teaches(o.kind)){
+      s.byte(int(o.queue.size()));
+      for(const auto& item:o.queue){s.byte(int(item.upgrade));s.small(item.remaining);}
+    }
     if(o.kind==Kind::Farm){
       s.byte(int(o.field.planted));s.integer(o.field.sown);s.integer(o.field.ready);
       if(own){s.byte(int(o.field.plan));s.small(o.field.sower);s.integer(o.field.harvests);}
@@ -235,6 +244,9 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   int tick = bounded(r, 1000000000);
   if (tick < w.tick)
     throw Error{};
+  // A slow connection leaves ticks out. Movement runs on across a short gap.
+  const int passed = tick - w.tick;
+  const bool follows = passed > 0 && passed <= tickRate / 2;
   w.tick = tick;
   w.winner = int(r.byte()) - 1;
   if (w.winner > bandVictory(players-1))
@@ -244,15 +256,21 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
   for (auto &value : side.stock)
     value = bounded(r, 1000000000);
   for (int *value : {&side.ore, &side.population, &side.trips, &t.foodPrice, &t.births,
-                     &t.adultsGrown, &t.raidTick})
+                     &t.adultsGrown, &t.enlisted, &t.raidTick})
     *value = bounded(r, 1000000001);
   --t.raidTick;
   for(auto* n:{&side.earned,&side.raised,&side.trained,&side.capacity,&side.defeated})
     *n=bounded(r,1000000001);
   --side.defeated;
   for(auto& n:side.collected)n=bounded(r,1000000000);
+  side.slain=bounded(r,1000000000);
   side.formation=Formation(r.byte());
   if(side.formation>Formation::Loose)throw Error{};
+  side.upgrades=r.byte();side.pending=0;
+  const int flag=r.byte();
+  if(flag>1)throw Error{};
+  side.rallied=flag!=0;
+  side.rally=flag?r.point():Point{};
   readLedger(r,t,tick,w.config.limit,w.config.skills);
   if((hero.resident&&!t.find(hero.resident))||
      (w.config.slots[player%players].hero&&t.control.resident&&t.control.resident!=hero.resident)||
@@ -288,7 +306,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     seen.set(key);
     // A private doorway is not a visible movement segment. Interpolating
     // from the sleeping position puts the guest eye inside a closed door.
-    bool tracked = o.id == key && o.mark == tick - 1 && !o.inside &&
+    bool tracked = o.id == key && follows && o.mark == tick - passed && !o.inside &&
                    !(key == t.control.resident && !o.controlled());
     o.id = key;
     o.kind = Kind(r.byte());
@@ -300,7 +318,7 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
     o.prev = tracked ? o.p : pos;
     o.lastAngle = tracked ? o.angle : facing;
     o.p = pos;
-    o.velocity = (pos - o.prev) * float(tickRate);
+    o.velocity = (pos - o.prev) * (float(tickRate) / float(std::max(1, passed)));
     o.angle = facing;
     o.mark = tick;
     o.hp = r.small();
@@ -314,6 +332,19 @@ void receiveView(Reader &r, World &w, TownView &t, int player) {
       if(next>Object::gateTicks||(!o.complete()&&next))throw Error{};
       o.previousGate=tracked?o.gate:next;
       o.gate=next;
+    }
+    o.queue.clear();
+    if(o.owner==player&&teaches(o.kind)){
+      int count=r.byte();
+      if(count>techs)throw Error{};
+      for(;count>0;--count){
+        const auto what=Tech(r.byte());
+        const int remaining=r.small();
+        if(what>=Tech::Count||remaining<1||remaining>research(what).seconds*tickRate||research(what).site!=o.kind||
+           ((side.upgrades|side.pending)&(1u<<int(what))))throw Error{};
+        side.pending|=1u<<int(what);
+        o.queue.push_back({Kind::Count,what,remaining});
+      }
     }
     o.field={};
     if(o.kind==Kind::Farm){
@@ -597,7 +628,7 @@ bool receiveViewFrame(Reader &r, Bytes &pending, World &w, TownView &t, int play
   auto bytes = r.remaining();
   if (final > 1 || bytes.empty() || bytes.size() > fragmentPayload || pending.size() + bytes.size() > viewLimit)
     throw Error{};
-  pending.append_range(bytes);
+  pending.insert(pending.end(),bytes.begin(),bytes.end());
   if (!final)
     return false;
   Reader whole(pending);

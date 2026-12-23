@@ -1,10 +1,22 @@
 // Vulkan without a link library: every function is looked up in the driver itself, which also saves a
 // jump per call.
 #pragma once
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <vulkan/vulkan.h>
+#include <windows.h>
+
+#include <vulkan/vulkan_core.h>
+#include <vulkan/vulkan_win32.h>
+#else
+#include <vulkan/vulkan_core.h>
+// Xlib itself defines macros such as None and Success. These three names are all that Vulkan takes from it.
+using Display = struct _XDisplay;
+using Window = unsigned long;
+using VisualID = unsigned long;
+#include <vulkan/vulkan_xlib.h>
+#endif
 
 #define ISO_VK_GLOBAL(X) X(vkCreateInstance) X(vkEnumerateInstanceLayerProperties) X(vkEnumerateInstanceVersion)
 
@@ -19,10 +31,10 @@
   X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR)                       \
   X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
 
-#ifdef VK_USE_PLATFORM_WIN32_KHR
+#ifdef _WIN32
 #define ISO_VK_PLATFORM(X) X(vkCreateWin32SurfaceKHR)
 #else
-#define ISO_VK_PLATFORM(X)
+#define ISO_VK_PLATFORM(X) X(vkCreateXlibSurfaceKHR)
 #endif
 
 #define ISO_VK_DEVICE(X)                                                                                     \
@@ -63,6 +75,12 @@ ISO_VK_INSTANCE_OPTIONAL(ISO_VK_DECLARE)
 ISO_VK_PLATFORM(ISO_VK_DECLARE)
 ISO_VK_DEVICE(ISO_VK_DECLARE)
 ISO_VK_DEVICE_OPTIONAL(ISO_VK_DECLARE)
+
+#ifdef _WIN32
+inline constexpr const char* surface_extension = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
+#else
+inline constexpr const char* surface_extension = VK_KHR_XLIB_SURFACE_EXTENSION_NAME;
+#endif
 
 void loadGlobal();                      // finds the driver
 void loadInstance(VkInstance instance);

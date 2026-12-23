@@ -62,7 +62,8 @@ struct RayBody {
   Structure structure;
   Micromap micromap;  // has to live as long as the structure
   Buffer triangles;   // RayTriangle
-  uint64_t bytes() const { return structure.memory.size + micromap.memory.size + triangles.size; }
+  Buffer cuts;        // see CUT_ALL. Only without micromaps
+  uint64_t bytes() const { return structure.memory.size + micromap.memory.size + triangles.size + cuts.size; }
 };
 
 // Builds one on a queue beside the frames.

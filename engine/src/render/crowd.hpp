@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include "render/frames.hpp"
 #include "render/paths.hpp"
 #include <iso/iso.h>
@@ -19,7 +20,7 @@ class Crowd {
  private:
   struct Batch {
     Buffer vertices, indices, poses, sprites, coverage, placements, sheet;
-    uint64_t sheet_revision = 0;
+    uint64_t sheet_revision = 0, coverage_revision = 0;
     uint64_t revision = 0;
     std::array<uint32_t, ISO_MESH_PARTS + 1> first{};
   };

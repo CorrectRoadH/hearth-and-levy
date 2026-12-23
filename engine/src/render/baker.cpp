@@ -1,5 +1,7 @@
 #include "render/baker.hpp"
 
+#include <utility>
+
 #include "all.hpp"
 #include "render/bench.hpp"
 #include "render/camera.hpp"
@@ -252,7 +254,7 @@ Card Baker::bake(Workshop& shop, const Job& job, double density) {
       commands.endDrawing();
     });
     for (uint32_t row = 0, rows; row < across.y; row += rows) {
-      rows = std::min(alignUp(tiles_at_once / across.x, 4u), across.y - row);
+      rows = std::min(std::max(tiles_at_once / across.x, 1u), across.y - row);
       const CardJob card{across, heading, directory_words, float(bounds.depth_radius * density), row, {}};
       const Buffer info = own(device_.buffer(sizeof card, Place::shared));
       info.map<CardJob>()[0] = card;
@@ -263,7 +265,7 @@ Card Baker::bake(Workshop& shop, const Job& job, double density) {
           commands.sync();
         }
         commands.use(shop.encode, {info, shop.colour, shop.surface, shop.directory, shop.tiles});
-        commands.dispatch((across.x + 7) / 8, (rows + 3) / 4);
+        commands.dispatch(across.x, rows);
       });
     }
   }

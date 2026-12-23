@@ -1,4 +1,5 @@
 #include "terrain.hpp"
+#include "steady.hpp"
 #include "rts/extent.hpp"
 #include "land/noise.hpp"
 #include <algorithm>
@@ -51,7 +52,7 @@ double sculpt(double x, double z) {
   const double highland = ridge + upland * (3.4 * roll + 1.8 * fold);
   const double rise = (1 - .83 * floodplain) * grassland + highland;
   // A shallow central flat also serves the close character inspection field.
-  const double valley = smooth(16., 43., std::hypot(x, z));
+  const double valley = smooth(16., 43., steady::hypot(x, z));
   return valley * rise + (.16 + .12 * upland) * hills(.082 * x, .085 * z, 2, 802) * valley;
 }
 
@@ -80,7 +81,7 @@ struct Terrain {
 
 float heightAt(float x, float z) {
   static const Terrain terrain;
-  return terrain.at(x, z) + .24f * std::sin(x * .124f + z * .055f)
-       + .18f * std::cos(z * .203f - x * .041f) + .045f * std::sin(x * .7f + z * .48f);
+  return terrain.at(x, z) + .24f * steady::sin(x * .124f + z * .055f)
+       + .18f * steady::cos(z * .203f - x * .041f) + .045f * steady::sin(x * .7f + z * .48f);
 }
 } // namespace battle

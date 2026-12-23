@@ -56,7 +56,9 @@ struct Species {
 // Something that ray tracing hardware can meet.
 struct RayThing {
   uint64_t triangles; // address of what each of them reflects
+  uint64_t cuts; // address of how leaves are cut out of them, or zero if the hardware knows
   float sine; float cosine; // of the way it is turned
+  uint2 pad;
 };
 
 // What a ray learns from the triangle that it hits.
@@ -66,6 +68,11 @@ struct RayTriangle {
 };
 
 static const uint GROUND_HIT = 0xffffff; // as the number of a thing
+
+// What is cut out of a triangle: the place of the first byte of its bits, and in the lowest four bits how
+// often the triangle is divided. Or one of these.
+static const uint CUT_ALL = 0xffffffffu;
+static const uint CUT_NOTHING = 0xfffffffeu;
 
 // A square of the flat grid that rays step through.
 struct Cell {
@@ -227,7 +234,8 @@ struct View {
   float4 wake; // the grid of wake.slang: its corner and width in metres, and whether anything is on it
   float4 changed; // bounds of moving world objects in pixels
   float4 fires[MAX_FIRES]; // centre and strength
-  uint lampCount; float lampPad0, lampPad1, lampPad2;
+  uint lampCount; float traceX, traceY; // traced pixels per pixel of the picture
+  float lampPad;
   float4 lampPosition[MAX_LAMPS]; // centre, radius in metres
   float4 lampColour[MAX_LAMPS];
 };

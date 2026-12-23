@@ -22,7 +22,7 @@ void anchors(const TownView &t, const World &w, int player, F visit) {
   for (int id : w.structures) {
     const auto &b = w.objects[id];
     if (b.owner == player && b.alive() && fortification(b.kind))
-      visit(b.kind, b.p, Point{std::cos(b.angle), -std::sin(b.angle)});
+      visit(b.kind, b.p, Point{steady::cos(b.angle), -steady::sin(b.angle)});
   }
   for (const auto &plan : t.plans)
     if (fortification(plan.kind))
@@ -100,7 +100,7 @@ int Community::wallSection(int player, const Proposal &line, int i) {
   int id = project(player, line.kind, line.at(i));
   if (id) {
     auto &b = w.objects[id];
-    b.angle = b.lastAngle = std::atan2(-line.along.z, line.along.x);
+    b.angle = b.lastAngle = steady::atan2(-line.along.z, line.along.x);
   }
   return id;
 }

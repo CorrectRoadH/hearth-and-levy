@@ -35,7 +35,7 @@ void foundingCamp(World& w,int player){
   auto foundation=[&](Kind kind,Point p,Point front){
     int id=w.spawn(kind,player,p,false);
     auto& b=w.objects[id];
-    b.angle=b.lastAngle=std::atan2(front.x,front.z);
+    b.angle=b.lastAngle=steady::atan2(front.x,front.z);
     return id;
   };
   const Point forward=district.forward, across=district.side;
@@ -73,7 +73,7 @@ void foundingCamp(World& w,int player){
   for(auto p:gathering){
     auto& u=w.objects[w.spawn(Worker,player,at(p.x,p.z,.145f))];
     const Point toward=district.at(gathering[i^1].x,gathering[i^1].z)-u.p;
-    u.angle=u.lastAngle=std::atan2(toward.x,toward.z)+dice.spread(.55f);
+    u.angle=u.lastAngle=steady::atan2(toward.x,toward.z)+dice.spread(.55f);
     auto fit=people::bodyFor(u.appearance);
     while(founders[int(fit)]>=4){
       u.appearance=hash(u.appearance+0x9e3779b9u);
@@ -98,7 +98,7 @@ std::vector<Lane> highways(const Settings& settings) {
     auto prev=from;
     for(int n=1;n<=segments;++n){
       float t=float(n)/segments;
-      float bend=std::min(span*.1f,3.5f)*std::sin(t*pi)*std::sin(phase+1.8f*pi*t);
+      float bend=std::min(span*.1f,3.5f)*steady::sin(t*pi)*steady::sin(phase+1.8f*pi*t);
       auto p=from+(to-from)*t+across*bend;
       roads.push_back({prev,p,width});
       prev=p;
@@ -246,7 +246,7 @@ void hinterland(World& w){
   if(config.map==Map::Ridge){
     // Broken limestone ridges leave central, trading and flanking passes.
     for(float s:{-1.f,1.f})for(int n=-34;n<=34;n++){
-      Point p{s*(11+3*std::sin(n*.37f+s)),n*7.f+3.5f};
+      Point p{s*(11+3*steady::sin(n*.37f+s)),n*7.f+3.5f};
       if(std::abs(p.z)<9||(std::abs(p.z)>23&&std::abs(p.z)<38))continue;
       if(spaceFor(p,Crag))record(w.spawn(Crag,-1,p));
     }
@@ -262,11 +262,11 @@ void hinterland(World& w){
     // A Frontier's mines and woodland remain local, exhaustible supplies.
     if(established&&(k==Tree||k==Ore))continue;
     const float bearing=dice()*2*pi;
-    const Point line{std::sin(bearing),std::cos(bearing)};
+    const Point line{steady::sin(bearing),steady::cos(bearing)};
     const int count=k==Tree?(config.map==Map::Crossroads?16:10):3;
     for(int j=0;j<count;++j){
       float a=j*2.399963f+.46f*dice(),r=std::sqrt(float(j))*(k==Tree?2.53f:3.86f);
-      Point p=centre+line*(1.32f*r*std::sin(a))+right(line)*(.82f*r*std::cos(a));
+      Point p=centre+line*(1.32f*r*steady::sin(a))+right(line)*(.82f*r*steady::cos(a));
       if(spaceFor(p,k))record(w.spawn(k,-1,p));
     }
   }

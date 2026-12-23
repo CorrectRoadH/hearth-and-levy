@@ -26,7 +26,7 @@ float journey(const Object& u){
 }
 void steer(Object& u,Point to,float limit,float stop){
   const float length=std::sqrt(to.sq());
-  u.angle=std::atan2(to.x,to.z);
+  u.angle=steady::atan2(to.x,to.z);
   const float yaw=std::abs(wrap(u.angle-u.lastAngle));
   const float acceleration=u.kind==Ram?3.6f:limit>2.1f?10.f:5.5f;
   // Turn in place on a reversal. Round a shallow corner at walking speed.
@@ -41,7 +41,7 @@ void steer(Object& u,Point to,float limit,float stop){
 // clear landing first, then traverse the short private path to the door.
 Point World::streetLanding(const Object& house)const{
   const auto door=homeDoor(house,config.slots[house.owner].faction);
-  Point front{std::sin(house.angle),std::cos(house.angle)};
+  Point front{steady::sin(house.angle),steady::cos(house.angle)};
   Point across{front.z,-front.x};
   auto arrival=door+front*(house.radius()+.817f-dot(door-house.p,front));
   for(int step=0;step<15;++step){
@@ -69,7 +69,7 @@ bool World::walkToDoor(Object& u,const Object& house){
 bool World::approach(Object& u,const Object& target,float reach){
   auto delta=u.p-target.p;
   if(delta.sq()<sq(reach+target.radius())){
-    u.angle=std::atan2(-delta.x,-delta.z);
+    u.angle=steady::atan2(-delta.x,-delta.z);
     return true;
   }
   // A blocked radial goal used to snap to a neighbouring building's
@@ -82,13 +82,14 @@ bool World::approach(Object& u,const Object& target,float reach){
         (u.route.goal-target.p).sq()<sq(target.radius()+reach)&&nav.clear(u.route.goal,via);
     if(onRoute)goal=u.route.goal;
     else if(managed){
-      float angle=std::atan2(delta.x,delta.z);
+      float angle=steady::atan2(delta.x,delta.z);
       if(u.stuck>13)angle+=((tick/19+u.id)%2?1.f:-1.f)*1.18f;
       float radius=target.radius()+std::max(.16f,reach*.64f);
       for(int n=0;n<32;++n){
         float a=angle+(n%2?1.f:-1.f)*((n+1)/2)*(pi/16);
-        auto p=target.p+Point{std::sin(a),std::cos(a)}*radius;
-        if(!nav.clear(p,via))continue;
+        auto p=target.p+Point{steady::sin(a),steady::cos(a)}*radius;
+        // The nearest corner can be a gap that walls and houses have sealed.
+        if(!nav.clear(p,via)||nav.separated(u.p,p,via))continue;
         goal=p;break;
       }
     }
@@ -135,7 +136,7 @@ bool World::walk(Object& u,Point goal,float tolerance){
     return false;
   }
   u.velocity=to.unit()*std::min(speed,distance(u.p,target)*tickRate);
-  if(u.velocity.sq()>.16f)u.angle=std::atan2(to.x,to.z);
+  if(u.velocity.sq()>.16f)u.angle=steady::atan2(to.x,to.z);
   return false;
 }
 void World::unit(Object& u,Community* host){
@@ -210,7 +211,7 @@ void World::unit(Object& u,Community* host){
       }
       if(managed&&u.order.task==Task::Patrol&&u.order.sentry&&u.watchUntil>tick){
         auto watch=u.anchor-u.p;
-        u.angle=std::atan2(watch.x,watch.z)+.27f*std::sin((tick+u.id*17)*.071f);
+        u.angle=steady::atan2(watch.x,watch.z)+.27f*steady::sin((tick+u.id*17)*.071f);
         break;
       }
       if(walk(u,u.order.p,.32f)||(u.stuck>25&&distance(u.order.p,u.p)<3.5f)){

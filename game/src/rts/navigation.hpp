@@ -59,7 +59,7 @@ class Navigation {
   uint8_t streets=0;
   bool partitioned=false;
   struct Visit {int key,score,cost; bool operator<(const Visit& b) const{
-    return score!=b.score?score>b.score:cost<b.cost;
+    return score!=b.score?score>b.score:cost!=b.cost?cost<b.cost:key>b.key;
   }};
   int version=0,stamp=0;
   std::vector<Cell> grid;

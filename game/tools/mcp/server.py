@@ -16,6 +16,7 @@ server = FastMCP("hearth-and-levy", instructions=(
     "in metres or viewport pixels measured from top left. All actions stay inside the game."))
 game = Game()
 PAGES = "none town residents contracts market projects accounts inventory clothing help menu skills fields watch households trader war leader orders armoury relations justice docks".split()
+SHEETS = "none settings towns result guide".split()
 OBJECTS = {key: n for n, key in enumerate(
     "worker guard spear bowman champion trader ram town house farm mine barracks range market smithy tower workshop wall tree berries rock ore post crag pasture weaver tannery tailor hall manor palisade gate camp armoury wharf".split())}
 BUILDINGS = {key: OBJECTS[key] for key in
@@ -27,7 +28,8 @@ VERBS = (
     "watch wall_line trade_office possess direct relinquish war errand leadership counter "
     "field_order justice relations fishery ordnance hero").split()
 TOWN_VERBS = {name: n for n, name in enumerate(VERBS)
-              if name not in {"build", "train", "research", "rally", "drop", "evacuate", "demolish", "give", "direct"}}
+              if name not in {"build", "train", "drop", "evacuate", "demolish", "give", "direct"}}
+CRAFTS = "town_charter crop_rotation frame_saw masonry tempered_steel reinforced_mail fletching merchant_guild".split()
 JOBS = "auto build food timber stone ore smith watch trade archer shepherd weave tan tailor sow cook fish explore".split()
 ARMS = "sword war_spear bow shield hide_coat gambeson mail plate".split()
 GOODS = ("food wood stone gold ore sword wool cloth hide leather dye wheat barley peas "
@@ -50,15 +52,18 @@ def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "m
                seed: int = 913, rivals: int | None = None, paused: bool = False,
                faction: Literal["medieval", "rome", "greek"] = "medieval",
                first_rival: Literal["medieval", "rome", "greek", "barbarian"] | None = None,
-               speed: float = 4, hero: bool = False) -> dict[str, Any]:
-    """Start a visible solo playtest. MCP tests default to 4x. Ordinary play starts at 1x."""
+               level: Literal["easy", "normal", "hard"] = "normal",
+               speed: float = 4, hero: bool = False, hidden: bool = False) -> dict[str, Any]:
+    """Start a solo playtest. MCP tests default to 4x. Ordinary play starts at 1x. Set hidden for a game without a window."""
     if rivals is None:
         rivals = 3 if map_name in ("estuary", "muster") else 1
     if seed not in range(2**32) or rivals not in (1, 2, 3) or speed not in (.5, 1, 2, 4):
         raise ValueError("Set a 32-bit seed, 1 to 3 rivals and speed 0.5, 1, 2 or 4")
-    args = ["--map", map_name, "--seed", str(seed), "--rivals", str(rivals), "--faction", faction]
+    args = ["--map", map_name, "--seed", str(seed), "--rivals", str(rivals), "--level", level, "--faction", faction]
     if hero:
         args.append("--hero")
+    if hidden:
+        args.append("--hidden")
     if first_rival:
         args.extend(["--rival", first_rival])
     game.start([*args, "--paused"])
@@ -69,13 +74,16 @@ def game_start(map_name: Literal["plains", "ridge", "crossroads", "frontier", "m
 def game_lan(mode: Literal["host", "join"], address: str = "", port: int = 27770, name: str = "Player",
              faction: Literal["medieval", "rome", "greek"] = "medieval",
              map_name: Literal["plains", "ridge", "crossroads", "frontier", "muster", "estuary"] = "plains",
-             seed: int = 913, speed: float = 4, loopback: bool = False, hero: bool = False) -> dict[str, Any]:
-    """Open a visible LAN lobby. Host listens on the chosen game port. Join takes the host IPv4.
+             seed: int = 913, speed: float = 4, loopback: bool = False, hero: bool = False,
+             hidden: bool = False) -> dict[str, Any]:
+    """Open a LAN lobby. Host listens on the chosen game port. Join takes the host IPv4.
     Run a separate MCP server per player. Hosts default to 4x for testing. Use loopback for one-PC tests.
     Use controls and pointer for ready/start and game_clock on the host."""
     if not 1 <= port <= 65535 or seed not in range(2**32) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,17}", name):
         raise ValueError("Set a valid game port, unsigned 32-bit seed and a player name of 1 to 18 characters")
     args = ["--name", name, "--faction", faction]
+    if hidden:
+        args.append("--hidden")
     if hero:
         args.append("--hero")
     if mode == "host":
@@ -92,6 +100,12 @@ def game_lan(mode: Literal["host", "join"], address: str = "", port: int = 27770
             raise ValueError("Use the host's IPv4 address")
         args.extend(["--join", f"{host}:{port}"])
     return game.start(args)
+
+
+@server.tool()
+def game_stop() -> dict[str, Any]:
+    """Close the game that this server launched. Games started for this link keep no saved towns."""
+    return game.stop()
 
 
 @server.tool()
@@ -115,7 +129,7 @@ def visible_objects(group: Literal["all", "own", "buildings", "resources", "resi
 
 @server.tool()
 def town_council() -> dict[str, Any]:
-    """Read the player's leader, errand, watch, trader, war council, plans and current order serials."""
+    """Read the player's leader, errand, watch, trader, war council, plans, research and current order serials."""
     return game.command("council")
 
 
@@ -164,8 +178,20 @@ def select(object_id: int, extend: bool = False) -> dict[str, Any]:
 
 @server.tool()
 def panel(name: str) -> dict[str, Any]:
-    """Show a named page or 'none' for the map. See catalogue for all page names."""
-    return game.command("panel", PAGES.index(name.lower()))
+    """Show a named page, one of the sheets settings, towns, result and guide, or 'none' for the map.
+    See catalogue for all page names. The sheets also open in the lobby."""
+    name = name.lower()
+    if name in SHEETS[1:]:
+        return game.command("overlay", SHEETS.index(name))
+    return game.command("panel", PAGES.index(name))
+
+
+@server.tool()
+def say(text: str, allies: bool = False) -> dict[str, Any]:
+    """Write a line to every player of a multiplayer match, or only to human allies. game_state.chat shows recent lines."""
+    if not text.isascii() or not text.isprintable() or text != text.strip() or not 1 <= len(text) <= 100:
+        raise ValueError("Write one line of 1 to 100 printable characters")
+    return game.command("say", int(allies), text)
 
 
 @server.tool()
@@ -213,7 +239,7 @@ def catalogue() -> dict[str, Any]:
     """Discover names and numeric IDs for orders, projects and panels. Lists are indexed from zero."""
     return dict(pages=PAGES, buildings=BUILDINGS, objects=OBJECTS, verbs=TOWN_VERBS, jobs=JOBS, goods=GOODS, keys=[*KEYS, *RECALL],
                 field_order=FIELD, roles=ROLES, justice=JUSTICE, relations=["free_trade", "travel"], travel=TRAVEL,
-                journeys=["home", "outward", "meeting", "inward"], ordnance=ORDNANCE, arms=ARMS, fishery=FISHERY,
+                research=CRAFTS, journeys=["home", "outward", "meeting", "inward"], ordnance=ORDNANCE, arms=ARMS, fishery=FISHERY,
                 sailing=["fitting", "moored", "outward", "nets", "inward"],
                 war_block="none consent defence_only home_threat troops funds trade no_target".split(),
                 war_outcome="none relieved recalled alarm losses empty timeout captured treaty outnumbered".split(),
@@ -318,6 +344,23 @@ def battering_ram(ids: list[int] | None = None, armoury: int = 0) -> dict[str, A
 
 
 @server.tool()
+def research(subject: str, give_up: bool = False) -> dict[str, Any]:
+    """Begin one of catalogue research, or give it up for what has not been used up yet. The town pays the price
+    from its stores and needs the workshop named in town_council.research. Five subjects need the charter first."""
+    if subject not in CRAFTS:
+        raise ValueError("Choose a subject from catalogue research")
+    return order("research", CRAFTS.index(subject), int(give_up))
+
+
+@server.tool()
+def rally(x: float | None = None, z: float | None = None) -> dict[str, Any]:
+    """Raise a flag where newly armed people and a raised militia gather. Without coordinates, take it down."""
+    if (x is None) != (z is None):
+        raise ValueError("Supply both coordinates or neither")
+    return order("rally", int(x is not None), x=x or 0, z=z or 0)
+
+
+@server.tool()
 def diplomacy(slot: int, policy: Literal["propose", "withdraw", "stay", "visit", "settle"]) -> dict[str, Any]:
     """Propose or accept reciprocal free trade with a slot, or withdraw. After signing, choose whether
     your residents stay, visit the other market or may move permanently. Read town_council for responses."""
@@ -368,10 +411,13 @@ def build(kind: str, x: float, z: float, queue: bool = False,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pid", type=int, default=0, help="Attach to a local process started with --mcp")
-    parser.add_argument("--exe", type=Path, help="Fixed executable to launch via game_start")
+    parser.add_argument("--exe", type=Path, help="Fixed game program to launch via game_start")
     config = parser.parse_args()
     if not (config.pid or config.exe):
         parser.error("Set --pid or --exe")
     game.pid = config.pid
     game.exe = config.exe.resolve(strict=True) if config.exe else None
-    server.run(transport="stdio")
+    try:
+        server.run(transport="stdio")
+    finally:
+        game.abandon()

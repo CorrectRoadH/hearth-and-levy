@@ -1,3 +1,4 @@
+#include "parting.hpp"
 #include "rts/session.hpp"
 #include "terrain.hpp"
 #include <chrono>
@@ -355,7 +356,7 @@ int main(int argc, char **argv) {
   auto done = [](Session &s) { return s.world && (s.world->finished() || s.world->tick >= duration); };
   while (std::chrono::steady_clock::now() < end) {
     if (server) {
-      h.update(h.world && !done(h) ? 1. / tickRate : 0.);
+      h.update(h.world && !done(h) && !h.crowded() ? 1. / tickRate : 0.);
       check(h.online(), "host disconnected");
       if (!h.world && h.settings.slots[1].seat == Seat::Human && h.settings.slots[1].ready)
         check(h.start(), "start");
@@ -385,14 +386,14 @@ int main(int argc, char **argv) {
       if (direct && client)
         pilot.finish();
       if (!both && server)
-        std::this_thread::sleep_for(150ms);
+        outlastGuest(h);
       return 0;
     }
     if ((server && !h.world) || (client && !g.world))
       std::this_thread::sleep_for(1ms);
     else if (!both && server && direct && observer.firstSight >= 0 && !observer.handedBack &&
              h.world->tick - observer.firstSight < 460)
-      std::this_thread::sleep_for(3ms);
+      std::this_thread::sleep_for(10ms);
     else if (!both && server && h.world->tick % 24 == 0)
       std::this_thread::sleep_for(1ms);
     else if (!both)

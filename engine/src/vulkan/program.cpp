@@ -91,7 +91,7 @@ class Module {
 };
 
 struct Constants {
-  explicit Constants(std::initializer_list<Constant> list) {
+  explicit Constants(const std::vector<Constant>& list) {
     for (const auto& [id, value] : list) {
       entries.push_back({id, uint32_t(values.size() * 4), 4});
       values.push_back(value);
@@ -132,7 +132,11 @@ void Program::makeLayout(Device& device, std::initializer_list<Code> codes, VkDe
 Program::Program(Device& device, Code code, std::initializer_list<Constant> constants, VkDescriptorSetLayout extra) {
   makeLayout(device, {code}, extra);
   const Module module(device, code);
-  const Constants values(constants);
+  // Whatever traces rays has to look at every leaf itself if the hardware cannot, see triangles.slang.
+  // Shaders without rays do not have this constant and ignore it.
+  std::vector<Constant> all(constants);
+  all.push_back({1, !device.has_micromaps});
+  const Constants values(all);
   VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
   info.stage = module.stage(VK_SHADER_STAGE_COMPUTE_BIT, &values.info);
   info.layout = layout;
@@ -168,7 +172,8 @@ Program::Program(Device& device, Code vertex, Code fragment, const Drawing& draw
   VkPipelineColorBlendAttachmentState blending{};
   blending.colorWriteMask = 0xf;
   blending.blendEnable = drawing.blend;
-  blending.srcColorBlendFactor = blending.srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+  blending.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+  blending.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;  // what is opaque stays so
   blending.dstColorBlendFactor = blending.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
   const std::vector<VkPipelineColorBlendAttachmentState> blends(drawing.colours.size(), blending);
   VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};

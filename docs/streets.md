@@ -2,9 +2,9 @@
 
 On a new map, follow the cart tracks out of town to find the trade routes. On the way back, look for the main gate, the market green and the narrow paths that turn off towards the houses. The playable ground is 512 m by 512 m. On [Estuary](estuary.md) three bridges carry carts across a river that widens into the sea.
 
-![Plains on day 35 with housing to the left, fields behind the keep and a timber gate across the main approach](screens/plains.webp)
+![Plains on day 30, with a palisade around the keep and its streets, fields behind and builders enclosing a new ward at the west gate](screens/plains.webp)
 
-*Day 35 of a live 4× Quick game on Plains, seed 913. This town grew from eight adults to 83 adults in 41 households. The population counter also includes children.*
+*Day 30 on Plains, seed 913, against one easy rival. This town grew from eight adults to 58 adults in 29 households. The population counter also includes children.*
 
 ## How a town grows
 

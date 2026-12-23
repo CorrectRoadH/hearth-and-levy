@@ -4,7 +4,8 @@
 <h1 align="center">Hearth &amp; Levy</h1>
 <p align="center">A medieval real-time strategy game where every soldier has a home.</p>
 <p align="center">
-  <a href="https://github.com/SamG-Coder/hearth-and-levy/releases/download/v0.1.0-alpha/hearth-and-levy-win64.zip"><strong>Download 0.1 Alpha for Windows</strong></a>
+  <a href="https://github.com/SamG-Coder/hearth-and-levy/releases/download/v1.0.0/hearth-and-levy-win64.zip"><strong>Download 1.0 for Windows</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/SamG-Coder/hearth-and-levy/releases/download/v1.0.0/hearth-and-levy-linux64.tar.gz"><strong>for Linux</strong></a>
   &nbsp; · &nbsp; <a href="docs/play.md">Player guide</a>
   &nbsp; · &nbsp; <a href="#build-and-run">Build from source</a>
   &nbsp; · &nbsp; <a href="docs/development.md">Developer guide</a>
@@ -18,31 +19,35 @@ In **Hearth & Levy** you decide which work the town will pay for, who leads it a
 
 ## Play
 
-**0.1 Alpha for Windows x64** · Single player and direct LAN multiplayer for up to four towns · Silent
+**1.0 for Windows and Linux** · Single player and direct LAN multiplayer for up to four towns · Silent
 
-[Download the ZIP](https://github.com/SamG-Coder/hearth-and-levy/releases/download/v0.1.0-alpha/hearth-and-levy-win64.zip), extract the whole folder and open **HearthAndLevy.exe**. The [release page](https://github.com/SamG-Coder/hearth-and-levy/releases/tag/v0.1.0-alpha) includes the checksum and build notes. You need an AVX2 processor and a compatible Vulkan 1.4 driver. First person also needs hardware ray tracing with ray queries, acceleration structures and opacity micromaps.
+| | Download | Start |
+| --- | --- | --- |
+| **Windows** 10 or 11, 64-bit | [hearth-and-levy-win64.zip](https://github.com/SamG-Coder/hearth-and-levy/releases/download/v1.0.0/hearth-and-levy-win64.zip) | Extract the whole folder and open **HearthAndLevy.exe**. |
+| **Linux** x86-64, glibc 2.38 or newer | [hearth-and-levy-linux64.tar.gz](https://github.com/SamG-Coder/hearth-and-levy/releases/download/v1.0.0/hearth-and-levy-linux64.tar.gz) | Extract it and run `./HearthAndLevy`. `./add-to-menu.sh` adds it to your applications. |
 
-* **Quick game** starts on Plains with eight adults in four households. Follow the founding objective, find a site for a farm and check the household pantries before spending the last of your timber.
-* **Frontier** puts you in charge of 64 adults. Appoint a leader, set a wage tax and choose which districts to grow. The portable build includes `Frontier.cmd` with a leader already appointed.
-* **Estuary** joins four towns by river and road. Run `Estuary.cmd` to scout a riverbank, build a fishing wharf and choose which bridge to defend.
-* **Muster** opens on day 13 with armies in the field. Launch `Muster.cmd`, press **Space** to resume, **Alt+1** to select your army and **Home** to return to town.
+You need a processor with AVX2 and a graphics driver for Vulkan 1.4. First person and Hero mode also need a graphics card with hardware ray tracing. On Linux the game uses X11, or XWayland on a Wayland desktop. The [release page](https://github.com/SamG-Coder/hearth-and-levy/releases/tag/v1.0.0) has the checksums, and the [changelog](CHANGELOG.md) lists what is new.
 
-Use this release on every computer and start a fresh town. The Alpha changes the network and save formats used by Preview 1. For multiplayer, choose **Host on LAN** and share the displayed IPv4 address and port. Guests use **Join town** with the same build. The host runs the clock, economy, movement and combat. [LAN setup, controls and saves →](docs/play.md#playing-together)
+* **Quick game** starts on Plains with eight adults in four households. Follow the founding objective, find a site for a farm and check the household pantries before spending the last of your timber. **How to play** in the main menu covers the first day.
+* **Frontier** puts you in charge of 64 adults. Appoint a leader, set a wage tax and choose which districts to grow. The download includes a `Frontier` starter with a leader already appointed.
+* **Estuary** joins four towns by river and road. Use the `Estuary` starter to scout a riverbank, build a fishing wharf and choose which bridge to defend.
+* **Muster** opens on day 13 with armies in the field. Use the `Muster` starter, press **Space** to resume, **Alt+1** to select your army and **Home** to return to town.
+* **Hero mode** follows a single resident. Earn a living in town, or leave with your own equipment and [lead a band](docs/play.md#hero-mode).
 
-## Development build
+Choose easy, normal or hard rivals for a local game. They raid, name their terms and, given time, march on your town centre with a ram. For multiplayer, choose **Host on LAN** and share the displayed address. Guests use **Join town** with the same version, on Windows or Linux. [Playing together, controls and saved towns →](docs/play.md#playing-together)
 
-The current source includes [Hero mode](docs/play.md#hero-mode). Start as a single resident, earn a living in town or leave with your own equipment and lead a band. First person and the command view share the same rolling terrain, roads and TreeGen meadows. On LAN, entering first person keeps the host's clock running. Press **0** to propose 1× and **Y** or **N** to vote.
+[![The settings page with quality, resolution, light samples and the choice of graphics card](docs/screens/settings.webp)](docs/play.md#settings)
 
-These changes are newer than the 0.1 Alpha download. [Build from source](docs/development.md), start a fresh town and use the same revision on every PC. Keep existing Alpha saves with the Alpha executable.
+Display, graphics, interface, mouse and keys are all under **Settings**, in the main menu and during a match. The game picks a picture quality that suits your graphics card when you first start it.
 
 ## From the first house to the town watch
 
 | Found a settlement | Lay out the streets |
 | --- | --- |
-| [![A new town on Plains with four households and fog of war](docs/screens/start.webp)](docs/screens/start.webp) | [![Frontier housing lanes, workshop yards and cultivated fields](docs/screens/districts.webp)](docs/screens/districts.webp) |
+| [![A new town on Plains, with the first two homes beside the keep and fog of war around them](docs/screens/start.webp)](docs/screens/start.webp) | [![Frontier housing lanes, workshop yards and cultivated fields](docs/screens/districts.webp)](docs/screens/districts.webp) |
 | Fund the first homes. Each family has a purse, food supplies and a chest. Children can inherit a share of their parents’ skills. | Streets grow as new plots open. Give the leader a housing, food, trade or defence goal. Follow the tracks people wear into the ground. |
 | **Work at street level** | **Take a watch shift** |
-| [![Olive approaches the market while residents deliver goods](docs/screens/markets.webp)](docs/screens/markets.webp) | [![Marcus on guard beside a textile stall, with sword and shield](docs/screens/sentry.webp)](docs/screens/sentry.webp) |
+| [![Greta beside the market stalls while a neighbour pushes a cart past the keep](docs/screens/markets.webp)](docs/screens/markets.webp) | [![Karl on guard between the fields and the keep, sword in hand](docs/screens/sentry.webp)](docs/screens/sentry.webp) |
 | Select an adult and press **V**. Hold **E** to work for the town or **F** to forage privately. Press **R** at a building to see what you can do there. | A guard needs equipment, training and pay. Leaving a trade to join the watch changes what the town can produce. Press **V** again to return to command. |
 
 ![Warm lamps in the housing district as workers head home at dusk](docs/screens/dusk.webp)
@@ -64,7 +69,7 @@ A free trade agreement opens the road for visitors and settlers. Sending a debto
 
 ## Build and run
 
-Use 64-bit Windows, a C++23 compiler with AVX2 support, CMake 3.28 or later and the Vulkan SDK with Slang. These commands use Visual Studio with the C++ desktop tools.
+Use a C++23 compiler, CMake 3.28 or later and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) with Slang. On Windows, these commands use Visual Studio with the C++ desktop tools.
 
 ```powershell
 git clone https://github.com/SamG-Coder/hearth-and-levy.git
@@ -73,6 +78,17 @@ cmake -S . -B build -A x64
 cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\HearthAndLevy.exe
+```
+
+On Linux, use GCC 13 or later and the [X11 development packages](docs/development.md#linux).
+
+```sh
+git clone https://github.com/SamG-Coder/hearth-and-levy.git
+cd hearth-and-levy
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+./build/bin/HearthAndLevy
 ```
 
 The checkout includes the runtime art, editable Blender files and original walk and run actions. Playing and compiling require no Blender installation. The [developer guide](docs/development.md) covers independent library builds, packaging, multiplayer tests, the battle sandbox and 60 Hz animation review.

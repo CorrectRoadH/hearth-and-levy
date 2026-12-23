@@ -43,7 +43,8 @@ void check(VkResult result, const char* what) {
 Device::Device(const Options& options, const Log& log) : log(log) {
   vk::loadGlobal();
   createInstance(options);
-  choosePhysical();
+  if (options.window) createSurface(options.window);
+  choosePhysical(options.card);
   createLogical(options);
   createSamplers();
 }
@@ -65,16 +66,16 @@ Device::~Device() {
 }
 
 void Device::createInstance(const Options& options) {
-  uint32_t version = 0;
-  vkEnumerateInstanceVersion(&version);
-  if (version < VK_API_VERSION_1_4) fail(ISO_ERROR_DEVICE, "Vulkan 1.4 is needed. Please update the graphics driver");
+  // What the card can do counts, not the age of the loader before it. Only the very first one, which lacks
+  // this function, turns programs away that ask for more than it knows.
+  uint32_t version = VK_API_VERSION_1_0;
+  if (vkEnumerateInstanceVersion) vkEnumerateInstanceVersion(&version);
+  if (version < VK_API_VERSION_1_1) fail(ISO_ERROR_DEVICE, "Vulkan 1.4 is needed. Please update the graphics driver");
 
   std::vector<const char*> extensions, layers;
   if (options.window) {
     extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-#ifdef VK_USE_PLATFORM_WIN32_KHR
-    extensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-#endif
+    extensions.push_back(vk::surface_extension);
   }
   if (options.validate) {
     extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
@@ -101,36 +102,63 @@ void Device::createInstance(const Options& options) {
   check(vkCreateInstance(&info, nullptr, &instance), "Starting Vulkan");
   vk::loadInstance(instance);
   if (options.validate) vkCreateDebugUtilsMessengerEXT(instance, &messages, nullptr, &messenger_);
-#ifdef VK_USE_PLATFORM_WIN32_KHR
-  if (options.window) {
-    VkWin32SurfaceCreateInfoKHR window{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-    window.hinstance = GetModuleHandle(nullptr);
-    window.hwnd = static_cast<HWND>(options.window);
-    check(vkCreateWin32SurfaceKHR(instance, &window, nullptr, &surface), "Connecting to the window");
-  }
+}
+
+void Device::createSurface(void* window) {
+#ifdef _WIN32
+  VkWin32SurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
+  info.hinstance = GetModuleHandle(nullptr);
+  info.hwnd = static_cast<HWND>(window);
+  check(vkCreateWin32SurfaceKHR(instance, &info, nullptr, &surface), "Connecting to the window");
+#else
+  const auto& [display, number] = *static_cast<const iso_x11_window*>(window);
+  VkXlibSurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR};
+  info.dpy = static_cast<Display*>(display);
+  info.window = number;
+  check(vkCreateXlibSurfaceKHR(instance, &info, nullptr, &surface), "Connecting to the window");
 #endif
 }
 
-// The strongest card that knows Vulkan 1.4: one of its own before one inside the processor, and the
-// one with the most memory among equals.
-void Device::choosePhysical() {
+// The card that was asked for, by its name or a part of it. Otherwise the strongest one that knows Vulkan
+// 1.4: one of its own before one inside the processor, that before a driver without any card, and the one
+// with the most memory among equals.
+void Device::choosePhysical(const std::string& wanted) {
   uint32_t count = 0;
   vkEnumeratePhysicalDevices(instance, &count, nullptr);
   std::vector<VkPhysicalDevice> found(count);
   vkEnumeratePhysicalDevices(instance, &count, found.data());
+  const auto rankOf = [](VkPhysicalDeviceType type) -> uint64_t {
+    switch (type) {
+      case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 4;
+      case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 3;
+      case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return 2;
+      case VK_PHYSICAL_DEVICE_TYPE_CPU: return 0;
+      default: return 1;
+    }
+  };
+  std::multimap<uint64_t, std::string, std::greater<>> all;
   uint64_t best = 0;
   for (VkPhysicalDevice candidate : found) {
     VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
     vkGetPhysicalDeviceProperties2(candidate, &properties);
     if (properties.properties.apiVersion < VK_API_VERSION_1_4) continue;
+    uint32_t families = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(candidate, &families, nullptr);
+    VkBool32 can_show = !surface;
+    for (uint32_t i = 0; i < families && !can_show; i++)
+      vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, surface, &can_show);
+    if (!can_show) continue;
     VkPhysicalDeviceMemoryProperties2 memory{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
     vkGetPhysicalDeviceMemoryProperties2(candidate, &memory);
     uint64_t local = 0;
     for (uint32_t i = 0; i < memory.memoryProperties.memoryHeapCount; i++)
       if (memory.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
         local = std::max<uint64_t>(local, memory.memoryProperties.memoryHeaps[i].size);
-    const bool own = properties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-    const uint64_t score = (own ? 1ull << 60 : 1) + local;
+    const std::string_view label = properties.properties.deviceName;
+    const uint64_t strength = (rankOf(properties.properties.deviceType) << 56) + local + 1;
+    all.emplace(strength, label);
+    const uint64_t asked = label == wanted ? 2 : !wanted.empty() && label.contains(wanted) ? 1 : 0;
+    const uint64_t score = strength + (asked << 60);
     if (score <= best) continue;
     best = score;
     physical = candidate;
@@ -139,7 +167,10 @@ void Device::choosePhysical() {
     memory_types_ = memory.memoryProperties;
     memory_total = local;
   }
-  if (!physical) fail(ISO_ERROR_DEVICE, "No graphics card with Vulkan 1.4 was found");
+  if (!physical) fail(ISO_ERROR_DEVICE, "No graphics card with Vulkan 1.4 was found. Please update the graphics driver");
+  if (!name.contains(wanted)) log(ISO_LOG_WARNING, "There is no graphics card named {}. Using {}", wanted, name);
+  for (auto& [strength, label] : all)
+    if (!std::ranges::contains(cards, label)) cards.push_back(std::move(label));
 }
 
 void Device::createLogical(const Options& options) {
@@ -151,8 +182,8 @@ void Device::createLogical(const Options& options) {
     return std::ranges::any_of(known, [&](auto& item) { return !std::strcmp(item.extensionName, wanted); });
   };
   has_rays = !options.software_rays && has(VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
-             has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
-             has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) && has(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+             has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+  has_micromaps = has_rays && has(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
 
   // What the card can do is asked for in the same list in which it is switched on afterwards.
   VkPhysicalDeviceOpacityMicromapFeaturesEXT micromaps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT};
@@ -170,10 +201,12 @@ void Device::createLogical(const Options& options) {
   f13.pNext = &f14;
   f14.pNext = has_rays ? &structures : nullptr;
   structures.pNext = &queries;
-  queries.pNext = &micromaps;
+  queries.pNext = has_micromaps ? &micromaps : nullptr;
   vkGetPhysicalDeviceFeatures2(physical, &features);
-  has_rays = has_rays && queries.rayQuery && structures.accelerationStructure && micromaps.micromap;
+  has_rays = has_rays && queries.rayQuery && structures.accelerationStructure;
+  has_micromaps = has_rays && micromaps.micromap;
   f14.pNext = has_rays ? &structures : nullptr;
+  queries.pNext = has_micromaps ? &micromaps : nullptr;
   structures.accelerationStructureCaptureReplay = structures.accelerationStructureHostCommands = VK_FALSE;
   micromaps.micromapCaptureReplay = micromaps.micromapHostCommands = VK_FALSE;
   features.features.robustBufferAccess = options.validate;
@@ -226,7 +259,7 @@ void Device::createLogical(const Options& options) {
     extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
     extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
     extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
-    extensions.push_back(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+    if (has_micromaps) extensions.push_back(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
   }
 
   VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
@@ -242,6 +275,10 @@ void Device::createLogical(const Options& options) {
   vkGetDeviceQueue(handle, draw.family, std::min(1u, drawing - 1), &prepare.handle);
   const bool apart = compute.family != draw.family;
   vkGetDeviceQueue(handle, compute.family, apart ? 0 : std::min(2u, drawing - 1), &compute.handle);
+  // A card with few queues hands out the same one again, which only one thread at a time may use.
+  if (prepare.handle == draw.handle) prepare.mutex = draw.mutex;
+  if (compute.handle == draw.handle) compute.mutex = draw.mutex;
+  else if (compute.handle == prepare.handle) compute.mutex = prepare.mutex;
   for (Queue* item : {&draw, &prepare, &compute}) {
     VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
     type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
@@ -405,7 +442,15 @@ Buffer Device::buffer(VkDeviceSize size, Place place, VkBufferUsageFlags extra) 
   constexpr auto cached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
   switch (place) {
     case Place::card: buffer.memory = allocate(needs, local, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, true); break;
-    case Place::shared: buffer.memory = allocate(needs, seen | local, cached, true); break;
+    case Place::shared:
+      // Some cards show the processor only a small part of their memory, or none.
+      try {
+        buffer.memory = allocate(needs, seen | local, cached, true);
+      } catch (const Error& error) {
+        if (error.code != ISO_ERROR_MEMORY) throw;
+        buffer.memory = allocate(needs, seen, cached, true);
+      }
+      break;
     case Place::back: buffer.memory = allocate(needs, seen | cached, 0, true); break;
   }
   check(vkBindBufferMemory(handle, buffer.handle, buffer.memory.handle, buffer.memory.offset), "Placing a buffer");
@@ -502,7 +547,7 @@ void Image::swap(Image& other) noexcept {
 
 uint64_t Device::submit(Queue& queue, VkCommandBuffer commands, std::span<const VkSemaphoreSubmitInfo> waits,
                         std::span<const VkSemaphoreSubmitInfo> signals) {
-  std::lock_guard lock(queue.mutex);
+  std::lock_guard lock(*queue.mutex);
   std::vector<VkSemaphoreSubmitInfo> all(signals.begin(), signals.end());
   VkSemaphoreSubmitInfo done{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
   done.semaphore = queue.timeline;
@@ -528,14 +573,14 @@ bool Device::isDone(const Queue& queue, uint64_t batch) const {
   return value >= batch;
 }
 
+// However long that takes, because whoever waits frees things afterwards. A card that hangs is reset by
+// its driver, which then reports it as lost.
 void Device::wait(const Queue& queue, uint64_t batch) const {
   VkSemaphoreWaitInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
   info.semaphoreCount = 1;
   info.pSemaphores = &queue.timeline;
   info.pValues = &batch;
-  const VkResult result = vkWaitSemaphores(handle, &info, 10'000'000'000ull);
-  if (result == VK_TIMEOUT) fail(ISO_ERROR_DEVICE, "The graphics card has not answered for ten seconds");
-  check(result, "Waiting for the graphics card");
+  check(vkWaitSemaphores(handle, &info, UINT64_MAX), "Waiting for the graphics card");
 }
 
 void Device::afterUse(std::function<void()> release) {
@@ -557,8 +602,13 @@ void Device::collect() {
   for (auto& item : done) item.release();
 }
 
-void Device::finish() {
+void Device::idle() {
+  const std::scoped_lock lock(draw.own, prepare.own, compute.own);  // nobody may send anything off meanwhile
   vkDeviceWaitIdle(handle);
+}
+
+void Device::finish() {
+  idle();
   std::vector<Waiting> rest;
   {
     std::lock_guard lock(waiting_mutex_);

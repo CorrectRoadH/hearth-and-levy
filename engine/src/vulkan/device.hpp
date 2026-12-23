@@ -25,7 +25,8 @@ struct Queue {
   uint32_t family = 0;
   VkSemaphore timeline = nullptr;  // counts the batches that are done
   std::atomic<uint64_t> submitted = 0;
-  std::mutex mutex;
+  std::mutex own;
+  std::mutex* mutex = &own;  // the same one for all that lead to the same queue of the card
 };
 
 // A piece of the card's memory.
@@ -116,6 +117,7 @@ class Device {
     bool validate = false;
     bool software_rays = false;
     void* window = nullptr;
+    std::string card;  // name of the wanted one, if any
   };
   Device(const Options& options, const Log& log);
   ~Device();
@@ -133,7 +135,8 @@ class Device {
   // Calls back once everything that was sent off so far is done. Call `collect` now and then.
   void afterUse(std::function<void()> release);
   void collect();
-  void finish();  // waits for everything and frees what waited for it
+  void idle();    // waits for everything
+  void finish();  // does so and frees what waited for it
 
   VkInstance instance = nullptr;
   VkPhysicalDevice physical = nullptr;
@@ -143,7 +146,9 @@ class Device {
   // `draw` does everything a frame needs. The other two prepare new plants beside it.
   Queue draw, prepare, compute;
   std::string name;
-  bool has_rays = false;  // in hardware, and outlines of leaves with them
+  std::vector<std::string> cards;  // names of all that would do, the best one first
+  bool has_rays = false;       // in hardware
+  bool has_micromaps = false;  // and outlines of leaves with them
   float timestamp_period = 1;  // nanoseconds
   uint64_t memory_total = 0;
   uint32_t scratch_alignment = 256;
@@ -168,7 +173,8 @@ class Device {
   };
 
   void createInstance(const Options& options);
-  void choosePhysical();
+  void createSurface(void* window);
+  void choosePhysical(const std::string& wanted);
   void createLogical(const Options& options);
   void createSamplers();
   VkDeviceMemory take(VkDeviceSize size, uint32_t type, std::byte*& mapped);

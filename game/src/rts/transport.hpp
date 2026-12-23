@@ -16,6 +16,8 @@ class Transport {
   void close();
   void drop(int peer);
   void send(int peer,const wire::Bytes&);
+  // Something sent earlier still waits for the connection.
+  bool busy(int peer)const;
   enum class Status { Connected, Data, Closed };
   struct Packet {int peer;Status status;wire::Bytes data;};
   std::vector<Packet> poll();

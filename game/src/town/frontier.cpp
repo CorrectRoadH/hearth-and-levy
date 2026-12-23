@@ -124,7 +124,7 @@ void World::frontier(int player) {
   auto at = [&](float x, float z) { return centre + forward * x + across * z; };
   auto face = [&](Kind k, float x, float z, Point door) {
     auto &site = objects[spawn(k, player, at(x, z))];
-    site.angle = site.lastAngle = std::atan2(door.x, door.z);
+    site.angle = site.lastAngle = steady::atan2(door.x, door.z);
     return site.id;
   };
   // Alternate the forest and mining regions by seat, rotating the first
@@ -176,7 +176,7 @@ void World::frontier(int player) {
     for(int n=0;n<6+row&&trees;n++){
       float a=(63.5f+40.f*n/(5+row)+jitter(.43f))*pi/180;
       float r=21.77f+3.15f*row+jitter(.4f);
-      plant(at(r*std::cos(a),r*std::sin(a)),.12f);
+      plant(at(r*steady::cos(a),r*steady::sin(a)),.12f);
     }
   }
   // A deep gable or an unusually close neighbour can occupy one of the
@@ -184,7 +184,7 @@ void World::frontier(int player) {
   for(int n=0;n<24&&trees;++n){
     float a=(58.f+5.4f*(n%12)+jitter(.54f))*pi/180;
     float r=34.34f+2.91f*(n/12)+jitter(.32f);
-    plant(at(r*std::cos(a),r*std::sin(a)),.27f);
+    plant(at(r*steady::cos(a),r*steady::sin(a)),.27f);
   }
 
   // Occupy the nearest clear landing for each partner; the opposite
@@ -195,12 +195,12 @@ void World::frontier(int player) {
   }
   for(int id:homes){
     const auto& home=objects[id];
-    Point front{std::sin(home.angle),std::cos(home.angle)};
+    Point front{steady::sin(home.angle),steady::cos(home.angle)};
     for(int partner=0;partner<2;partner++){
       Point p{};
       for(int n=0;n<128;++n){
         float turn=(partner?1.f:-1.f)*(n%2?1.f:-1.f)*((n/2)%16)*.19635f;
-        Point d=front*std::cos(turn)+right(front)*std::sin(turn);
+        Point d=front*steady::cos(turn)+right(front)*steady::sin(turn);
         p=home.p+d*(home.radius()+.99f+.44f*(n/32))+right(d)*(partner?-.66f:.66f);
         if(!nav.clear(p))continue;
         int key=side.base;

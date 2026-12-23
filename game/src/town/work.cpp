@@ -91,6 +91,9 @@ void Community::gather(Resident& r,Object& u){
   int rate=node.kind==Rock?81:node.kind==Ore?83:100;
   if(node.kind==Farm&&w.config.slots[u.owner].faction==Faction::Medieval)rate+=25;
   if(node.kind==Tree&&w.config.slots[u.owner].raiders())rate+=20;
+  const auto& known=w.sides[u.owner];
+  if((node.kind==Farm||node.kind==Berries)&&known.has(Tech::Harvest))rate+=40;
+  if(node.kind==Tree&&known.has(Tech::Saw))rate+=40;
   u.work+=rate*r.skills.rate(r.job)/100;
   if(u.work<900)return;
   u.work-=900;
@@ -156,7 +159,7 @@ bool Community::outing(Resident& r,Object& u,bool roam,HarvestClaims& claims){
     }
     for(int i=0;i<14;++i){
       float theta=2.399963f*(i+seed);
-      Point p=clampToMap(side.capital+Point{std::cos(theta),std::sin(theta)}*
+      Point p=clampToMap(side.capital+Point{steady::cos(theta),steady::sin(theta)}*
           (27.f+float((i*13+seed)%14)),2);
       if(!w.nav.clear(p)||w.sight[u.owner].at(p)==2||distance(p,u.p)>47)continue;
       if(!accept(r,u,Job::Explore,0,true))return false;

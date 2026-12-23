@@ -232,7 +232,7 @@ int aimedEnemy(const World &w, const Object &u, float yaw, float pitch, float re
     if (side > o.radius() + breadth * std::min(1.5f, forward))
       return;
     float gap = std::max(0.f, forward - o.radius());
-    const float h = eye + std::tan(pitch) * (mobile(o.kind) ? forward : gap) - heightAt(o.p.x, o.p.z);
+    const float h = eye + steady::tan(pitch) * (mobile(o.kind) ? forward : gap) - heightAt(o.p.x, o.p.z);
     const float top = mobile(o.kind) ? eyeHeight(o) + .32f : fortification(o.kind) ? o.coverHeight() : 5.f;
     if (h < -.25f || h > top + .13f)
       return;

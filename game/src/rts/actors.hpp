@@ -9,7 +9,10 @@ namespace battle::rts {
 struct TownView;
 constexpr V colours[]{{.018f,.112f,.31f},{.376f,.022f,.011f},{.03f,.235f,.125f},{.486f,.231f,.009f},
   {.197f,.06f,.12f},{.248f,.036f,.085f},{.128f,.045f,.17f},{.24f,.055f,.031f}};
-static_assert(std::size(colours)==owners);
+// Told apart by players who confuse red with green or blue with yellow.
+constexpr V distinctColours[]{{.006f,.135f,.36f},{.52f,.09f,.004f},{.62f,.53f,.045f},{.43f,.12f,.27f},
+  {.08f,.35f,.62f},{.55f,.24f,.006f},{.006f,.24f,.12f},{.16f,.16f,.17f}};
+static_assert(std::size(colours)==owners&&std::size(distinctColours)==owners);
 
 // This renderer owns human poses and equipment only. Network simulation state
 // and the layout of the settlement do not depend on the visible kit.
@@ -30,6 +33,7 @@ class Actors {
   void flight(Basis launch,V end,float duration,float progress,float stature,bool tower=false);
   iso_crowd finish()const;
   unsigned samples=2;
+  const V* dyes=colours;  // of the sides
  private:
   friend class Architecture;
   friend void drawSkiffs(Actors&,const World&,int,const Screen&,float);

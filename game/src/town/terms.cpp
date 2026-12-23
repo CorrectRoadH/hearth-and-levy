@@ -92,9 +92,10 @@ void Community::considerTerms(int player) {
     auto n = t.war.incoming[other];
     // Give the player time to recall their army. An independent town can
     // offer genuine excess but never its seed, wages or household needs.
-    if (!n.secondsLeft(w.tick) || w.tick - n.tick < 4 * tickRate)
+    const int subject = warIndex(n.good);
+    if (subject < 0 || n.storm() || !n.secondsLeft(w.tick) || w.tick - n.tick < 4 * tickRate)
       continue;
-    auto &d = t.war.demand[warIndex(n.good)];
+    auto &d = t.war.demand[subject];
     if (d.pressure || d.support)
       continue;
     // A short-handed watch can trade a future stockpile for a truce.

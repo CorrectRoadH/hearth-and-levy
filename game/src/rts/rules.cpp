@@ -51,10 +51,22 @@ constexpr Upgrade advances[]{
  {"Merchant guild",Market,{125,125,0,60},28,"Caravans return 50% more gold."}
 };
 static_assert(std::size(advances)==techs);
+constexpr Upgrade lessons[]{
+ {"Town charter",Town,{0,0,40,40},60,"Opens five crafts and wins 6 trust."},
+ {"Crop rotation",Farm,{0,30,0,20},45,"Fields and berries are gathered 40% faster."},
+ {"Frame saw",Town,{0,40,0,20},45,"Trees are felled 40% faster."},
+ {"Masonry",Town,{0,0,70,25},60,"Buildings take 4 less damage per hit."},
+ {"Tempered steel",Forge,{0,40,0,45},60,"Swords and spears strike 4 harder."},
+ {"Reinforced mail",Forge,{0,30,0,50},75,"Soldiers in a coat gain 2 armour."},
+ {"Fletching",Range,{0,55,0,30},60,"Bows gain 3 damage and 2 m of range."},
+ {"Merchant guild",Market,{0,35,0,50},60,"Carts carry half as much again."}
+};
+static_assert(std::size(lessons)==techs);
 using namespace std::literals;
 }
 const Spec& spec(Kind k){return catalogue[int(k)];}
 const Upgrade& tech(Tech t){return advances[int(t)];}
+const Upgrade& research(Tech t){return lessons[int(t)];}
 std::string_view name(Faction f){return std::array{"Medieval"sv,"Rome"sv,"Greek"sv,"Barbarian"sv}[int(f)];}
 std::string_view name(Kind k,Faction f){
   switch(k){
@@ -90,11 +102,16 @@ bool trains(Kind b,Kind u){
   return (b==Town && u==Worker)||(b==Barracks && (u==Guard||u==Spear||u==Champion))||
     (b==Range && u==Bowman)||(b==Market && u==Trader)||(b==Workshop && u==Ram);
 }
+std::string several(int64_t n,std::string_view one,std::string_view many){
+  return n==1?std::format("1 {}",one):many.empty()?std::format("{} {}s",n,one):std::format("{} {}",n,many);
+}
 std::string price(const Stock& cost){
   std::string result;
+  int left=int(std::ranges::count_if(cost,[](int n){return n!=0;}));
   for(int i=0;i<4;i++) if(cost[i]){
-    if(!result.empty()) result+="   ";
-    result+=std::format("{} {}",cost[i],name(Resource(i)));
+    if(!result.empty()) result+=left==1?" and ":", ";
+    result+=i==3?several(cost[i],"coin"):std::format("{} {}",cost[i],std::array{"food","wood","stone"}[i]);
+    --left;
   }
   return result;
 }

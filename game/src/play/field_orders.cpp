@@ -96,10 +96,10 @@ void Council::orders(){
   g.text(57,268,n?format("{} civilians    /    {} militia    /    {} trained",n-trained-levied,levied,trained):
       "Drag around people or choose a group above",muted,Font::Body);
 
-  button({42,291,221,38},"Raise militia   M",[this]{field(FieldOrder::Muster);},ready,
+  button({42,291,221,38},"Raise militia   [M]",[this]{field(FieldOrder::Muster);},ready,
       "Leave work immediately. Bring personal arms and wait for your orders.",ready);
   button({269,291,122,38},"Stand down",[this]{field(FieldOrder::Release);},false,
-      "Return borrowed equipment and resume ordinary life   R",ready);
+      "Return borrowed equipment and resume ordinary life   [R]",ready);
   g.text(42,345,working?format("Interrupting {} on duty can cost family trust.",working):
       "Militia stay under your command until released.",working?red:muted,Font::Tiny);
   divider(359);
@@ -159,16 +159,25 @@ void Council::orders(){
   for(int i=0;i<6;++i){
     const char* title=std::array{"Move","Attack","Advance","Patrol","Hold","Recall"}[i];
     const char* hint=std::array{"Choose ground and march without engaging","Click an enemy to pursue or ground to advance",
-      "Fight on the way to a point   Ctrl + right click","Set a route from here to the next point   P",
-      "Defend this position   H","Return to the town centre   Ctrl + R"}[i];
-    button({42+118.f*(i%3),585+42.f*(i/3),112,36},title,[this,i]{
+      "Fight on the way to a point   Ctrl + right click","Set a route from here to the next point   [P]",
+      "Defend this position   [H]","Return to the town centre   Ctrl + [R]"}[i];
+    button({42+88.f*(i%4),585+42.f*(i/4),84,36},title,[this,i]{
       if(i>=4)field(i==4?FieldOrder::Hold:FieldOrder::Recall);
-      else fieldCursor(std::array{Verb::Rally,Verb::Target,Verb::AttackMove,Verb::Patrol}[i]);
+      else fieldCursor(std::array{Verb::FieldOrder,Verb::Target,Verb::AttackMove,Verb::Patrol}[i]);
     },i==1&&ready,hint,ready);
   }
+  const bool flag=side().rallied;
+  button({218,627,flag?134.f:172.f,36},flag?"Move flag":"Set rally flag",[this]{fieldCursor(Verb::Rally);},false,
+         "New soldiers and a raised militia walk to this flag by themselves.");
+  if(flag){
+    const Box away{356,627,34,36};
+    button(away,"",[this]{command({Verb::Rally,0});},false,"Take the rally flag down");
+    hits.back().label="Take the flag down";
+    g.mark(Mark::Cross,away.centre(),12,cream);
+  }
   const auto perimeter=curtainProgress(world(),session.local);
-  const auto note=perimeter.total?format("{}   {} / {} built    {} gates",perimeter.extension?"Outer ward":"Perimeter",
-      perimeter.complete,perimeter.total,perimeter.gates):"Watch posts and patrol routes";
+  const auto note=perimeter.total?format("{}   {} / {} built    {}",perimeter.extension?"Outer ward":"Perimeter",
+      perimeter.complete,perimeter.total,several(perimeter.gates,"gate")):"Watch posts and patrol routes";
   if(station){
     auto& object=world().objects[station];
     const auto caption=object.kind==Kind::Ram?format("Find ram     {} / {} HP",object.hp,object.maxHp):
@@ -188,8 +197,8 @@ void Council::orders(){
     g.text(391,687,costText,capable?cream:muted,Font::Tiny,Aln::Right);
   }else g.text(42,688,fit(note,349,Font::Body),muted,Font::Body);
   button({42,713,111,43},"Armoury",[this]{setPage(Page::Armoury);},false,"Buy, borrow or order a specific article");
-  button({160,713,112,43},"Watch",[this]{roster=false;setPage(Page::Watch);},false,"Staff the permanent guard   G");
-  button({279,713,112,43},"War council",[this]{setPage(Page::War);},false,"Shortages, diplomacy and war powers   Shift + G");
+  button({160,713,112,43},"Watch",[this]{roster=false;setPage(Page::Watch);},false,"Staff the permanent guard   [G]");
+  button({279,713,112,43},"War council",[this]{setPage(Page::War);},false,"Shortages, diplomacy and war powers   Shift + [G]");
 }
 
 void Council::armoury(){
@@ -205,7 +214,7 @@ void Council::armoury(){
   const bool hall=world().count(session.local,Kind::Armoury)>0;
   const bool market=world().count(session.local,Kind::Market)>0;
   g.label(42,239,"TOWN STOCK");
-  g.text(391,239,format("Purse {}   /   Family {} coins",r->pocket,f.coins),gold,Font::Body,Aln::Right);
+  g.text(391,239,format("Purse {}   /   Family {}",r->pocket,several(f.coins,"coin")),gold,Font::Body,Aln::Right);
   for(int i=0;i<int(std::size(militaryGoods));++i){
     auto item=militaryGoods[i];
     Box b{42+88.f*(i%4),257+80.f*(i/4),84,75};
@@ -229,7 +238,7 @@ void Council::armoury(){
   };
   const bool stock=t.armoury[item]>0;
   g.text(42,436,name(item),cream,Font::Button);
-  g.text(391,436,format("{} coins each",price),gold,Font::Bold,Aln::Right);
+  g.text(391,436,several(price,"coin")+" each",gold,Font::Bold,Aln::Right);
   const auto state=r->visit.active()?std::string(name(r->visit.action)):
       have?(loan?"On loan from town":"Equipped from own bag"):!fits?"Can own this item only":format("{} in personal bag",inBag);
   g.text(42,462,fit(state,346,Font::Body),have?green:muted,Font::Body);

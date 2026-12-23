@@ -90,9 +90,9 @@ void Council::trader() {
   if (m.open || office.collected || office.receipts || office.spent) {
     g.label(42, 570, "SETTLED TRADE");
     g.portrait(int(Resource::Gold), {375, 570}, 30);
-    label(595, "Market tax", format("{} coins", office.collected), gold);
-    label(620, "Exports", format("{} coins", office.receipts), green);
-    label(645, "Imports", format("{} coins", office.spent), cream);
+    label(595, "Market tax", several(office.collected, "coin"), gold);
+    label(620, "Exports", several(office.receipts, "coin"), green);
+    label(645, "Imports", several(office.spent, "coin"), cream);
   } else {
     const bool underway = world().count(session.local, Kind::Market, false) > 0;
     const bool planned = std::ranges::find(town().plans, Kind::Market, &Proposal::kind) != town().plans.end();

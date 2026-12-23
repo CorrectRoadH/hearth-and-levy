@@ -1,6 +1,7 @@
 #pragma once
 #include "battle.hpp"
 #include "field.hpp"
+#include <array>
 #include <string>
 namespace battle {
 struct Screen {
@@ -32,7 +33,8 @@ struct Screen {
   }
 };
 struct Controls {
-  bool dragging = false, paused = false, show = true, attack = false, fullscreen = false;
+  bool dragging = false, paused = false, show = true, attack = false;
+  std::array<bool, 256> keys{};
   float speed = 1, fps = 0, gpu = 0, flash = 0;
   Point down, mouse, mark;
   std::string message;

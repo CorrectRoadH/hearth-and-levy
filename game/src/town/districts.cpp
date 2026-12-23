@@ -44,7 +44,7 @@ struct Catchment {
   }
   Point frontageLot(int n,Point centre,float angle)const{
     if(!homes.empty())centre=homes[(n/8)%std::min<size_t>(homes.size(),6)].p;
-    return centre+Point{std::cos(angle),std::sin(angle)}*(6.92f+.75f*(n%4));
+    return centre+Point{steady::cos(angle),steady::sin(angle)}*(6.92f+.75f*(n%4));
   }
   float benefit(Point where)const{
     float savings=0, demand=0, best=0;
@@ -283,8 +283,8 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
       // Infill the outer ward separately. A single search centred on
       // the keep can only reach the inside bank of the old rampart.
       const float angle=n*2.399963f+cycle;
-      const float x=.5f*(ring.west+ring.outer)+std::cos(angle)*(5.f+n%8);
-      const float z=Proposal::spacing+std::sin(angle)*(frontier?1.4f:1.f)*(5.f+n%9);
+      const float x=.5f*(ring.west+ring.outer)+steady::cos(angle)*(5.f+n%8);
+      const float z=Proposal::spacing+steady::sin(angle)*(frontier?1.4f:1.f)*(5.f+n%9);
       where=d.at(x,z);
     }else if(extension&&n<64){
       auto lot=shops.frontageLot(n,square,n*2.399963f+random(salt));
@@ -293,7 +293,7 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
       const int i=n-int(lots.size());
       float a=2*pi*random(salt)+i*2.399963f+(i<128?0.f:cycle);
       float radius=kind==Depot?5.1f+.0074f*n:i<128?8.2f+.082f*i:10.f+.047f*n;
-      where=origin+(d.forward*std::cos(a)+d.side*std::sin(a))*radius;
+      where=origin+(d.forward*steady::cos(a)+d.side*steady::sin(a))*radius;
     }
     const Point p=d.local(where);
     float score=.31f*distance(where,origin)+.66f*distance(p,focus)+1.42f*random(salt+n);
@@ -360,7 +360,7 @@ std::array<TownPlot,512> plots(const World& w,int player,Kind kind,Point origin,
     bool firstField=kind==Farm&&neighbours.empty();
     result[n]={where,score,(!frontageLot||firstField)&&n<384};
   }
-  std::ranges::sort(result,{},&TownPlot::score);
+  std::ranges::stable_sort(result,{},&TownPlot::score);
   return result;
 }
 
@@ -374,7 +374,7 @@ float streetFacing(const World& w,const Object& building){
   const auto lot=address(w,building);
   if(!lot.street.empty()){
     auto normal=d.forward*lot.front.x+d.side*lot.front.z;
-    return std::atan2(normal.x,normal.z);
+    return steady::atan2(normal.x,normal.z);
   }
   // Include the completed side lanes. A shop can face a neighbouring
   // market and a new row of cottages can face the older row across it.
@@ -391,13 +391,13 @@ float streetFacing(const World& w,const Object& building){
     destination=kerb;
   }
   Point to=destination-building.p;
-  float aim=std::atan2(to.x,to.z);
+  float aim=steady::atan2(to.x,to.z);
   if(!residence(building.kind))return aim;
   const auto faction=w.faction(building.owner);
   auto door=homeDoor(building,faction)-building.p;
   for(int n=0;n<20;++n){
     float a=aim+((n+1)/2)*(n%2?.31416f:-.31416f);
-    Point front{std::sin(a),std::cos(a)};
+    Point front{steady::sin(a),steady::cos(a)};
     const auto landing=building.p+front*(building.radius()+.82f)+right(front)*door.x;
     if(w.nav.clear(landing)&&w.nav.clear(landing+front*.56f))return wrap(a);
   }

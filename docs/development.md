@@ -4,7 +4,11 @@
 
 ## Build and run
 
-Use 64-bit Windows, a C++23 compiler supporting AVX2, CMake 3.28 or newer, the Vulkan SDK with Slang and a compatible graphics driver. The following commands use a Visual Studio multi-configuration generator.
+Use a C++23 compiler supporting AVX2, CMake 3.28 or newer, the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) with Slang and a graphics driver for Vulkan 1.4. No other game checkout, art tool or submodule is required.
+
+### Windows
+
+The following commands use a Visual Studio multi-configuration generator.
 
 ```powershell
 git clone https://github.com/SamG-Coder/hearth-and-levy.git
@@ -15,15 +19,44 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\HearthAndLevy.exe
 ```
 
-Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. CMake copies all five runtime packs and the item atlas from [game/art/runtime](../game/art/runtime). The default Windows build links its C++ runtime statically. No other game checkout, art tool or submodule is required.
+Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. CMake copies the runtime packs, the item atlas, the crest and the fonts from [game/art](../game/art). The C++ runtime is linked statically.
 
-To assemble a portable folder, a ZIP and its SHA-256 checksum, use a new output directory.
+The game is a windowed program. PowerShell neither waits for it nor shows its messages unless you pass them on, as in `.\HearthAndLevy.exe --help | Out-Host`.
 
-```powershell
-.\game\tools\package.ps1 -Build .\build -Output .\build\portable
+### Linux
+
+Use GCC 13 or newer and the development packages of X11, Xi and Xrandr. The Vulkan headers of Ubuntu 24.04 are older than 1.4, so take them from the SDK. Replace the path with yours.
+
+```sh
+sudo apt install git g++ cmake libx11-dev libxi-dev libxrandr-dev
+source ~/vulkan/1.4.357.0/setup-env.sh
+git clone https://github.com/SamG-Coder/hearth-and-levy.git
+cd hearth-and-levy
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+./build/bin/HearthAndLevy
 ```
 
-The build target for the Windows game is `battle`. Build it alone with `cmake --build build --config Release --target battle`. To work on a library independently, use its own source and build directory.
+The program looks for `libiso.so`, `libtreegen.so` and `art` in its own folder and loads the Vulkan driver when it starts. It opens an X11 window and runs under XWayland on Wayland desktops.
+
+A computer without a graphics card can still run every check with Mesa's software driver. Set `VK_DRIVER_FILES` to its `lvp_icd.json` file, use a small `--size` and allow several minutes for the first frame.
+
+Shaders are the same on both systems. To build without the Slang compiler, pass the generated headers of another build with `-DISO_SPIRV=<build>/engine/shaders`.
+
+### Packages
+
+Build a package on the system it is for. The output directory must be new.
+
+```powershell
+cmake -D Build=build -D Output=build/portable -P game/tools/package.cmake
+```
+
+The [script](../game/tools/package.cmake) names every file that ships. It refuses programs for another system and art that differs from the sources, then unpacks the archive again and compares the contents. You get a playable folder, `hearth-and-levy-win64.zip` or `hearth-and-levy-linux64.tar.gz` and its SHA-256 checksum. A Linux package needs the C library of the system that built it or a newer one. Packages from Ubuntu 24.04 run with glibc 2.38.
+
+### One target or library
+
+The build target for the game is `battle`. Build it alone with `cmake --build build --config Release --target battle`. To work on a library independently, use its own source and build directory.
 
 ```powershell
 cmake -S engine -B build-engine
@@ -32,20 +65,38 @@ cmake -S treegen -B build-treegen -DTREEGEN_TESTS=OFF -DTREEGEN_SAMPLES=OFF
 cmake --build build-treegen --config Release --parallel 4
 ```
 
+## Command line
+
+`--help` lists the options for players. Without options, the game opens its lobby. These help with development.
+
+| Option | Use |
+| --- | --- |
+| `--data FOLDER` | Keep settings, saved towns and the log in another folder, away from your own |
+| `--card NAME` | Render on another graphics card. A part of its name is enough. |
+| `--detail 50` to `100`, `--spp N` | Set the rendering resolution and the light samples in place of the saved settings |
+| `--validate` | Turn on the Vulkan validation layer of the SDK |
+| `--bench N`, `--shot FILE` | Time N frames or write one RGBA frame without showing a window |
+| `--smoke` | Click through the page that is open and fail if something is out of place |
+| `--time SECONDS`, `--at X Z`, `--zoom METRES`, `--heading 0` to `7` | Let a new town grow first, then place the camera |
+| `--panel NAME` | Open a page such as `market`, `research`, `result`, `guide`, `towns` or `settings1` to `settings7` |
+| `--mcp`, `--hidden` | Accept [commands from this computer](mcp.md), with or without a window |
+
+The examples below use PowerShell. On Linux, use `./build/bin/HearthAndLevy` and `./build/bin/test_…` with the same options.
+
 ## Checking a match
 
 For the hardware path tracing check, add `-DISO_PATH_TESTS=ON` when configuring CMake. It requires a suitable Vulkan GPU. The regular CTest run exercises the simulation and network rules without opening a game window.
 
-To play a live test at four times normal speed or run the full two-process checks, use the following commands from the repository root.
+To play a live test at four times normal speed or run the full two-process checks, use the following commands from the repository root. The second needs Python 3.
 
 ```powershell
 .\build\bin\Release\HearthAndLevy.exe --screen town --seed 2187 --map plains --rival barbarian --speed 4
-.\game\tools\check-network.ps1 -Build .\build
+python game/tools/check_network.py build
 ```
 
-The second command starts separate native processes for town goods, civic orders, melee, archery, shielding, death, two raid scenarios, a war and a settlement. Each test binds a host to an available loopback port. The script writes logs to a fresh folder in the build tree. A physical LAN test still needs two computers.
+The [second command](../game/tools/check_network.py) starts separate native processes for town goods, civic orders, melee, archery, shielding, death, two raid scenarios, a war and a settlement. Each test binds a host to an available loopback port. The script writes logs to a fresh folder in the build tree. On Windows without Python, `.\game\tools\check-network.ps1 -Build .\build` plays the same tests one after another. A physical LAN test still needs two computers.
 
-The Alpha also includes CTest scenarios for civilian weapons, household food petitions, siege equipment and the river economy. Run them from the repository root.
+CTest also covers civilian weapons, household food petitions, siege equipment and the river economy.
 
 ```powershell
 ctest --test-dir build -C Release --output-on-failure -R '^(hand_arms|food_war|hunger_network|levy_raid|siege|estuary_network)$'
@@ -54,6 +105,16 @@ ctest --test-dir build -C Release --output-on-failure -R '^(hand_arms|food_war|h
 The hunger scenario uses player commands over loopback to withdraw producers and suspend imports. It checks a majority vote, an enforced veto, fresh consent, scouting, an actual demand and collection. The Estuary test starts one host and three guests, follows a crew and checks payment and physical delivery to a neighbouring town.
 
 For long settlement tests, see the [layout and population checks](streets.md) and the [Frontier scenarios](frontier.md). The [game control server](mcp.md) can inspect the match through the same seat as the player. Use the [motion viewer](#motion-review) for gait and timing checks at their original rate.
+
+### The same match on every system
+
+A save holds the starting rules and every accepted order. The game replays them and compares the result, so Windows and Linux builds of one version have to compute the same match to the last bit. Compilers and C libraries round sines, arc tangents and interpolations differently. In the rules, use [steady.hpp](../game/src/steady.hpp) in place of `std::sin`, `cos`, `tan`, `atan2` and `hypot`, and write out what `std::lerp` would do. Code that only draws may use the standard functions.
+
+Change `wire::protocol` when a rule or message changes after a release. Players of different versions then get a clear message, and older saves stay with the game that wrote them.
+
+### Slow connections
+
+The host sends each guest a complete view after every tick, about 5 to 27 KB. If a guest's connection still holds the previous one, the host leaves that view out and sends the newest as soon as there is room. The guest keeps the motion even across the gap. A connection that accepts nothing for 12 seconds is closed, and that town's council takes over.
 
 ## Sandbox
 
@@ -154,11 +215,14 @@ For separate processes, run `test_encounter.exe melee host 0`, then run `test_en
 
 ## Native checks and art tools
 
-The input checks use a hidden game window. They exercise lobby and council controls, a delivery to a family chest, household preferences and a wall drag. The raid test starts a host and guest over loopback, trains soldiers from residents and attacks the unaided host. For separate processes run `test_raid.exe host 0` and then `test_raid.exe guest PORT` using the port printed by the host.
+The input checks use a hidden game window. They exercise the lobby, the settings, saving and restoring a town, council controls, research and the rally flag, a delivery to a family chest, household preferences, a wall drag and Hero mode. They keep their saves in a temporary folder. The raid test starts a host and guest over loopback, trains soldiers from residents and attacks the unaided host. For separate processes run `test_raid.exe host 0` and then `test_raid.exe guest PORT` using the port printed by the host.
 
 ```powershell
 .\build\bin\Release\HearthAndLevy.exe --screen lobby --smoke --spp 1 --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen lobby --panel settings1 --smoke --spp 1 --size 1460 900
 .\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --smoke --spp 2 --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --panel research --smoke --size 1460 900
+.\build\bin\Release\HearthAndLevy.exe --screen town --hero --smoke --size 1460 900
 .\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --panel family --smoke --size 1460 900
 .\build\bin\Release\HearthAndLevy.exe --screen town --panel projects --smoke --size 1460 900
 .\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --panel menu --smoke --size 1460 900
@@ -170,7 +234,7 @@ The input checks use a hidden game window. They exercise lobby and council contr
 
 ## Screenshots
 
-The README shows game frames captured with the native renderer. The command view uses `--no-hud` for the market square, district overview and dusk. The opening, worker and guard views keep the game interface. The stills use 20–32 samples per pixel on an RTX 5080 and are encoded as WebP. The interactive defaults on this GPU are two samples overhead and three in first person. The sandbox picture above shows a separate 256-soldier encounter.
+The README shows game frames captured with the native renderer. The command view uses `--no-hud` for the market square, district overview and dusk. The opening, worker and guard views keep the game interface. The lobby and settings pictures come from `--screen lobby`, the second with `--panel settings2`. The stills use 20–32 samples per pixel on an RTX 5080 and are encoded as WebP. High quality uses two samples overhead and three in first person. The sandbox picture above shows a separate 256-soldier encounter.
 
 To render the cover composition, start in the Release folder. The following example writes a single RGBA frame and uses FFmpeg to encode it. Worker locations and street layouts can change as the simulation evolves.
 

@@ -22,7 +22,7 @@ Frames::Frames(Device& device) : device_(device), frames_{Frame(device), Frame(d
 }
 
 Frames::~Frames() {
-  vkDeviceWaitIdle(device_.handle);
+  device_.idle();
   for (Frame& frame : frames_) {
     vkDestroyQueryPool(device_.handle, frame.clock, nullptr);
     vkDestroyCommandPool(device_.handle, frame.pool, nullptr);

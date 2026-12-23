@@ -199,6 +199,10 @@ struct Realm {
   uint32_t upgrades=0,pending=0;
   Formation formation=Formation::Line;
   bool automated=false;
+  bool rallied=false; // New soldiers and a raised militia gather at the flag.
+  Point rally{};
+  static constexpr int cart=18,guildCart=27;
+  int cartLoad()const{return has(Tech::Caravan)?guildCart:cart;}
   bool has(Tech t)const{return (upgrades&(1u<<int(t)))!=0;}
   bool canPay(Stock amount) const{
     for(int i=0;i<4;i++)if(stock[i]<amount[i])return false;
@@ -354,6 +358,7 @@ class World {
   std::vector<EmbeddedArrow> shafts;
   std::vector<Effect> effects;
   std::deque<Event> news;
+  uint32_t told=0; // how many there have been, with those no longer kept
   int tick=0,winner=-1;
   bool finished()const{return winner!=-1;}
   Navigation nav;

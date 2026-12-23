@@ -162,7 +162,7 @@ void counter() {
   int logs = g.side.stock[1];
   g.side.stock[1] = 0;
   g.input();
-  check(g.prompt().find("timber") != std::string::npos, "missing fish fuel not explained");
+  check(g.prompt().find("wood") != std::string::npos, "missing fish fuel not explained");
   g.input(drive::Use);
   check(!g.r().agreement.active() && g.raw[Fish] == 3, "unfunded recipe started at the hall");
   g.side.stock[1] = logs;
@@ -170,7 +170,7 @@ void counter() {
   auto caption = g.prompt();
   check(g.t.counter.crop == Fish && g.t.counter.timber && g.guestCanRead() &&
             caption.find("6 meals") != std::string::npos && caption.find("3 Fish") != std::string::npos &&
-            caption.find("1 timber") != std::string::npos, "wrong quote at the hall");
+            caption.find("1 wood") != std::string::npos, "wrong quote at the hall");
   g.town.counter.timber = false;
   check(!g.guestCanRead(), "impossible fish quote accepted");
   g.town.counter.timber = true;

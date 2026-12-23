@@ -10,6 +10,22 @@ constexpr int warIndex(Resource g) {
       return i;
   return -1;
 }
+// Computer towns also go to war for more than they need. The difficulty chosen in the lobby sets the
+// day of the first raid, the days of rest between marches, the day from which a strong party may come
+// for a rival's town centre and the day that ends its trade pacts with rivals. Zero means never.
+// The band is the fewest who set out for plunder and the escort the fewest who storm a town with a ram.
+// One adult in so many serves as a guard, before and after the council starts to plan a storm, with half
+// as many archers. One field feeds so many people.
+struct Ambition {
+  static constexpr int spoils = 24, drills = 5, patience = 8;
+  static constexpr int ramCrew = 3, unaided = 5; // The hands at a ram, and the extra soldiers a storm needs without one.
+  int raids, pause, storms, pacts, band, escort, guards, soldiers, mouths;
+};
+constexpr Ambition ambition(Seat seat) {
+  return seat == Seat::Easy   ? Ambition{16, 8, 0, 0, 2, 0, 12, 12, 12}
+         : seat == Seat::Hard ? Ambition{9, 5, 18, 6, 4, 8, 7, 4, 8}
+                              : Ambition{12, 6, 28, 24, 3, 8, 8, 4, 10};
+}
 struct WarDemand {
   int required = 0, available = 0, arriving = 0;
   int support = 0, pressure = 0; // Households voting in favour, average sentiment out of 100.
@@ -58,6 +74,8 @@ enum class WarOutcome : uint8_t {
 struct WarNotice {
   Resource good = Resource::Count;
   int tick = 0, quantity = 0;
+  // Whoever comes for the town itself asks for nothing and offers no terms.
+  bool storm() const { return tick && !quantity; }
   int secondsLeft(int now) const {
     if (!tick || now < tick)
       return 0;

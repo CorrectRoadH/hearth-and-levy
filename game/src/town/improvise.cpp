@@ -33,6 +33,7 @@ void Community::improvise(TownView& t,Resident& r,Object& u){
   auto finish=[&](int n){
     w.issue(u,{Task::Guard,0,u.p});
     ready(t,r,u,item,n,w.tick);
+    gatherAtFlag(u);
   };
   if(int n=std::min(capacity,r.possessions[item])){
     r.possessions[item]-=n;

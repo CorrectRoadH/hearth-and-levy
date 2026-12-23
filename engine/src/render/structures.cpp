@@ -1,5 +1,7 @@
 #include "render/structures.hpp"
 
+#include <cstring>
+
 namespace iso {
 
 using namespace gpu;
@@ -171,7 +173,8 @@ RayBody buildBody(Device& device, Bench& bench, Uploads& uploads, const Outline&
   };
   const Buffer corners = input(outline.positions, build_input), index = input(outline.index, build_input);
   const Buffer cut_of = input(outline.cut_of, build_input);
-  const Buffer bits = input(outline.bits, VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT);
+  const VkBufferUsageFlags cutting = device.has_micromaps ? VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT : 0;
+  const Buffer bits = input(outline.bits, cutting);
   body.triangles = device.buffer(std::span(outline.triangles).size_bytes());
 
   // How many outlines there are of each level of detail, and by how many triangles they are used.
@@ -188,10 +191,26 @@ RayBody buildBody(Device& device, Bench& bench, Uploads& uploads, const Outline&
   }
   for (const int32_t cut : outline.cut_of)
     if (cut >= 0) count(used, outline.cuts[size_t(cut)].level);
-  const Buffer cut_list = input(cuts, VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT);
+  const Buffer cut_list = input(cuts, cutting);
+
+  const bool has_cuts = std::ranges::any_of(outline.cut_of, [](int32_t cut) { return cut != Outline::solid; });
+  // Without micromaps shaders read the same outlines: one word for every triangle, then all bits.
+  std::vector<uint32_t> table;
+  if (has_cuts && !device.has_micromaps) {
+    const size_t start = outline.cut_of.size() * sizeof(uint32_t);
+    expect(start + outline.bits.size() < 1u << 28, "The outlines of these leaves are too large");
+    for (const int32_t cut : outline.cut_of)
+      table.push_back(cut == Outline::solid  ? CUT_NOTHING
+                      : cut == Outline::open ? CUT_ALL
+                                             : uint32_t(start + outline.cuts[size_t(cut)].offset) << 4 | outline.cuts[size_t(cut)].level);
+    table.resize(table.size() + (outline.bits.size() + 3) / 4);
+    std::memcpy(reinterpret_cast<std::byte*>(table.data()) + start, outline.bits.data(), outline.bits.size());
+    body.cuts = device.buffer(std::span(table).size_bytes());
+  }
 
   uploads.reset();
   bench.run([&](Commands& commands) {
+    if (body.cuts) uploads.write(commands, body.cuts, 0, std::span<const uint32_t>(table));
     uploads.write(commands, corners, 0, std::span<const Float3>(outline.positions));
     uploads.write(commands, index, 0, std::span<const uint32_t>(outline.index));
     uploads.write(commands, cut_of, 0, std::span<const int32_t>(outline.cut_of));
@@ -200,8 +219,7 @@ RayBody buildBody(Device& device, Bench& bench, Uploads& uploads, const Outline&
     uploads.write(commands, body.triangles, 0, std::span<const RayTriangle>(outline.triangles));
   });
 
-  const bool has_cuts = std::ranges::any_of(outline.cut_of, [](int32_t cut) { return cut != Outline::solid; });
-  if (!cuts.empty()) {
+  if (!cuts.empty() && device.has_micromaps) {
     VkMicromapBuildInfoEXT info{VK_STRUCTURE_TYPE_MICROMAP_BUILD_INFO_EXT};
     info.type = VK_MICROMAP_TYPE_OPACITY_MICROMAP_EXT;
     info.flags = VK_BUILD_MICROMAP_PREFER_FAST_TRACE_BIT_EXT;
@@ -224,7 +242,7 @@ RayBody buildBody(Device& device, Bench& bench, Uploads& uploads, const Outline&
   VkAccelerationStructureGeometryKHR geometry = trianglesOf(corners, uint32_t(outline.positions.size()), index);
   VkAccelerationStructureTrianglesOpacityMicromapEXT leaves{
       VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_EXT};
-  if (has_cuts) {
+  if (has_cuts && device.has_micromaps) {
     leaves.indexType = VK_INDEX_TYPE_UINT32;
     leaves.indexBuffer.deviceAddress = cut_of.address;
     leaves.indexStride = sizeof(int32_t);
@@ -232,7 +250,7 @@ RayBody buildBody(Device& device, Bench& bench, Uploads& uploads, const Outline&
     leaves.pUsageCounts = used.data();
     leaves.micromap = body.micromap.handle;
     geometry.geometry.triangles.pNext = &leaves;
-  } else {
+  } else if (!has_cuts) {
     geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
   }
   auto info = buildOf(geometry, bottom,
@@ -322,7 +340,7 @@ void RayScene::place(std::span<const Standing> standing) {
   for (const auto& [body, place] : standing) {
     add(body->structure, place, uint32_t(things.size()));
     const double s = place.matrix[0][2], c = place.matrix[0][0], size = std::max(1e-9, std::hypot(s, c));
-    things.push_back({body->triangles.address, float(s / size), float(c / size)});
+    things.push_back({body->triangles.address, body->cuts.address, float(s / size), float(c / size), {}});
   }
 
   Commands& commands = frames_.commands();

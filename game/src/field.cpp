@@ -1,4 +1,5 @@
 #include "field.hpp"
+#include "base/parallel.hpp"
 #include "terrain_window.hpp"
 #include "rts/hydrology.hpp"
 
@@ -6,7 +7,6 @@
 #include "realm/realm.hpp"
 #include "land/noise.hpp"
 #include <array>
-#include <execution>
 #include <thread>
 #include <bitset>
 #include <unordered_map>
@@ -375,7 +375,7 @@ struct Landscape::State {
   }
 };
 Landscape::~Landscape()=default;
-Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<void()>& pump,bool settlement)
+Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<void(float)>& progress,bool settlement)
   :state(std::make_unique<State>()){
   state->engine=engine;
   game::createLandscape(engine);
@@ -392,16 +392,15 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
   auto& types=state->types;
   types.resize(seeds.size());
   while (true) {
-    pump();
-    bool ready = true;
-    for (size_t i = 0; i < types.size(); ++i)
-      if (!(types[i] = flora.ready(seeds[i]))) ready = false;
-    if (ready) break;
+    size_t grown = 0;
+    for (size_t i = 0; i < types.size(); ++i) grown += (types[i] = flora.ready(seeds[i])) != 0;
+    progress(float(grown) / float(types.size()));
     game::check(iso_render(engine, &frame, nullptr));
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (grown == types.size()) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
   }
   auto& ground=state->ground;
-  std::for_each(std::execution::par, ground.begin(), ground.end(), [&](Ground& g) {
+  game::inParallel(ground, [&](Ground& g) {
     const int k = int(&g - ground.data());
     if(!settlement&&!state->window.live[k])return;
     g.paint(Grid::column(k),Grid::row(k),types,settlement);
@@ -413,7 +412,7 @@ Landscape::Landscape(iso_engine* engine,iso_frame& frame,const std::function<voi
 void Landscape::reset(std::span<const Track> tracks,const rts::Settings* map) {
   auto& s=*state;
   s.patches.clear();
-  std::for_each(std::execution::par,s.ground.begin(),s.ground.end(),[&](Ground& g){
+  game::inParallel(s.ground, [&](Ground& g){
     int k=int(&g-s.ground.data());
     if(g.heights.empty())return;
     g.soil=g.untouched;
@@ -452,7 +451,7 @@ void Landscape::plant(int handle,std::span<const Planting> patch) {
   auto& s=*state;
   auto& p=s.patches[handle];
   for(auto& q:p.stems)s.dirty.set(Grid::tile(q.x,q.z));
-  p.stems.assign_range(patch);
+  p.stems.assign(patch.begin(),patch.end());
   p.angle=0;p.tile=-1;
   for(auto& q:patch)s.dirty.set(Grid::tile(q.x,q.z));
   if(patch.empty())s.patches.erase(handle);
@@ -500,7 +499,10 @@ void Landscape::flush() {
     g.around.clear();
     for (int v = std::max(0, j - 1); v <= std::min(stride-1,j+1); v++)
       for (int u = std::max(0, i - 1); u <= std::min(stride-1,i+1); u++)
-        if (u != i || v != j) g.around.append_range(ground[v*stride+u].plants);
+        if (u != i || v != j) {
+          const auto& next = ground[v*stride+u].plants;
+          g.around.insert(g.around.end(), next.begin(), next.end());
+        }
     chunks.push_back({Grid::column(k),Grid::row(k), g.heights.data(), g.soil.data(), g.plants.data(), uint32_t(g.plants.size()),
                       g.around.data(), uint32_t(g.around.size())});
   }
@@ -512,7 +514,7 @@ void Landscape::flush() {
   s.repaint.reset();
 }
 void field(iso_engine* engine,iso_frame& frame,const std::function<void()>& pump){
-  Landscape view(engine,frame,pump,false);
+  Landscape view(engine,frame,[&](float){pump();},false);
   view.flush();
 }
 }  // namespace battle

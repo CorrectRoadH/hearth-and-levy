@@ -108,6 +108,21 @@ std::string Community::watchPlan(int player, const Command &c) {
   return {};
 }
 
+// A computer town orders a standing watch just as a player can. It starts a
+// few days before the first raid it plans and grows with the town.
+void Community::keepWatch(int player, TownView &t) {
+  const auto &slot = w.config.slots[player];
+  if (!slot.bot() || w.config.map == Map::Frontier || w.tick % (day / 6))
+    return;
+  const auto plan = ambition(slot.seat);
+  const int adults = int(t.adults.size());
+  if (w.tick < (plan.raids - Ambition::drills) * day || adults < 10)
+    return;
+  const bool grown = plan.storms && w.tick >= (plan.storms - Ambition::drills) * day;
+  t.watch.guards = std::max(2, adults / (grown ? plan.soldiers : plan.guards));
+  t.watch.archers = t.watch.guards / 2;
+}
+
 // Guard work continues after training. Pay the household from the same
 // finite treasury as other shifts. Shared duty can cover a shortfall in food.
 void Community::payWatch(TownView &t, Resident &r, Object &u) {
@@ -116,7 +131,9 @@ void Community::payWatch(TownView &t, Resident &r, Object &u) {
   auto &side = w.sides[u.owner];
   auto &family = t.families[r.family];
   const int pay = 2 + t.bonus[int(r.job)];
-  if (side.stock[3] >= pay) {
+  // A council that saves for a ram feeds its soldiers instead, if it can.
+  const bool saving = t.charter != Charter::Wages && side.stock[0] > side.population / 2 && savesForRam(u.owner, t);
+  if (side.stock[3] >= pay && !saving) {
     side.stock[3] -= pay;
     t.pay(r,pay);
     t.log(w.tick, r, Entry::Wages, Resource::Gold, 0, pay);
@@ -139,7 +156,7 @@ void Community::takePost(Object& u,const Object& b,Point centre,int stop){
   // Walk a circuit in a stable direction, with different offsets per sentry.
   // Archers hold the rear approaches longer. Do not stand in the doorway.
   const Point out=b.p-centre;
-  const float outward=out.sq()>.1f?std::atan2(out.x,out.z):(centre.x<0?pi/2:-pi/2);
+  const float outward=out.sq()>.1f?steady::atan2(out.x,out.z):(centre.x<0?pi/2:-pi/2);
   const auto seed=hash(u.id*71u+b.id);
   const float direction=seed%2?1.f:-1.f;
   const float start=outward+(u.kind==Bowman?pi:0)+(random(seed)-.5f)*1.31f;
@@ -148,7 +165,7 @@ void Community::takePost(Object& u,const Object& b,Point centre,int stop){
   float best=1e9f;
   for(int n=0;n<20;++n){
     float angle=start+direction*(stop*1.256637f+(n%2?1.f:-1.f)*((n+1)/2)*.314159f);
-    Point at=b.p+Point{std::sin(angle),std::cos(angle)}*radius;
+    Point at=b.p+Point{steady::sin(angle),steady::cos(angle)}*radius;
     if(!w.nav.clear(at)||w.nav.separated(u.p,at))continue;
     if(std::abs(wrap(angle-b.angle))<.24f&&residence(b.kind))continue;
     const float score=float(n)+(distance(at,u.p)<2.6f?30:0)+(w.nav.straight(u.p,at)?0:4);

@@ -3,14 +3,17 @@
 
 namespace battle::rts::wire {
 using Bytes=std::vector<uint8_t>;
-constexpr uint32_t protocol=0x4254541a;
+// Three bytes name the game. The lowest one counts its network versions.
+constexpr uint32_t protocol=0x4254541b;
 constexpr uint32_t frameLimit=64000;
-enum class Message : uint8_t { Hello, Lobby, Profile, Chat, Begin, Order, Turn, Pause, Reject, ChatLine, Return, Save, Found, View, Fragment, Notice, TownSave, ClockRequest, ClockBallot };
+enum class Message : uint8_t { Hello, Lobby, Profile, Chat, Begin, Order, Turn, Pause, Reject, ChatLine, Return, Save, Found, View, Fragment, Notice, TownSave, ClockRequest, ClockBallot, News };
 struct Error {};
+// The protocol of a message that another version of this game sent.
+std::optional<uint32_t> otherVersion(std::span<const uint8_t> message);
 class Writer {
  public:
   Bytes data;
-  explicit Writer(Message type);
+  explicit Writer(Message type,uint32_t version=protocol);
   void byte(int value);
   void small(int value);
   void integer(uint32_t value);

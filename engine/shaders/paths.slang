@@ -49,7 +49,7 @@ float noise3(float3 p){
 // grain and links in the same place through a turn, impact or fall.
 bool figure(float3 o,float3 d,float limit,out Surface hit,uint mask=2u){
   RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
-  q.TraceRayInline(moving,RAY_FLAG_NONE,mask,RayDesc(o,.001,d,limit));
+  q.TraceRayInline(moving,RAY_FLAG_NONE,mask,RayDesc(o,.001,d,max(limit,.001)));
   q.Proceed();
   hit=(Surface)0;
   if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT)return false;
@@ -194,7 +194,7 @@ bool figure(float3 o,float3 d,float limit,out Surface hit,uint mask=2u){
 
 bool blocked(float3 o,float3 d,float t,uint mask=2u){
   RayQuery<RAY_FLAG_FORCE_OPAQUE|RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
-  q.TraceRayInline(moving,RAY_FLAG_NONE,mask,RayDesc(o,.002,d,t));
+  q.TraceRayInline(moving,RAY_FLAG_NONE,mask,RayDesc(o,.002,d,max(t,.002)));
   q.Proceed();
   return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT;
 }

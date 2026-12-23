@@ -1,6 +1,8 @@
 // What stands behind the functions of iso.h: one world, one camera, one window.
 #pragma once
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "render/renderer.hpp"
 #include "render/screen.hpp"
@@ -13,6 +15,9 @@ class Engine {
   ~Engine();
 
   void resize(uint32_t width, uint32_t height);
+  void waitForDisplay(bool on);
+  void setDetail(float share);
+  const char* card(uint32_t index) const;
   void createWorld(const iso_world_desc& desc);
 
   uint32_t addSpecies(const iso_species_desc& desc);  // the only one that other threads may call
@@ -24,7 +29,7 @@ class Engine {
   std::vector<uint8_t> pixels();
 
   Vec3 pick(const iso_camera& camera, double x, double y);
-  Vec3 snap(const iso_camera& camera) const { return iso::snap(camera, height_); }
+  Vec3 snap(const iso_camera& camera) const { return iso::snap(camera, traced(height_)); }
   bool isHidden(const iso_camera& camera, Vec3 feet);
   void describe(iso_engine_info& info) const;
   void measure(iso_stats& stats) const;
@@ -45,13 +50,15 @@ class Engine {
   void adoptSpecies();
   const Model& model(uint32_t number) const;
   double samples() const;
+  uint32_t traced(uint32_t pixels) const { return std::max(2u, uint32_t(std::lround(pixels * detail_))); }
 
   const Log log_;
   Jobs jobs_;
   Device device_;
   Frames frames_;
   std::unique_ptr<Screen> screen_;
-  uint32_t width_, height_;
+  uint32_t width_, height_;  // of the picture
+  double detail_ = 1;        // share of it that is traced
   std::unique_ptr<Land> land_;
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Baker> baker_;

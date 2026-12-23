@@ -118,7 +118,7 @@ TrainingSite trainingSite(const World &w, const TownView &t, int player, Job job
     site.status = "Other jobs assigned";
   else if (!equipped) {
     site.status = bow?"Waiting for a bow":"Waiting for a sidearm";
-    site.detail = bow?"Make a bow with six timber or buy one.":"Buy or forge a sword or a war spear.";
+    site.detail = bow?"Make a bow with six wood or buy one.":"Buy or forge a sword or a war spear.";
     if(bow&&side.stock[1]<bowTimber)site.status=format("Need {} more wood",bowTimber-side.stock[1]);
   } else if (!funded) {
     site.status = "Training pay needed";
@@ -159,7 +159,7 @@ std::optional<Point> Council::fieldOpening(bool focusArmy) {
   activeGroup = 0;
   site = selected.front();
   setPage(Page::None);
-  session.message(format("{} deployed    /    Ctrl + right click to advance    /    Home for town", selected.size()));
+  session.message(format("{} deployed    /    Ctrl + right click to advance    /    [Home] for town", selected.size()));
   return centre * (1.f / float(selected.size()));
 }
 
@@ -197,7 +197,7 @@ void Council::groupButtons() {
     button(
         b, "",
         [this, i] {
-          if (keys[VK_CONTROL] || controlGroups[i].empty())
+          if (keys[Key::Control] || controlGroups[i].empty())
             saveGroup(i);
           else
             recallGroup(i);
@@ -344,10 +344,10 @@ void Council::watch() {
         roster = false;
         setPage(Page::Watch);
       },
-      !council && !roster, "Set staffing and patrol priorities   G");
+      !council && !roster, "Set staffing and patrol priorities   [G]");
   button(
       {160, 242, 113, 32}, "War council", [this] { setPage(Page::War); }, council,
-      "Shortages, household petitions and campaigns   Shift + G");
+      "Shortages, household petitions and campaigns   Shift + [G]");
   if (!council && (t.war.threatened() || t.war.stage == WarStage::Petition || t.war.declared()))
     g.mark(Mark::Diamond, {268, 246}, 12, t.war.threatened() ? red : gold);
   button(
@@ -390,7 +390,7 @@ void Council::watch() {
       }
       const int limit = w.config.limit - (bows ? orders.guards : orders.archers);
       auto change = [this, rule, minimum, limit](int direction) {
-        const int increment = keys[VK_SHIFT] ? 5 : 1;
+        const int increment = keys[Key::Shift] ? 5 : 1;
         command({Verb::WatchPlan, int(rule), std::clamp(minimum + direction * increment, 0, limit)});
       };
       const auto hint =
@@ -468,7 +468,7 @@ void Council::watch() {
     divider(559);
     g.portrait(int(Resource::Sword), {65, 593}, 44);
     const int surplus=t.armoury[Resource::Sword]+t.armoury[Resource::WarSpear]+t.armoury[Resource::Bow];
-    g.text(97,583,format("{} weapons",surplus),cream,Font::Bold);
+    g.text(97,583,several(surplus,"weapon"),cream,Font::Bold);
     g.text(97, 604,
            report.vacancies()
                ? format("{} open {}", report.vacancies(), report.vacancies() == 1 ? "post" : "posts")
@@ -476,8 +476,8 @@ void Council::watch() {
            muted, Font::Tiny);
     g.portrait(int(Resource::Gold), {245, 593}, 40);
     const int guardPay = 2 + t.bonus[int(Job::Watch)], bowPay = 2 + t.bonus[int(Job::Archer)];
-    const auto wage = report.soldiers()    ? format("{} coins", report.payroll)
-                      : guardPay == bowPay ? format("{} coins each", guardPay)
+    const auto wage = report.soldiers()    ? several(report.payroll, "coin")
+                      : guardPay == bowPay ? several(guardPay, "coin") + " each"
                                            : format("{} to {} coins", std::min(guardPay, bowPay),
                                                     std::max(guardPay, bowPay));
     g.text(271, 583, fit(wage, 120), report.overdue ? red : gold, Font::Bold);

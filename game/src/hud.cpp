@@ -1,5 +1,6 @@
 #include "hud.hpp"
-#include <windows.h>
+#include "platform/system.hpp"
+#include "ui/typeface.hpp"
 #include <format>
 
 namespace battle {
@@ -8,43 +9,28 @@ constexpr uint32_t ink = 0x101518, gold = 0xE2BD77, pale = 0xFCF1D9, blue = 0x73
 }
 
 Hud::Hud() : coverage(width * height) {
-  HDC dc = CreateCompatibleDC(nullptr);
-  BITMAPINFO info{};
-  info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB};
-  void* data = nullptr;
-  HBITMAP image = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &data, nullptr, 0);
-  auto prev = SelectObject(dc, image);
-  SetBkMode(dc, TRANSPARENT);
-  SetTextColor(dc, RGB(255, 255, 255));
+  const auto fonts = platform::installDirectory() / "art" / "fonts";
+  const Typeface sans(fonts / "SourceSansPro-Regular.ttf"), serif(fonts / "NotoSerif-Regular.ttf");
   int x = 0, y = 0;
   for (int f = 0; f < 3; f++) {
-    const int size = f == 0 ? 15 : f == 1 ? 24 : 13;
-    auto font =
-        CreateFontW(-size, 0, 0, 0, f == 1 ? FW_NORMAL : FW_MEDIUM, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, f == 1 ? L"Georgia" : L"Segoe UI");
-    auto old = SelectObject(dc, font);
+    const float size = f == 0 ? 16.f : f == 1 ? 22.f : 14.f;
+    const auto& face = f == 1 ? serif : sans;
+    const int cell = int(size * 1.36f), base = int(size * 1.03f);
     for (int c = 32; c < 127; c++) {
-      wchar_t letter = wchar_t(c);
-      SIZE s{};
-      GetTextExtentPoint32W(dc, &letter, 1, &s);
-      if (x + s.cx + 4 >= width) {
+      const int glyph = face.glyph(char32_t(c)), wide = int(std::ceil(face.advance(glyph) * size));
+      if (x + wide + 4 >= width) {
         x = 0;
-        y += size + 12;
+        y += cell + 3;
       }
-      chars[f][c] = {x, y, s.cx, s.cy};
-      TextOutW(dc, x, y, &letter, 1);
-      x += s.cx + 4;
+      chars[f][c] = {x, y, wide, cell};
+      auto shape = face.outline(glyph, size);
+      shape.transform(1, {1, float(base)});
+      if (!shape.empty()) shape.paint({coverage.data(), width, height}, x - 1, y, wide + 3, cell);
+      x += wide + 4;
     }
-    SelectObject(dc, old);
-    DeleteObject(font);
-    y += size + 12;
+    y += cell + 3;
     x = 0;
   }
-  GdiFlush();
-  for (int i = 0; i < width * height; i++) coverage[i] = static_cast<uint8_t*>(data)[i * 4];
-  SelectObject(dc, prev);
-  DeleteObject(image);
-  DeleteDC(dc);
   // Feathered disc for dust and impacts.
   for (int j = 0; j < 64; j++)
     for (int i = 0; i < 64; i++) {

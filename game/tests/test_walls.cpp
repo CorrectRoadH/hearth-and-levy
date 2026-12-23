@@ -223,6 +223,31 @@ void gate() {
 
 // A real two-town start. Endow one side so that the order of work is
 // reproducible even when its first forager chooses a different resource.
+// A closed pen stands between a worker and its far fence. The nearest free
+// spot at that fence is inside, where nobody can go.
+void pen() {
+  Game g;
+  constexpr float bay = Proposal::spacing;
+  const Point middle = g.side.capital + Point{0, -16};
+  int far = 0;
+  for (int side = 0; side < 4; ++side)
+    for (int place = -1; place < 2; ++place) {
+      const float turn = float(side) * battle::pi / 2;
+      const Point out{std::sin(turn), std::cos(turn)}, along{std::cos(turn), -std::sin(turn)};
+      const int id = g.w.spawn(Palisade, 0, middle + out * (1.5f * bay) + along * (float(place) * bay));
+      g.w.objects[id].angle = g.w.objects[id].lastAngle = -std::atan2(along.z, along.x);
+      if (!place && out.z < -.5f)
+        far = id;
+    }
+  g.w.rebuild();
+  auto &fence = g.w.objects[far];
+  g.u.p = g.u.prev = g.u.anchor = middle + Point{0, 7};
+  fence.hp -= repairYield(Palisade);
+  g.set(Job::Build);
+  g.until([&] { return fence.hp == fence.maxHp; }, 40);
+  Route route;
+  check(g.w.nav.clear(middle) && !g.w.nav.find(g.u.p, middle, route), "the pen has a hole");
+}
 void outworks() {
   Settings s = config();
   s.map = Map::Frontier;
@@ -281,6 +306,7 @@ int main() {
   cover(Palisade);
   timber();
   gate();
+  pen();
   outworks();
   std::puts("Walls passed. Stone, timber, repairs, gate traffic, alarms, combat and replication.");
 }

@@ -1,3 +1,4 @@
+#include "parting.hpp"
 #include "rts/session.hpp"
 #include "town/view.hpp"
 #include <chrono>
@@ -31,7 +32,7 @@ void process(bool host, int port) {
   battle::people::Style style;
   auto until = std::chrono::steady_clock::now() + 20s;
   while (std::chrono::steady_clock::now() < until) {
-    s.update(host && s.world && s.world->tick < finish ? .05 : 0.);
+    s.update(host && s.world && s.world->tick < finish && !s.crowded() ? .05 : 0.);
     check(s.online(), "lost connection");
     if (host && !s.world && s.settings.slots[1].seat == Seat::Human && s.settings.slots[1].ready)
       check(s.start(), "town start");
@@ -110,7 +111,7 @@ void process(bool host, int port) {
           s.ledger()->market.goal[Resource::Wood],s.ledger()->history.size(),wages,meals);
         std::printf("Resident %d collected one hide inside the town centre, garment preference confirmed.\n",collector);
         if (host)
-          std::this_thread::sleep_for(180ms);
+          outlastGuest(s);
         return;
       }
     }

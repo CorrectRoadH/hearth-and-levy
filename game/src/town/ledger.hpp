@@ -374,7 +374,7 @@ struct TownView {
   std::vector<Resident> adults;
   std::array<int,int(Job::Count)> bonus{};
   Inventory armoury;
-  int foodPrice=1,births=0,adultsGrown=0,raidTick=-1;
+  int foodPrice=1,births=0,adultsGrown=0,enlisted=0,raidTick=-1;
   int heldCoins=0,heldMeals=0;
   int nextFamily=1,nextTicket=1;
   Charter charter=Charter::Reciprocal;

@@ -130,10 +130,10 @@ namespace {
 std::optional<Point> clearing(const World &w, const Object &builder, Point road) {
   const float radius = spec(Camp).radius;
   const auto lanes = highways(w.config);
-  float angle = std::atan2(builder.p.x - road.x, builder.p.z - road.z);
+  float angle = steady::atan2(builder.p.x - road.x, builder.p.z - road.z);
   for (int i = 0; i < 16; ++i) {
     const float a = angle + (i % 2 ? 1 : -1) * ((i + 1) / 2) * (pi / 8);
-    const Point p = builder.p + Point{std::sin(a), std::cos(a)} * (radius + 1.38f);
+    const Point p = builder.p + Point{steady::sin(a), steady::cos(a)} * (radius + 1.38f);
     if (clampToMap(p, radius + 1) != p || !w.nav.clear(p) || !landPassage(w.config, p, radius) ||
         onBridge(w.config, p) || w.sight[builder.owner].at(p) != 2)
       continue;
@@ -287,7 +287,7 @@ void Community::banditTurn() {
             band.site = *p;
             wood -= cost;
             auto &camp = w.objects[band.camp];
-            camp.angle = camp.lastAngle = std::atan2(band.road.x - p->x, band.road.z - p->z);
+            camp.angle = camp.lastAngle = steady::atan2(band.road.x - p->x, band.road.z - p->z);
             w.issue(u, {Task::Build, camp.id, camp.p});
             continue;
           }
@@ -311,7 +311,7 @@ void Community::banditTurn() {
         }
         if (distance(u.p, band.site) < 2.f || u.stuck > 25 || u.order.task == Task::Idle) {
           const float a = (++band.searched + u.owner * 3) * 2.399963f;
-          band.site = clampToMap(band.road + Point{std::sin(a), std::cos(a)} *
+          band.site = clampToMap(band.road + Point{steady::sin(a), steady::cos(a)} *
                                           (9.f + (band.searched % 4) * 5.f), 6.f);
         }
         move(band.site);

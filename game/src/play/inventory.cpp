@@ -118,14 +118,14 @@ void Council::inventory() {
           }
         },
         false, "Centre on the family home");
-    g.text(42,313,format("{} meals    {} fuel    {} coins",family.pantry,family.firewood,family.coins),cream,Font::Tiny);
+    g.text(42,313,format("{}    {} fuel    {}",several(family.pantry,"meal"),family.firewood,several(family.coins,"coin")),cream,Font::Tiny);
     button({290,301,101,27},"Household",[this,id=family.id]{openFamily(id);},false,"Manage food, fuel and spending");
   } else {
     g.portrait(int(Resource::Gold), {59, 286}, 35);
     int money = own ? r->pocket : side().stock[3];
     g.text(86, 277, own ? "Personal purse" : "Town treasury", muted, Font::Tiny);
-    g.text(86, 298, format("{} coins", money), gold, Font::Bold);
-    button({237, 269, 154, 36}, own ? "Life Skills" : "Supply & trade",
+    g.text(86, 298, several(money, "coin"), gold, Font::Bold);
+    button({237, 269, 154, 36}, own ? "Life skills" : "Supply & trade",
            [this, own] { setPage(own ? Page::Skills : Page::Market); });
   }
   divider(333);
@@ -392,7 +392,7 @@ void Council::itemMenu(const Resident &r, int count, const Item *garment) {
     note(333, "Reserved items cannot be spent again.");
   } else {
     note(306,
-         box ? format("{} spaces in the chest   /   {} coins", space, f.coins)
+         box ? format("{} in the chest   /   {}", several(space, "space"), several(f.coins, "coin"))
              : "A home is needed for storage.",
          cream);
     note(333, townStock && !base ? "Complete the town centre for allocations."

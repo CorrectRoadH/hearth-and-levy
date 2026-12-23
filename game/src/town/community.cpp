@@ -413,6 +413,8 @@ void Community::step() {
       }
     }
     prices(player,t,nextProject(player,t));
+    keepWatch(player,t);
+    saveUp(player,t);
     if(w.tick%(day/4)==0)feed(player,t);
     needs(player,t);
     govern(player);
@@ -424,6 +426,7 @@ void Community::step() {
     deliberate(player,t,project,arriving);
     offerSurplus(player,t);
     campaign(player,t);
+    improve(player,t);
     postErrand(player);
     schedule(player,t);
     prices(player,t,nextProject(player,t));

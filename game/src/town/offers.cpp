@@ -57,8 +57,8 @@ std::string Community::marketOrder(int player,const Command& c){
     m.request={o.good,o.quantity,true,c.value,o.serial};
     return {};
   }
-  if(c.value>=int(Resource::Count)||!merchandise(Resource(c.value))||!c.target||c.target>18)
-    return "Choose 1 to 18 units of one trade good.";
+  if(c.value>=int(Resource::Count)||!merchandise(Resource(c.value))||!c.target||c.target>side.cartLoad())
+    return "Choose 1 to "+std::to_string(side.cartLoad())+" units of one trade good.";
   Resource good=Resource(c.value);
   if(c.verb==Verb::Offer){
     if(own.serial)return "Withdraw your previous listing first.";

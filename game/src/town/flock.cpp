@@ -82,7 +82,7 @@ void Community::flock(){
     grazing::advance(w,w.space,a,routing);
     float size=a.size((w.tick-a.born)/float(day));
     float turn=wrap(a.facing-a.previousFacing);
-    float travel=std::hypot(distance(a.p,a.prev)/size,.308f*turn);
+    float travel=steady::hypot(distance(a.p,a.prev)/size,.308f*turn);
     a.gait=std::fmod(a.gait+travel*(2*pi/Sheep::stride),2*pi);
     a.blend();
   }
@@ -95,12 +95,12 @@ void Community::shear(Resident& r,Object& u){
     cancel(r,u);return;
   }
   auto& animal=*it;
-  Point side{std::cos(animal.facing),-std::sin(animal.facing)};
+  Point side{steady::cos(animal.facing),-steady::sin(animal.facing)};
   if(dot(side,u.p-animal.p)<0)side=side*-1.f;
   auto at=animal.p+side*.76f;
   if(!u.controlled()&&(distance(u.p,at)>.28f||distance(u.p,animal.p)>.93f)){w.walk(u,at,.16f);return;}
   Point dir=animal.p-u.p;
-  u.angle=std::atan2(dir.x,dir.z);
+  u.angle=steady::atan2(dir.x,dir.z);
   if(++a.progress<a.quota)return;
   animal.fleece=0;animal.shearer=0;
   u.cargo=Resource::Wool;u.load=4;

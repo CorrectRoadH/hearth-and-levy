@@ -4,7 +4,22 @@
 #include <fstream>
 namespace battle::rts {
 using namespace wire;
+namespace {
+constexpr std::string_view strangerNotice="This match waits for its former players. Join under the name you had.";
+}
 Session::Session(){peers.fill(-1);}
+bool Session::welcomeBack(int peer,const std::string& name){
+  for(int i=1;i<players;i++)if(awaits(i)&&awaited->slots[i].name==name){
+    settings.slots[i]=awaited->slots[i];settings.slots[i].ready=false;
+    peers[peer]=i;deadline[peer]=0;
+    return true;
+  }
+  return false;
+}
+void Session::turnAway(int peer,std::string_view why,uint32_t version){
+  Writer msg(Message::Reject,version);msg.text(why);
+  io.send(peer,msg.data);removed(peer);
+}
 void Session::message(std::string text){status=std::move(text);notice=4;}
 bool Session::host(int requested,bool loopback){
   if(mode!=Mode::Local || world || restoring())return false;
@@ -20,12 +35,13 @@ bool Session::join(std::string addr,std::string player,Faction faction){
   if(int(faction)>=factionCount(Seat::Human)){message("Choose a player faction.");return false;}
   if(!io.dial(addr)){message("Enter the host's IPv4 address, with an optional port.");return false;}
   profile_={Seat::Human,faction,1,std::move(player),false,settings.slots[0].hero};
-  mode=Mode::Connecting;deadline[0]=clock+9;message("Connecting to "+addr);
+  mode=Mode::Connecting;reached=false;deadline[0]=clock+9;message("Connecting to "+addr);
   return true;
 }
 void Session::leave(std::string reason){
   resetBallot();
   recovery.reset();
+  awaited.reset();
   std::string name=local>=0&&local<players?settings.slots[local].name:"Player";
   community.reset();privateView={};incoming.clear();
   io.close();peers.fill(-1);deadline.fill(0);world.reset();chat.clear();
@@ -41,6 +57,24 @@ void Session::changed(){
   for(int i=0;i<int(peers.size());i++)if(peers[i]>0){
     Writer update(Message::Lobby);update.byte(peers[i]);update.settings(settings);io.send(i,update.data);
   }
+}
+void Session::await(const Settings& saved,unsigned gone){
+  if(!authority()||world||restoring())return;
+  const auto lobby=settings;
+  awaited=saved;
+  settings=saved;
+  for(int i=1;i<players;++i)if(saved.slots[i].seat==Seat::Human){
+    vacate(i);
+    if(gone&(1u<<i))awaited->slots[i].seat=settings.slots[i].seat=Seat::Normal;
+  }
+  settings.slots[0].ready=true;
+  // Guests who are here already move to their former seats.
+  for(int id=0;id<int(peers.size());++id)if(peers[id]>0){
+    const auto name=lobby.slots[peers[id]].name;
+    peers[id]=-1;
+    if(!welcomeBack(id,name))turnAway(id,strangerNotice);
+  }
+  changed();
 }
 void Session::ready(Slot profile){
   if(world||profile.name.size()>18||profile.name.empty())return;
@@ -65,7 +99,10 @@ void Session::begin(bool settlement){
       world=std::make_unique<World>(settings,[](World& w){w.managed=true;});
     }
   }else world=std::make_unique<World>(settings);
-  batch.clear();journal.clear();journalIds=0;lostHistory=false;accumulated=0;alpha=0;verified=0;
+  founding=settings;
+  // What happened before the opening is history by now.
+  world->news.clear();reported=world->told;
+  batch.clear();journal.clear();journalIds=0;lostHistory=false;accumulated=0;alpha=0;verified=0;owed=0;stride=gap=1;
   paused=false;speed=1;leavers=0;status.clear();
 }
 bool Session::canStart(bool settlement){
@@ -89,25 +126,35 @@ void Session::lobby(){
   if(!authority())return;
   resetBallot();
   recovery.reset();
+  awaited.reset();
   community.reset();incoming.clear();
   world.reset();batch.clear();journal.clear();leavers=0;
   for(int i=1;i<players;i++)if(settings.slots[i].seat==Seat::Human)settings.slots[i].ready=false;
   broadcast(Writer(Message::Return));changed();
   paused=false;speed=1;
 }
-void Session::line(int source,std::string text){
+bool Session::sameSide(int a,int b)const{
+  if(a==b)return true;
+  if(community&&(community->view(a).hero.outlaw||community->view(b).hero.outlaw))return false;
+  return settings.slots[a].team==settings.slots[b].team;
+}
+void Session::line(int source,std::string text,bool allies){
   if(text.empty()||text.size()>100)return;
-  chat.push_back({source,text});
-  if(chat.size()>40)chat.pop_front();
-  if(world)world->notify(-1,settings.slots[source].name+"   "+text,world->sides[source].capital);
+  // Words for one side never reach the others, not even the host's screen.
+  if(mode!=Mode::Host||!allies||sameSide(0,source)){
+    chat.push_back({source,text,allies,clock});
+    if(chat.size()>40)chat.pop_front();
+  }
   if(mode==Mode::Host){
-    Writer send(Message::ChatLine);send.byte(source);send.text(text);broadcast(send);
+    Writer send(Message::ChatLine);send.byte(source);send.byte(allies);send.text(text);
+    for(int i=0;i<int(peers.size());i++)
+      if(peers[i]>0&&(!allies||sameSide(peers[i],source)))io.send(i,send.data);
   }
 }
-void Session::say(std::string text){
+void Session::say(std::string text,bool allies){
   if(text.empty()||text.size()>100)return;
-  if(mode==Mode::Guest){Writer send(Message::Chat);send.text(text);io.send(0,send.data);}
-  else if(mode==Mode::Host)line(0,std::move(text));
+  if(mode==Mode::Guest){Writer send(Message::Chat);send.byte(allies);send.text(text);io.send(0,send.data);}
+  else if(mode==Mode::Host)line(0,std::move(text),allies);
 }
 void Session::command(Command cmd){
   if(!world||world->finished()||cmd.ids.size()>maxSelection)return;
@@ -163,24 +210,55 @@ void Session::removed(int id){
   if(ballot.pending())sendBallot(3);
   if(world){
     leavers|=(1<<slot);
-    if(community)lostHistory=true;
     if(community)std::erase_if(batch,[&](const Issued& order){return order.slot==slot;});
   }
   message(settings.slots[slot].name+" disconnected.");
-  settings.slots[slot]={Seat::Open,Faction(slot%3),slot,"",false};
+  vacate(slot);
   changed();
+}
+// A saved match keeps the side and people of a seat for the one who had it.
+void Session::vacate(int seat){
+  const int team=awaited?awaited->slots[seat].team:seat;
+  const auto faction=awaited?awaited->slots[seat].faction:Faction(seat%3);
+  settings.slots[seat]={Seat::Open,faction,team,"",false};
+}
+// A view holds everything that a guest may see. If the connection is slow, the guest skips to a later one.
+void Session::show(int peer){
+  owed&=~(1u<<peer);
+  if(peers[peer]<=0)return;
+  if(io.busy(peer)){owed|=1u<<peer;return;}
+  const auto msg=snapshot(*world,community->view(peers[peer]),peers[peer]);
+  sendView(msg.data,[&](const Bytes& frame){io.send(peer,frame);});
+}
+bool Session::crowded()const{
+  for(int i=0;i<int(peers.size());i++)if(peers[i]>0&&io.busy(i))return true;
+  return false;
 }
 void Session::publish(){
   if(mode!=Mode::Host)return;
-  for(int i=0;i<int(peers.size());i++)if(peers[i]>0){
-    int player=peers[i];
-    auto msg=snapshot(*world,community->view(player),player);
-    sendView(msg.data,[&](const Bytes& frame){io.send(i,frame);});
+  for(int i=0;i<int(peers.size());i++)show(i);
+  // Each guest hears only what concerns their own town or everyone.
+  const auto& news=world->news;
+  const size_t fresh=std::min<size_t>(world->told-reported,news.size());
+  reported=world->told;
+  for(size_t n=news.size()-fresh;n<news.size();++n){
+    const auto& event=news[n];
+    if(event.text.empty()||event.text.size()>100)continue;
+    Writer msg(Message::News);msg.point(event.p);msg.text(event.text);
+    for(int i=0;i<int(peers.size());i++)
+      if(peers[i]>0&&(event.player<0||event.player==peers[i]))io.send(i,msg.data);
   }
+}
+void Session::settle(){
+  if(community&&!world->finished()&&(leavers||!batch.empty()))turn();
 }
 void Session::turn(){
   if(community){
-    for(int i=1;i<players;i++)if(leavers&(1<<i))community->disconnect(i);
+    // In the record, a seat number past the last one marks a departure.
+    for(int i=1;i<players;i++)if(leavers&(1<<i)){
+      community->disconnect(i);
+      record({i+players,{}});
+    }
     leavers=0;
     for(auto& action:batch){
       auto error=community->request(action.slot,action.cmd);
@@ -217,24 +295,31 @@ void Session::handle(int id,Reader& r){
       if(r.type!=Message::Hello)throw Error{};
       auto p=r.slot();r.finish();
       if(p.seat!=Seat::Human||p.name.empty())throw Error{};
-      for(int i=1;i<players;i++)if(settings.slots[i].seat==Seat::Open && !world){
+      if(awaited&&!world&&welcomeBack(id,p.name)){
+        message(p.name+" is back.");changed();return;
+      }
+      if(!awaited)for(int i=1;i<players;i++)if(settings.slots[i].seat==Seat::Open && !world){
         p.seat=Seat::Human;p.ready=false;p.team=settings.slots[i].team;
         settings.slots[i]=p;peers[id]=i;deadline[id]=0;
         message(p.name+" joined the lobby.");changed();return;
       }
-      Writer msg(Message::Reject);
-      msg.text(world?"Match already started.":"No open player slots.");
-      io.send(id,msg.data);removed(id);return;
+      turnAway(id,world?"Match already started.":awaited?strangerNotice:"No open player slots.");
+      return;
     }
     if(r.type==Message::Chat){
+      const auto allies=r.byte();
       auto s=r.text();r.finish();
-      if(lastChat[id]<=clock){line(slot,std::move(s));lastChat[id]=clock+.29;}
+      if(allies>1)throw Error{};
+      if(lastChat[id]<=clock){line(slot,std::move(s),allies!=0);lastChat[id]=clock+.29;}
     }else if(r.type==Message::Profile && !world){
       auto p=r.slot();r.finish();
       if(p.seat!=Seat::Human||p.name.empty())throw Error{};
-      p.seat=Seat::Human;
-      p.team=settings.slots[slot].team;
-      settings.slots[slot]=std::move(p);changed();
+      if(awaited)settings.slots[slot].ready=p.ready;
+      else{
+        p.team=settings.slots[slot].team;
+        settings.slots[slot]=std::move(p);
+      }
+      changed();
     }else if(r.type==Message::ClockRequest){
       auto serial=r.integer();auto yes=r.byte();r.finish();
       if(yes>1)throw Error{};
@@ -260,18 +345,29 @@ void Session::handle(int id,Reader& r){
       break;
     }
     case Message::ChatLine:{
-      int source=r.byte();auto text=r.text();r.finish();
-      if(source>=players)throw Error{};
-      line(source,std::move(text));break;
+      const int source=r.byte();const auto allies=r.byte();auto text=r.text();r.finish();
+      if(source>=players||allies>1)throw Error{};
+      line(source,std::move(text),allies!=0);break;
     }
     case Message::Notice:{
       if(!world||!world->managed)throw Error{};
       message(r.text());r.finish();break;
     }
+    case Message::News:{
+      if(!world||!world->managed)throw Error{};
+      const auto p=r.point();auto text=r.text();r.finish();
+      world->notify(local,std::move(text),p);break;
+    }
     case Message::Fragment:
     case Message::View:{
       if(!world||!world->managed)throw Error{};
-      if(receiveViewFrame(r,incoming,*world,privateView,local)){accumulated=0;++verified;}
+      const int before=world->tick;
+      if(!receiveViewFrame(r,incoming,*world,privateView,local))break;
+      // Views on a slow connection cover several ticks each, and motion then takes as long.
+      // A single gap is caught up at once.
+      const int passed=std::clamp(world->tick-before,1,tickRate/2);
+      stride=std::min(passed,gap);gap=passed;
+      accumulated=0;++verified;
       break;
     }
     case Message::Found:
@@ -322,16 +418,24 @@ void Session::update(double seconds){
       int i=event.peer;
       if(event.status==Transport::Status::Connected){
         if(mode==Mode::Connecting){
+          reached=true;
           Writer msg(Message::Hello);msg.slot(profile_);io.send(i,msg.data);
         }else if(mode==Mode::Host){peers[i]=-1;deadline[i]=clock+8;}
       }else if(event.status==Transport::Status::Closed){
         if(mode==Mode::Host)removed(i);
-        else leave(mode==Mode::Connecting?"Cannot reach the host. Check the address and port.":"Lost connection to the host.");
+        else leave(mode!=Mode::Connecting?"Lost connection to the host.":
+                   reached?"The host closed the connection. Check that everyone has version " GAME_VERSION ".":
+                   "Cannot reach the host. Check the address and port.");
       }else{
         try{Reader r(event.data);handle(i,r);}
         catch(const Error&){
-          if(mode==Mode::Host)removed(i);
-          else leave("Incompatible or invalid game data.");
+          const auto other=otherVersion(event.data);
+          if(mode==Mode::Host){
+            // The refusal carries the header of the guest's own version.
+            if(other&&peers[i]<0)turnAway(i,"The host plays Hearth & Levy " GAME_VERSION ". Everyone needs the same version.",*other);
+            else removed(i);
+          }else leave(other?"The host plays another version of Hearth & Levy. Everyone needs " GAME_VERSION ".":
+                            "Incompatible or invalid game data.");
         }
       }
     }
@@ -340,6 +444,7 @@ void Session::update(double seconds){
       else leave("Connection timed out.");
     }
   }
+  if(owed&&community)for(int i=0;i<int(peers.size());i++)if(owed>>i&1&&!io.busy(i))show(i);
   if(restoring()){restoreStep(false);return;}
   if(authority()&&ballot.pending()&&(!world||world->finished()||clock>=ballot.deadline))
     sendBallot(3);
@@ -350,6 +455,6 @@ void Session::update(double seconds){
       accumulated-=1./tickRate;turn();
     }
   }
-  alpha=std::clamp(float(accumulated*tickRate),0.f,1.f);
+  alpha=std::clamp(float(accumulated*tickRate/stride),0.f,1.f);
 }
 } // namespace battle::rts

@@ -23,7 +23,7 @@ TradeRequest Community::purchase(int player, const TownView &t, Resource good, i
   if (need < minimum || purse <= 0)
     return {};
   const int quote = post.quote(good, true);
-  int units = std::min({need, 18, post.stock[good], purse / quote});
+  int units = std::min({need, w.sides[player].cartLoad(), post.stock[good], purse / quote});
   if (units < minimum || !w.nearest(-1, w.sides[player].capital, Kind::Post))
     units = 0;
   TradeRequest pick{good, units, true};
@@ -70,7 +70,8 @@ TradeRequest Community::relief(int player, const TownView &t, int cash) const {
   for (size_t i = 0; i < warGoods.size(); ++i) {
     auto good = warGoods[i];
     const auto &d = t.war.demand[i];
-    if (d.pressure < 12 || d.shortage() <= 0 || (good != Food && m.office.abroad(TradePolicy::Tax)))
+    if (d.pressure < 12 || d.shortage() <= 0 || int(i) == reports[player].coveted ||
+        (good != Food && m.office.abroad(TradePolicy::Tax)))
       continue;
     int score = d.pressure + (good == Food ? 100 : 0);
     if (score <= priority)
@@ -227,7 +228,7 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
     if(std::ranges::any_of(t.adults,[&](auto& r){
       return r.job==Job::Trade&&r.agreement.good==g&&r.agreement.active();
     }))continue;
-    int load=std::min({need,18,post.stock[g],purse/post.quote(g,true)});
+    int load=std::min({need,side.cartLoad(),post.stock[g],purse/post.quote(g,true)});
     if(load>=8)return {g,load,true};
   }
   // Stock the council's requested reserve before a road is cut. Buy only
@@ -250,7 +251,7 @@ TradeRequest Community::shipment(int player,const TownView& t,const Resident& tr
     if(armament(g))continue;
     if(m.office.abroad(TradePolicy::Defence)&&(g==Stone||g==Wood||g==Ore))continue;
     int quote=post.quote(g,false);
-    int count=std::min({extra,18,post.stock[Gold]/quote});
+    int count=std::min({extra,side.cartLoad(),post.stock[Gold]/quote});
     if(count<8)continue;
     int value=count*quote+std::min(60,extra/3);
     if(value>score){best={g,count,false};score=value;}

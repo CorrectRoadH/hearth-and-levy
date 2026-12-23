@@ -44,10 +44,10 @@ int main() {
             if (!frame)
               initial[j == 8] = now.p;
             if (c.study == Study::Idle || c.study == Study::Work ||
-                loadout.grip() == Grip::Bow && c.study == Study::Attack)
+                (loadout.grip() == Grip::Bow && c.study == Study::Attack))
               check(norm(now.p - initial[j == 8]) < .0002f, c, frame, "boot slide at rest or at work");
           }
-          if (j == 3 || j == 4 || j == 6 || j == 7 || j >= 9 && j <= 12) {
+          if (j == 3 || j == 4 || j == 6 || j == 7 || (j >= 9 && j <= 12)) {
             float length = j < 9 ? (j == 3 || j == 6 ? .435f : .415f) : .34f;
             stretch = std::max(stretch, std::abs(norm(now.y) / m.scale() - 1) * length);
           }

@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "map_surface.hpp"
+#include <utility>
 
 namespace battle::rts {
 // Bindings are local selection shortcuts. They contain only resident IDs,
@@ -77,7 +78,7 @@ void Council::setPage(Page next){
   if(next!=Page::Residents)workOrders=false;
   if(next!=Page::War)offer={};
   if(next!=Page::Justice)confirmExile=0;
-  if(page!=next){showTip=false;confirmSave=false;}
+  if(page!=next)showTip=false;
   manoeuvre=Verb::Go;
   if(next!=Page::Inventory){bag.menu={};bag.building=0;}
   if(next!=Page::Projects)plan=Kind::Count;
@@ -123,6 +124,7 @@ void Council::mapMove(Point p){
 }
 void Council::direct(Point p){
   if(manoeuvre==Verb::Fishery)command({Verb::Fishery,int(Fishery::Fish),portId,clampToMap(p)});
+  else if(manoeuvre==Verb::Rally)command({Verb::Rally,1,0,clampToMap(p)});
   else if(!selected.empty()){
     const auto order=manoeuvre==Verb::Patrol?FieldOrder::Patrol:
         manoeuvre==Verb::AttackMove||manoeuvre==Verb::Target?FieldOrder::Advance:FieldOrder::Move;
@@ -189,9 +191,9 @@ void Council::rightClick(Point p){
       return;
     }
   }
-  if(selected.empty()&&manoeuvre!=Verb::Fishery)return;
+  if(selected.empty()&&manoeuvre!=Verb::Fishery&&manoeuvre!=Verb::Rally)return;
   if(map.has(p)){
-    if(keys[VK_CONTROL])manoeuvre=Verb::AttackMove;
+    if(keys[Key::Control])manoeuvre=Verb::AttackMove;
     direct(chart.locate(map,p));
     return;
   }
@@ -209,31 +211,37 @@ void Council::rightClick(Point p){
     if(world().enemy(session.local,target.owner)){field(FieldOrder::Attack,{},id);return;}
     // Resource and construction clicks still create paid shifts. Ctrl
     // always orders an advance even if the destination is a work site.
-    if(!keys[VK_CONTROL]&&
+    if(!keys[Key::Control]&&
        (resource(target.kind)||(building(target.kind)&&target.owner==session.local))&&
        std::ranges::none_of(selected,[this](int unit){return ownSoldier(unit);})){
       command({Verb::Target,0,id,target.p,selected});
       return;
     }
   }
-  field(keys[VK_CONTROL]?FieldOrder::Advance:FieldOrder::Move,clampToMap(ground(p)));
+  field(keys[Key::Control]?FieldOrder::Advance:FieldOrder::Move,clampToMap(ground(p)));
 }
-void Council::key(int v){
+int Council::meaning(const Input& e){
+  if(e.key<=0||e.key>=Key::Count)return 0;
+  auto& before=meant[size_t(e.key)];
+  if(e.event==Signal::KeyUp)return std::exchange(before,0);
+  // Groups and "select everyone" keep their keys, as in other programs.
+  const bool chord=keys[Key::Control]&&(e.key=='A'||(e.key>='1'&&e.key<='4'));
+  return before=chord||focus!=Field::None?e.key:prefs.meaning(e.key,viewControl.active()?InPerson:InTown);
+}
+void Council::key(int v,int pressed){
   if(session.restoring()){
-    if(v==VK_ESCAPE)session.cancelRestore();
+    if(v==Key::Escape)session.cancelRestore();
     return;
   }
-  if(v==VK_ESCAPE){
+  if(v==Key::Escape){
     if(drawer>=0){drawer=-1;return;}
     if(quick){quick=false;selected.clear();site=0;follow=false;return;}
-    if(confirmSave){confirmSave=false;return;}
     if(offer.confirming){offer.confirming=false;return;}
     if(manoeuvre!=Verb::Go){manoeuvre=Verb::Go;return;}
     if(bag.menu.active()){bag.menu={};return;}
     if(focus!=Field::None){focus=Field::None;return;}
     if(!playing()){
-      if(session.online())session.leave();
-      else open=false;
+      if(session.mode==Mode::Connecting)session.leave();
     }else if(plan!=Kind::Count)plan=Kind::Count;
     else if(page==Page::None)setPage(Page::Menu);
     else setPage(Page::None);
@@ -242,25 +250,25 @@ void Council::key(int v){
   if(!playing())return;
   if(heroMode()){
     if(v=='V'&&town().hero.resident)viewControl.request(town().hero.resident);
-    if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
-    if(v==VK_OEM_PLUS||v==VK_ADD)session.cycleRate();
-    if(v==VK_OEM_MINUS||v==VK_SUBTRACT)session.cycleRate(-1);
-    if(v==VK_TAB)hud=!hud;
+    if(v==Key::Space&&session.authority())session.pause(!session.paused);
+    if(v==Key::Plus||v==Key::PadAdd)session.cycleRate();
+    if(v==Key::Minus||v==Key::PadSubtract)session.cycleRate(-1);
+    if(v==Key::Tab)hud=!hud;
     if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
     return;
   }
-  if(v>='1'&&v<='4'&&keys[VK_CONTROL]){
-    if(hud)saveGroup(v-'1');
+  if(pressed>='1'&&pressed<='4'&&keys[Key::Control]){
+    if(hud)saveGroup(pressed-'1');
     return;
   }
-  if(v>=VK_F1&&v<=VK_F4&&formationVisible()){
-    command({Verb::Formation,v-VK_F1});
+  if(v>=Key::F1&&v<=Key::F4&&formationVisible()){
+    command({Verb::Formation,v-Key::F1});
     return;
   }
-  if(v==VK_TAB){hud=!hud;plan=Kind::Count;bag.menu={};}
-  if(v==VK_SPACE&&session.authority())session.pause(!session.paused);
-  if(v==VK_OEM_PLUS||v==VK_ADD)session.cycleRate();
-  if(v==VK_OEM_MINUS||v==VK_SUBTRACT)session.cycleRate(-1);
+  if(v==Key::Tab){hud=!hud;plan=Kind::Count;bag.menu={};}
+  if(v==Key::Space&&session.authority())session.pause(!session.paused);
+  if(v==Key::Plus||v==Key::PadAdd)session.cycleRate();
+  if(v==Key::Minus||v==Key::PadSubtract)session.cycleRate(-1);
   if(v>='1'&&v<='9')setPage(Page(v-'0'));
   if(v=='I')setPage(page==Page::Inventory?Page::None:Page::Inventory);
   if(v=='L')setPage(Page::Skills);
@@ -271,33 +279,97 @@ void Council::key(int v){
     if(onDelivery(*person()))session.message("Wait for this soldier to finish the delivery.");
     else viewControl.request(person()->id);
   }
-  if(v=='A'&&keys[VK_CONTROL]){chooseGroup(0);keys['A']=false;return;}
+  if(pressed=='A'&&keys[Key::Control]){chooseGroup(0);keys['A']=false;return;}
   if(v=='B')setPage(page==Page::Orders?Page::None:Page::Orders);
   if(v=='M'&&!selected.empty()){field(FieldOrder::Muster);setPage(Page::Orders);}
-  if(v=='G'){roster=false;setPage(keys[VK_SHIFT]?Page::War:Page::Watch);}
+  if(v=='G'){roster=false;setPage(keys[Key::Shift]?Page::War:Page::Watch);}
   if(v=='P'&&!selected.empty()){setPage(Page::None);manoeuvre=Verb::Patrol;follow=false;}
-  if(v==VK_HOME){follow=false;centre(side().capital);}
+  if(v==Key::Home){follow=false;centre(side().capital);}
   if(v=='Q'||v=='E')screen.cam.heading=(screen.cam.heading+(v=='Q'?7:1))&7;
   if(v=='F'&&person()){setPage(Page::Residents);follow=!follow;}
   if(v=='H'&&!selected.empty())field(FieldOrder::Hold);
   if(v=='X'&&!selected.empty())field(FieldOrder::Halt);
-  if(v=='R'&&!selected.empty())field(keys[VK_CONTROL]?FieldOrder::Recall:FieldOrder::Release);
+  if(v=='R'&&!selected.empty())field(keys[Key::Control]?FieldOrder::Recall:FieldOrder::Release);
 }
-void Council::input(const Input& e){
-  if(e.event==WM_KEYDOWN&&playing()){
-    if(e.key=='0'||e.key==VK_NUMPAD0){session.requestNormal();return;}
+// One line of text at a time: a name, an address or a word to the others.
+bool Council::typing(const Input& e){
+  const bool enter=e.event==Signal::Text&&e.key==Key::Enter;
+  if(focus==Field::None){
+    if(!enter)return false;
+    if(!std::exchange(enterTaken,false)&&overlay==Overlay::None&&hud&&canTalk()){
+      viewControl.rest();
+      talk(true);
+    }
+    return true;
+  }
+  if(e.event!=Signal::KeyDown&&e.event!=Signal::KeyUp&&e.event!=Signal::Text)return false;
+  const bool chatting=focus==Field::Chat;
+  auto& str=chatting?words:focus==Field::Address?address:nickname;
+  const size_t most=chatting?100:focus==Field::Address?33:18;
+  const auto add=[&](std::string_view text){
+    if(std::exchange(replace,false))str.clear();
+    for(char c:text)if(c>=32&&c<127&&str.size()<most)str+=c;
+  };
+  if(e.event==Signal::KeyUp){
+    if(e.key>=0&&e.key<Key::Count)keys[size_t(e.key)]=false,meant[size_t(e.key)]=0;
+    return true;
+  }
+  if(e.event==Signal::KeyDown){
+    if(e.key==Key::Control)keys[Key::Control]=true;
+    if(e.key==Key::Escape){if(chatting)talk(false);else focus=Field::None;}
+    if(e.key==Key::Tab&&chatting)toAllies=!toAllies&&hasAllies();
+    if(e.key=='V'&&keys[Key::Control]&&window)add(window->clipboard());
+    return true;
+  }
+  if(enter){
+    if(chatting){session.say(words,toAllies&&hasAllies());talk(false);}
+    else focus=Field::None;
+  }else if(e.key==Key::Backspace){
+    if(std::exchange(replace,false))str.clear();
+    else if(!str.empty())str.pop_back();
+  }else if(e.key>=32&&e.key<127){
+    const char c=char(e.key);
+    add({&c,1});
+  }
+  return true;
+}
+void Council::input(const Input& raw){
+  Input e=raw;
+  if(window&&((e.event==Signal::KeyDown&&e.key==Key::F11)||(e.event==Signal::AltDown&&e.key==Key::Enter))){
+    prefs.fullscreen=!prefs.fullscreen;
+    return;
+  }
+  if(typing(e))return;
+  if(e.event==Signal::KeyDown&&overlayKey(e.key))return;
+  if(e.event==Signal::KeyDown||e.event==Signal::KeyUp){
+    e.key=meaning(raw);
+    if(!e.key)return;
+  }
+  if(overlay!=Overlay::None){
+    // The page answers to the pointer. Whatever lies behind it does not.
+    if(e.event==Signal::FocusLost)dragging={};
+    else if(e.event==Signal::Wheel&&overlay==Overlay::Towns)scrollTowns(e.key>0?-1:1);
+    else if(e.event!=Signal::Move&&e.event!=Signal::LeftDown&&e.event!=Signal::LeftUp)return;
+  }
+  if(e.event==Signal::KeyDown&&playing()){
+    if(e.key=='0'||e.key==Key::Pad0){session.requestNormal();return;}
     if(session.ballot.pending()&&(e.key=='Y'||e.key=='N')){
       session.voteNormal(e.key=='Y');
       return;
     }
     if(viewControl.active()&&session.authority()&&
-       (e.key==VK_OEM_PLUS||e.key==VK_ADD||e.key==VK_OEM_MINUS||e.key==VK_SUBTRACT)){
-      session.cycleRate(e.key==VK_OEM_PLUS||e.key==VK_ADD?1:-1);
+       (e.key==Key::Plus||e.key==Key::PadAdd||e.key==Key::Minus||e.key==Key::PadSubtract)){
+      session.cycleRate(e.key==Key::Plus||e.key==Key::PadAdd?1:-1);
       return;
     }
   }
+  if(e.event==Signal::FocusLost&&window&&prefs.pauseAway&&playing()&&session.mode==Mode::Local&&!session.paused&&
+     !world().finished()){
+    session.pause(true);
+    waitingForFocus=true;
+  }
   if(heroMode()&&heroInput(e))return;
-  if(e.event==WM_KEYDOWN&&e.key=='J'&&hud&&viewControl.active()&&playing()){
+  if(e.event==Signal::KeyDown&&e.key=='J'&&hud&&viewControl.active()&&playing()){
     errandKey();
     return;
   }
@@ -305,36 +377,27 @@ void Council::input(const Input& e){
     drag=mapDrag=pan=false;keys.fill(false);
     return;
   }
-  if(e.event==WM_KILLFOCUS){drag=mapDrag=pan=false;keys.fill(false);offer={};return;}
-  if(e.event==WM_SYSKEYDOWN){
+  if(e.event==Signal::FocusLost){
+    drag=mapDrag=pan=false;keys.fill(false);offer={};
+    return;
+  }
+  if(e.event==Signal::AltDown){
     if(playing()&&hud&&e.key>='1'&&e.key<='4')recallGroup(int(e.key-'1'));
     return;
   }
-  if(e.event==WM_CHAR&&focus!=Field::None&&!playing()){
-    auto& str=focus==Field::Address?address:nickname;
-    if(e.key==VK_BACK){
-      if(replace)str.clear();else if(!str.empty())str.pop_back();
-      replace=false;
-    }else if(e.key==VK_RETURN)focus=Field::None;
-    else if(e.key>=32&&e.key<127){
-      if(replace)str.clear();replace=false;
-      if(str.size()<(focus==Field::Address?33:18))str+=char(e.key);
-    }
+  if(e.event==Signal::KeyUp||e.event==Signal::KeyDown){
+    if(size_t(e.key)<keys.size())keys[size_t(e.key)]=e.event==Signal::KeyDown;
+    if(e.event==Signal::KeyDown)key(e.key,raw.key);
     return;
   }
-  if(e.event==WM_KEYUP||e.event==WM_KEYDOWN){
-    if(e.key<keys.size())keys[e.key]=e.event==WM_KEYDOWN;
-    if(e.event==WM_KEYDOWN)key(int(e.key));
-    return;
-  }
-  if(e.event==WM_MOUSEWHEEL){
+  if(e.event==Signal::Wheel){
     if(playing()&&hud&&map.has(mouse)){
-      if(!mapDrag)chart.zoom(chart.level+(GET_WHEEL_DELTA_WPARAM(e.key)>0?-1:1),
+      if(!mapDrag)chart.zoom(chart.level+(e.key>0?-1:1),
                              {float(screen.cam.target[0]),float(screen.cam.target[2])});
       return;
     }
     if(playing()&&hud&&page==Page::Inventory&&covered(mouse)){
-      int scroll=GET_WHEEL_DELTA_WPARAM(e.key)>0?-1:1;
+      int scroll=e.key>0?-1:1;
       if(bag.menu.active()&&bag.popover.has(mouse))
         bag.menu.quantity=std::clamp(bag.menu.quantity-scroll,1,108);
       else{
@@ -346,18 +409,23 @@ void Council::input(const Input& e){
     if(!playing()||covered(mouse))return;
     Point before=ground(mouse);
     auto& c=screen.cam;
-    c.view_height=std::clamp(c.view_height*(GET_WHEEL_DELTA_WPARAM(e.key)>0?.84f:1.19f),2.4f,90.f);
+    c.view_height=std::clamp(c.view_height*(e.key>0?.84f:1.19f),2.4f,90.f);
     if(!follow)centre(Point{float(c.target[0]),float(c.target[2])}+before-ground(mouse));
     return;
   }
-  if(e.event==WM_CHAR)return;
-  if(e.event==WM_MOUSEMOVE){
+  if(e.event==Signal::Text)return;
+  if(e.event==Signal::Move){
     auto now=g.ui(e.at);
     if(distance(now,hintOrigin)>5){hoverTime=0;hintOrigin=now;}
     showTip=true;
   }
   mouse=g.ui(e.at);
-  if(e.event==WM_LBUTTONDOWN){
+  if(dragging&&(e.event==Signal::Move||e.event==Signal::LeftUp)){
+    dragging(mouse);
+    if(e.event==Signal::LeftUp)dragging={};
+    return;
+  }
+  if(e.event==Signal::LeftDown){
     focus=Field::None;
     down=mouse;
     if(bag.menu.active()&&!bag.popover.has(mouse)){
@@ -382,14 +450,14 @@ void Council::input(const Input& e){
   }
   if(!playing())return;
   if(heroMode())return;
-  if(e.event==WM_LBUTTONUP){
-    if(drag&&(plan==Kind::Count||(!covered(mouse)&&!map.has(mouse))))select(mouse,(e.key&MK_SHIFT)!=0);
+  if(e.event==Signal::LeftUp){
+    if(drag&&(plan==Kind::Count||(!covered(mouse)&&!map.has(mouse))))select(mouse,(e.key&Held::Shift)!=0);
     mapDrag=drag=false;
   }
-  if(e.event==WM_RBUTTONDOWN)rightClick(mouse);
-  if(e.event==WM_MBUTTONDOWN){pan=true;follow=false;origin=ground(mouse);}
-  if(e.event==WM_MBUTTONUP)pan=false;
-  if(e.event==WM_MOUSEMOVE){
+  if(e.event==Signal::RightDown)rightClick(mouse);
+  if(e.event==Signal::MiddleDown){pan=true;follow=false;origin=ground(mouse);}
+  if(e.event==Signal::MiddleUp)pan=false;
+  if(e.event==Signal::Move){
     if(mapDrag)mapMove(mouse);
     if(pan){
       auto& c=screen.cam;
@@ -399,11 +467,26 @@ void Council::input(const Input& e){
 }
 void Council::move(float dt){
   hoverTime+=dt;
+  tend(dt);
+  if(!playing()){
+    if(!nickname.empty())prefs.name=nickname;
+    if(!address.empty())prefs.address=address;
+    prefs.faction=int(session.settings.slots[session.local].faction);
+  }
+  viewControl.gaze={prefs.look/100.f,prefs.fieldOfView*pi/180.f,prefs.invert,prefs.calm};
+  const bool rim=window&&(prefs.edges==Preferences::Edges::Always||
+                          (prefs.edges==Preferences::Edges::Fullscreen&&window->fullscreen()));
+  if(window)window->confine(rim&&window->fullscreen()&&playing()&&!viewControl.active()&&overlay==Overlay::None);
   if(!playing())return;
+  if(waitingForFocus&&(!session.paused||window->focused())){
+    waitingForFocus=false;
+    if(session.paused&&overlay==Overlay::None)session.pause(false);
+  }
   if(!heroMode())refreshGroups();
   // Select every adult, including couriers and people inside a building.
   // The host settles their interrupted obligations when an order is issued.
   std::erase_if(selected,[this](int id){return !world().valid(id)||!town().find(id);});
+  if(overlay!=Overlay::None)return;
   int before=screen.subject;
   if(viewControl.update(dt)){
     if(!before){
@@ -427,12 +510,17 @@ void Council::move(float dt){
   }
   auto& c=screen.cam;
   float a=c.heading*pi/4.f;
-  float dx=float(keys['D']||keys[VK_RIGHT])-float(keys['A']||keys[VK_LEFT]);
-  float dz=float(keys['S']||keys[VK_DOWN])-float(keys['W']||keys[VK_UP]);
+  float dx=float(keys['D']||keys[Key::Right])-float(keys['A']||keys[Key::Left]);
+  float dz=float(keys['S']||keys[Key::Down])-float(keys['W']||keys[Key::Up]);
+  if(const auto at=rim&&!drag&&!mapDrag&&!pan?window->pointer():std::nullopt){
+    constexpr float edgeWidth=3;
+    dx=std::clamp(dx+float(at->x>=screen.w-edgeWidth)-float(at->x<edgeWidth),-1.f,1.f);
+    dz=std::clamp(dz+float(at->z>=screen.h-edgeWidth)-float(at->z<edgeWidth),-1.f,1.f);
+  }
   if(dx||dz){
     follow=false;
     Point v{dx*std::cos(a)+dz*std::sin(a),dz*std::cos(a)-dx*std::sin(a)};
-    centre(Point{float(c.target[0]),float(c.target[2])}+v.unit()*(dt*std::max(6.f,c.view_height*1.15f)));
+    centre(Point{float(c.target[0]),float(c.target[2])}+v.unit()*(dt*std::max(6.f,c.view_height*1.15f)*prefs.pan/100.f));
   }
   if(follow&&page==Page::Docks){
     const auto* boat=world().skiff(portId);

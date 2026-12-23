@@ -9,7 +9,7 @@ struct FieldRows {
   static constexpr float spacing=.523f, first=1.34f;
   Point origin,front;
   explicit FieldRows(const Object& field)
-      : origin(field.p),front{std::sin(field.angle),std::cos(field.angle)} {}
+      : origin(field.p),front{steady::sin(field.angle),steady::cos(field.angle)} {}
   Point at(float x,float z)const{return origin+right(front)*x+front*z;}
   static float row(int index){return first-spacing*index;}
 };

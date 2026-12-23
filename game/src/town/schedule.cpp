@@ -34,13 +34,19 @@ Kind Community::nextProject(int player,const TownView& t)const{
   const int farms=w.count(player,Farm,false);
   // A household eats four times a day. Mature towns need enough land to
   // cover cooks' recipes, planting seed, and time spent hauling the harvest.
-  int fields=std::max(1,(mouths+11)/12);
+  // A stronger rival sows further ahead.
+  const auto& seat=w.config.slots[player];
+  const auto plan=ambition(seat.seat);
+  const bool ambitious=seat.bot()&&w.config.map!=Map::Frontier;
+  const int sown=ambitious?plan.mouths:12;
+  int fields=std::max(1,(mouths+sown-1)/sown);
   const auto& stock=w.sides[player].stock;
   // Start one meal earlier if the next farm would cut into kitchen fuel.
   // Cooking with stalks draws more grain from the same fields.
   const bool lowFuel=stock[1]<spec(Farm).cost[1]+(mouths+6)/7;
   if(mouths>24&&stock[0]<mouths*(lowFuel?3:2)){
-    fields=std::max(fields,(mouths+8)/9);
+    const int fed=sown*3/4;
+    fields=std::max(fields,(mouths+fed-1)/fed);
     // A growing town can otherwise spend every last log on housing
     // while existing plots fall further behind the number of mouths.
     if(farms<fields&&has(Market))return Farm;
@@ -59,6 +65,14 @@ Kind Community::nextProject(int player,const TownView& t)const{
     if(yard&&stock[2]>=spec(Barracks).cost[2])return Barracks;
     if(archers&&!has(Range))return Range;
     if(yard&&!homeless&&farms>=fields)return Barracks;
+  }
+  // A council bent on war cannot wait until the last new couple has a
+  // house. Its smithy comes first as long as the older fields feed everyone.
+  if(ambitious&&w.tick>=(plan.raids-Ambition::drills)*day&&has(Barracks)&&
+     farms>=(mouths+11)/12&&stock[0]>=mouths/2){
+    if(!has(Depot))return Depot;
+    if(!has(Forge))return Forge;
+    if(!has(Armoury)&&mouths>=16&&besieging(player))return Armoury;
   }
   if(homeless)return House;
   if(!has(Market))return Market;
@@ -139,8 +153,10 @@ int Community::plannedSite(int player,TownView& t,Kind demand){
     // A town with a spare crew may start an ordered workshop during
     // routine wall expansion. Keep the watch and next meal protected.
     const bool clothing=demand==Pasture||demand==Weaver||demand==Tannery||demand==Tailor;
-    if(!clothing||danger||t.war.threatened()||t.adults.size()<12||
-       side.stock[0]<side.population||!clothingOrder(t))return site;
+    // A computer town that arms itself cannot wait for the last palisade.
+    const bool arms=w.config.slots[player].bot()&&(demand==Depot||demand==Forge||demand==Barracks||demand==Range||demand==Armoury);
+    if(danger||t.war.threatened()||t.adults.size()<12||
+       (!arms&&(!clothing||side.stock[0]<side.population||!clothingOrder(t))))return site;
   }
   // A council-approved plan may spend the reserve. An automatic project
   // should not leave the kitchens without fuel for their next round.

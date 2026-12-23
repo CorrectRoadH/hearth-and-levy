@@ -5,8 +5,10 @@ namespace battle::rts {
 using namespace ink;
 using std::format;
 namespace {
-constexpr Colour sides[]{0x8bcafa,0xf48562,0x65daa1,0xebaf54,0xd69cbe,0xce6d9e,0xbd84db,0xed777b};
-static_assert(std::size(sides)==owners);
+// Match the dyes of the cloth.
+constexpr Colour usualSides[]{0x8bcafa,0xf48562,0x65daa1,0xebaf54,0xd69cbe,0xce6d9e,0xbd84db,0xed777b};
+constexpr Colour distinctSides[]{0x58b2f2,0xf58b45,0xf5e768,0xe79cc9,0x9fdcfb,0xf0b233,0x35c795,0xd5d9dc};
+static_assert(std::size(usualSides)==owners&&std::size(distinctSides)==owners);
 Box miniMap(const Canvas& g){return {g.width-237,g.height-237,207,207};}
 // Only immutable geography is public in the dark. The chart stores no
 // settlements, traffic, ships or deposits belonging to another faction.
@@ -44,6 +46,9 @@ std::optional<Point> Council::expeditionCentre() const {
   }
   if(!count)return {};
   return sum*(1.f/count);
+}
+Colour Council::sideColour(int owner)const{
+  return owner<0||owner>=owners?muted:(prefs.distinct?distinctSides:usualSides)[owner];
 }
 void Council::mapView(){
   const auto& w=world();
@@ -110,18 +115,18 @@ void Council::mapView(){
       else g.disc(p,o.kind==Kind::Tree?std::clamp(1.2f*scale,1.35f,3.f):2.25f,c,1,false);
     }else if(building(o.kind)){
       const float radius=std::clamp(o.radius()*scale,1.5f,6.5f);
-      const auto sideColour=sides[o.owner];
+      const auto colour=sideColour(o.owner);
       if(o.kind==Kind::Town){
         g.disc(p,8,dark,1,false);
-        g.mark(Mark::Castle,p,14,sideColour);
+        g.mark(Mark::Castle,p,14,colour);
       }else{
         g.rect({p.x-radius-.5f,p.z-radius-.5f,radius*2+1,radius*2+1},dark,.8f);
-        g.rect({p.x-radius,p.z-radius,radius*2,radius*2},o.kind==Kind::Farm?0xd2a354:sideColour,o.complete()?1.f:.57f);
+        g.rect({p.x-radius,p.z-radius,radius*2,radius*2},o.kind==Kind::Farm?0xd2a354:colour,o.complete()?1.f:.57f);
       }
     }else{
       if(o.owner==session.local&&chart.level==0&&std::ranges::find(selected,id)!=selected.end())
         g.disc(p,3.5f,cream,1,false);
-      g.disc(p,o.armedThreat()?2.05f:1.28f,sides[o.owner],1,false);
+      g.disc(p,o.armedThreat()?2.05f:1.28f,sideColour(o.owner),1,false);
     }
   };
   for(int id:w.sources)plotItem(id);
@@ -132,7 +137,7 @@ void Council::mapView(){
     auto pos=point(boat.p);
     if(!map.has(pos))continue;
     g.disc(pos,6,dark,.94f,false);
-    g.mark(Mark::Triangle,pos,10,sides[boat.owner]);
+    g.mark(Mark::Triangle,pos,10,sideColour(boat.owner));
   }
   auto pin=[&](Point target){return Overview::pin(map,point(target),12);};
   if((page==Page::Relations||page==Page::Orders)&&town().survey.returned){
@@ -146,6 +151,11 @@ void Council::mapView(){
       g.disc(p,9,dark,.93f,false);
       g.mark(Mark::Diamond,p,16,green);
     }
+  }
+  if(side().rallied){
+    auto p=pin(side().rally);
+    g.disc(p,8,dark,.88f,false);
+    g.mark(Mark::Flag,p,13,cream);
   }
   const auto& war=town().war;
   if(war.declared()||war.stage==WarStage::Collect||(page==Page::War&&war.rival>=0&&(war.stage==WarStage::Petition||war.stage==WarStage::Scout))){
@@ -280,6 +290,15 @@ void Council::markers(){
       }
     }else ring(pending.site,spec(pending.kind).radius,brass);
     g.mark(Mark::Flag,project(pending.site,1.08f),22,gold);
+  }
+  if(side().rallied){
+    const auto foot=project(side().rally,.02f),top=project(side().rally,1.52f);
+    const bool lively=page==Page::Orders||page==Page::Watch||manoeuvre==Verb::Rally;
+    ring(side().rally,.62f,lively?gold:brass);
+    g.line(foot,top,dark,.9f,5);
+    g.line(foot,top,cream,.96f,2);
+    g.disc(top+Point{9,-1},14,dark,.78f,false);
+    g.mark(Mark::Flag,top+Point{9,-1},19,lively?gold:cream);
   }
   if(plan!=Kind::Count&&mouse.x>(page==Page::None?0:427)&&mouse.z>82&&mouse.z<g.height-94&&!mapPanel.has(mouse)){
     auto p=ground(mouse);

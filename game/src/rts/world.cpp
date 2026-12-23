@@ -174,12 +174,12 @@ void World::generate(){
     }
     std::array<int,8> goals{berry,berry,oak,oak+3,oak+6,stone,gold,0};
     for(int n=0;n<int(goals.size());n++){
-      auto& worker=objects[spawn(Worker,i,at(-3.4f+n,.48f*std::sin(float(n))+5.21f))];
+      auto& worker=objects[spawn(Worker,i,at(-3.4f+n,.48f*steady::sin(float(n))+5.21f))];
       if(goals[n])issue(worker,{Task::Gather,goals[n]});
     }
     for(int n=0;n<5;n++){
       auto& soldier=objects[spawn(n==4?Bowman:n%2?Spear:Guard,i,at(8.5f+(n%2)*1.5f,n*1.13f-1.05f))];
-      soldier.angle=soldier.lastAngle=std::atan2(-p.x,-p.z);
+      soldier.angle=soldier.lastAngle=steady::atan2(-p.x,-p.z);
     }
   }
   hinterland(*this);
@@ -198,7 +198,7 @@ void World::rebuild(){
         // Keep an open centre for carts. The uprights and folded leaves
         // still occupy space along the edges of the approach.
         hasWalls=true;
-        Point face{std::sin(o.angle),std::cos(o.angle)};
+        Point face{steady::sin(o.angle),steady::cos(o.angle)};
         for(float side:{-1.f,1.f}){
           auto hinge=o.p+right(face)*(side*Object::hinge);
           for(int i=0;i<3;++i)nav.obstacle(hinge-face*(.78f*i),.27f);
@@ -240,6 +240,7 @@ int World::nearestStore(int owner,Point p)const{
 void World::notify(int player,std::string text,Point p){
   news.push_back({tick,player,p,std::move(text)});
   if(news.size()>40)news.pop_front();
+  ++told;
 }
 void World::effect(Effect::Type type,const Object& o,int amount,Point dir){
   effects.push_back({type,o.p,dir,tick,o.owner,amount,hash(config.seed+tick*71u+o.id)});

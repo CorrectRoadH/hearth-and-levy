@@ -1,3 +1,4 @@
+#include "parting.hpp"
 #include "rts/session.hpp"
 #include <chrono>
 #include <cstdio>
@@ -398,7 +399,7 @@ int main(int argc, char **argv) {
   auto until = std::chrono::steady_clock::now() + 120s;
   while (std::chrono::steady_clock::now() < until) {
     if (server) {
-      h.update(h.world && !done(h) && !hostReport.treaty.waiting(h) ? 1. / tickRate : 0.);
+      h.update(h.world && !done(h) && !hostReport.treaty.waiting(h) && !h.crowded() ? 1. / tickRate : 0.);
       check(h.online(), "host disconnected");
       if (!h.world && h.settings.slots[1].seat == Seat::Human && h.settings.slots[1].ready)
         check(h.start(), "begin");
@@ -428,7 +429,7 @@ int main(int argc, char **argv) {
           check(hostReport.incoming == guestReport.first, "clients disagree on declaration tick");
       }
       if (!both && server)
-        std::this_thread::sleep_for(200ms);
+        outlastGuest(h);
       return 0;
     }
     if ((server && !h.world) || (client && !g.world))

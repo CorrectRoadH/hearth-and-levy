@@ -1,10 +1,10 @@
 #include "realm/realm.hpp"
+#include "base/parallel.hpp"
 
 #include <treegen/treegen.h>
 
 #include <algorithm>
 #include <cstring>
-#include <execution>
 #include <set>
 #include <stdexcept>
 
@@ -70,8 +70,7 @@ SoilPictures paintSoil(size_t layer) {
 
 iso_engine* withWorld(iso_engine* engine) {
   std::array<SoilPictures, layer_count> pictures;
-  std::for_each(std::execution::par, pictures.begin(), pictures.end(),
-                [&](SoilPictures& picture) { picture = paintSoil(size_t(&picture - pictures.data())); });
+  game::inParallel(pictures, [&](SoilPictures& picture) { picture = paintSoil(size_t(&picture - pictures.data())); });
   std::array<iso_soil, layer_count> list;
   for (size_t i = 0; i < layer_count; i++)
     list[i] = {{pictures[i].albedo.data(), soil_texels, soil_texels, 0}, {pictures[i].normal.data(), soil_texels, soil_texels, 0}};
@@ -118,14 +117,13 @@ Realm::Survey Realm::look(Place2 origin, std::optional<Place2> shown) {
   planter_.grow(all);
   Survey survey{.origin = origin};
   std::set<uint32_t> here, ahead;
-  for (const Place2 chunk : all) {
+  for (const Place2& chunk : all) {
     // Crowns reach into the window from the chunks right next to it.
     auto& species = isInside(origin, chunk, 1) ? here : ahead;
     for (const Plant& plant : planter_.at(chunk).plants) species.insert(plant.species);
     if (isInside(origin, chunk) && !(shown && isInside(*shown, chunk))) survey.grounds[chunk];
   }
-  std::for_each(std::execution::par, survey.grounds.begin(), survey.grounds.end(),
-                [&](auto& item) { planter_.at(item.first).patch->paint(item.second.heights, item.second.soil); });
+  game::inParallel(survey.grounds, [&](auto& item) { planter_.at(item.first).patch->paint(item.second.heights, item.second.soil); });
   // Trees come first, because they take longest.
   const auto ordered = [](const std::set<uint32_t>& species) {
     std::vector<uint32_t> list(species.begin(), species.end());
@@ -177,7 +175,10 @@ void Realm::bring() {
     auto& neighbours = around[chunks.size()];
     for (int dj = -1; dj <= 1; dj++)
       for (int di = -1; di <= 1; di++)
-        if (di || dj) neighbours.append_range(plants.at({chunk.first + di, chunk.second + dj}));
+        if (di || dj) {
+          const auto& next = plants.at({chunk.first + di, chunk.second + dj});
+          neighbours.insert(neighbours.end(), next.begin(), next.end());
+        }
     const auto& own = plants.at(chunk);
     chunks.push_back({chunk.first, chunk.second, ground.heights.data(), ground.soil.data(), own.data(), uint32_t(own.size()),
                       neighbours.data(), uint32_t(neighbours.size())});

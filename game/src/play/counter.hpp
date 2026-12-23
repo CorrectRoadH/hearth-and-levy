@@ -80,7 +80,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     const int capacity = home ? householdSize(kind) : garrisonLimit(kind);
     const int used = int(std::ranges::count_if(
         w.actors, [&](int actor) { return w.objects[actor].alive() && w.objects[actor].inside == id; }));
-    page.title = home ? format("Home    /    {} meals    {} firewood", f.pantry, f.firewood)
+    page.title = home ? format("Home    /    {}    {} firewood", several(f.pantry, "meal"), f.firewood)
                       : format("{}    /    Shelter", site);
     page.detail = format("{} inside    /    {} places", used, capacity);
     if (used < capacity)
@@ -206,7 +206,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
       }
       const int price = market.price[g];
       const int levy = market.office.tax(g, price);
-      page.title = format("Market    /    {}    /    {} coins", name(g), price);
+      page.title = format("Market    /    {}    /    {}", name(g), several(price, "coin"));
       page.detail = format("Bag {}    /    Purse {}    /    Stock {}    /    Wanted {}", bag, f.coins,
                            stock, market.wanted[g]);
       if (price > 0 && stock && f.coins - price >= (g == Food ? 0 : 4))
@@ -302,7 +302,7 @@ inline CounterPage counterPage(const World &w, const TownView &t, const Object &
     const auto &bin = f.spares[int(slot) + people::garmentCount * int(fit)];
     page.icon = portraits::garment(slot, style);
     page.title =
-        format("{} {}    /    {} coins", people::name(style.tier), people::cutName(slot, style), price);
+        format("{} {}    /    {}", people::name(style.tier), people::cutName(slot, style), several(price, "coin"));
     if (r.fitting)
       page.detail = "The tailor is filling your order";
     else if (!f.house)

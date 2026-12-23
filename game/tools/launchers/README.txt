@@ -1,107 +1,141 @@
-Hearth & Levy 0.1 Alpha
+Hearth & Levy @VERSION@
+A medieval real-time strategy game where every soldier has a home.
 
-Extract the entire ZIP. Keep the art folder and both game DLLs beside
-HearthAndLevy.exe. Open HearthAndLevy.exe or Lobby.cmd to host, join or play locally.
 
-Windows requirements
+Windows
 
-  64-bit Windows, an x64 processor with AVX2 and a compatible Vulkan 1.4
-  graphics driver. First person requires hardware ray tracing with Vulkan
-  ray queries, acceleration structures and opacity micromaps.
+  Extract the entire ZIP. Keep the art folder and both DLLs beside
+  HearthAndLevy.exe, then open HearthAndLevy.exe.
 
-  The portable build includes the C++ runtime. No art tools are needed.
+  You need 64-bit Windows 10 or 11, a processor with AVX2 and a
+  graphics driver for Vulkan 1.4. Nothing else has to be installed.
+  The program is not signed, so Windows may ask about an unknown
+  publisher. The release page lists the checksum of the download.
+
+Linux
+
+  Extract the archive and run ./HearthAndLevy. To find the game among
+  your applications, run ./add-to-menu.sh once. With --remove it takes
+  the entry away again.
+
+  You need an x86-64 processor with AVX2, glibc 2.38 or newer (such as
+  Ubuntu 24.04, Debian 13 or Fedora 39), a graphics driver for Vulkan
+  1.4, and X11 or XWayland with libX11, libXi and libXrandr.
+
+Both systems
+
+  First person and Hero mode need a graphics card with hardware ray
+  tracing. The town view works without it. If the game finds no
+  suitable graphics card, update the graphics driver first.
+
+  The first start measures the main menu and picks a quality that suits
+  your graphics card. You can change it under Settings, Graphics.
   The game is silent.
+
 
 First steps
 
-  Choose Quick game for eight adults in four households. Keep the
-  workers building the town centre. Check the household list with U
-  and use Projects to place homes and a farm beside the first lanes.
-  Press 9 for a short guide to the controls.
+  Choose Quick game for eight adults in four households. Your people
+  already build the town centre. Open Build with 5 and place homes and
+  a farm beside the first lanes. Check the households with U. How to
+  play in the main menu explains the first day and everything after it.
+
+  Local game lets you choose the map, one to three rivals and whether
+  they play easy, normal or hard.
 
 Three other ways to start
 
-  Estuary.cmd starts a four-town match along the river. Scout the
-  bank and open Market, Kitchen, Fishing. A wharf costs 72 wood and
-  12 stone. A skiff costs another 24 wood. Hire a fisher and watch
-  for its return. Cooks can turn the fresh catch into meals.
+  Estuary     A river with three bridges and four towns. Scout the
+              bank and open Build, Fishing. A wharf costs 72 wood and
+              12 stone, a skiff another 24 wood.
 
-  Frontier.cmd starts a town facing three rivals. Your leader chooses
-  goals, persuades residents and can offer bonuses. The 15% wage tax
-  setting is a ceiling. Check the current rate and trust on the leader
-  panel. Use Records to inspect a household's payments and duties.
+  Frontier    A larger town with three rivals. Your leader chooses
+              goals, persuades residents and can offer bonuses. The
+              15% wage tax is a ceiling.
 
-  Muster.cmd starts paused after twelve days of training and production.
-  Press Space to resume. Alt+1 selects the deployed army, Alt+2 the
-  infantry and Alt+3 the archers. Repeat to centre the camera. Use
-  Ctrl+right click to advance and fight, H to hold and X to stop.
-  Press R to stand down. Home brings the camera back to town.
+  Muster      Armies in the field after twelve days of preparation.
+              Press Space to begin. Alt+1 selects the army, Alt+2 the
+              infantry and Alt+3 the archers.
 
-LAN play
+  Windows     Estuary.cmd    Frontier.cmd    Muster.cmd
+  Linux       ./estuary.sh   ./frontier.sh   ./muster.sh
 
-  Use 0.1 Alpha on every computer. Start a new town if upgrading
-  from Preview 1 and keep old saves with the preview build.
-  One player chooses Host on LAN.
-  The others enter the host's displayed IPv4 address and port, then
-  join and ready up. The default port is TCP 27770. The host chooses
-  teams and starts the match.
 
-Save and resume
+Play together
 
-  Close any open panel and press Escape to open Match. The host can
-  save one local town and one LAN town. Select the save button twice
-  to replace a previous save. Save while everyone is connected and
-  in town view. Allow pending orders to complete a turn first.
+  Up to four towns share a map over your network. Everyone needs
+  version @VERSION@. Windows and Linux can play together.
 
-  Choose Resume in the main menu for local play. For LAN, host again
-  and have everyone return to the same seat, name, faction and team.
-  Ready up, then select Resume LAN. The host presses Space to continue.
-  Keep using the same game build. The save holds up to six game hours
-  and 500,000 orders. The host keeps the private files under
-  %LOCALAPPDATA%\HearthAndLevy\saves.
+  One player chooses Host on LAN and passes on the address shown. The
+  others enter it, choose Join town and ready up. The host sets teams
+  and starts the match. The game uses TCP port 27770. If Windows asks,
+  allow private networks. Names are not checked and the connection is
+  not encrypted, so play with people you trust.
 
-Town controls
 
-  1   Town and leader          2   Residents        3   Contracts
-  4   Market                   5   Projects         6   Accounts
-  I   Inventory                U   Households       T   Trade office
-  J   Town errand              G   Watch       Shift+G   War council
-  9   Controls               Esc   Back            Tab   Hide interface
+Saved towns
 
-  Use WASD or middle drag to pan. Scroll to zoom and press Q or E
-  to rotate. Scroll over the map to switch between Local, Region and
-  World. Click the map to move the camera. Home returns to town.
+  Press Escape and choose Save town. The game also saves by itself
+  every five minutes and when you leave, and keeps the last three.
+  Continue in the main menu opens the newest town. Saved towns lists
+  all of them. A match on the network can be hosted again on another
+  day. Players return to their towns under the same names.
 
-  Time starts at 1x. The host can press Space to pause and resume.
-  Minus and plus change speed. Press 0 for normal time.
+  Saves belong to one version. Towns of the Alpha need the Alpha.
 
-  Click a resident and choose Orders or press B. Press Ctrl+A for
-  everyone, M to muster or R to stand down. Right-click an enemy to
-  attack. Ctrl+right click advances. Ctrl+R recalls the group.
-  Fists are immediate. A club takes one wood. A pouch takes one stone
-  and holds six throws. Wait for supplies before marching.
-  Use Armoury to borrow or buy weapons, shields and body armour.
+  Windows     %LOCALAPPDATA%\HearthAndLevy
+  Linux       ~/.local/share/hearth-and-levy
 
-  Right-click a stack in Inventory to allocate items. Choose an adult
-  and press V to take over. In first person, use WASD to move, hold E
-  to work for the town or F to gather for yourself. Face a building and
-  press R at its entrance to see what you can do there. Use the wheel
-  or arrow keys to browse. J volunteers for a town errand. Left click
-  attacks, right click guards and V returns to the town view.
+  The folder also holds your settings and the log of the last start,
+  log.txt. Please add the log if you report a problem.
+
+
+Controls
+
+  Every key can be changed under Settings, Keys. These are the usual
+  ones.
+
+  1  Town and leader     2  People           3  Work and pay
+  4  Trade               5  Build            6  Accounts
+  I  Inventory           U  Households       T  Trade office
+  L  Life skills         J  Town errand      G  Watch
+  B  Field orders        9  Controls         Shift+G  War council
+
+  W A S D or middle drag   Move the view
+  Mouse wheel              Zoom
+  Q, E                     Turn the view
+  Home                     Back to the town
+  Space                    Pause
+  - and +, 0               Pace, normal pace
+  Tab                      Hide or show the interface
+  Enter                    Write to the other players
+  F11 or Alt+Enter         Fullscreen
+  Escape                   Back, or the match menu
+
+  Click a resident and press B for orders. Ctrl+A selects everyone, M
+  raises a militia and R sends people home. Right-click moves or
+  attacks. Ctrl+right click advances and fights on the way.
+
+  Press V to step into the selected resident and again to return.
+  W A S D walks, E works for the town and F gathers for yourself. R at
+  a building opens its counter. Click to strike, right-click to guard.
+
 
 Sources and licences
 
-  TreeGen's contributor notice is in licences/treegen.txt.
-  SHA256SUMS.txt lists the packaged files.
-
-  Hearth & Levy
+  Hearth & Levy is free software under the MIT licence in LICENSE.txt.
   https://github.com/SamG-Coder/hearth-and-levy
 
-  Engine and landscape helpers derived from iso-native
+  licences/treegen.txt has the notice of TreeGen's contributors.
+  art/fonts holds the typefaces Source Sans Pro and Noto Serif with
+  their licence, the SIL Open Font License.
+  SHA256SUMS.txt lists the checksums of all files.
+
+  Engine and landscape helpers derive from iso-native
   https://github.com/SamG-Coder/iso-native/tree/5df43f7b8c40604b5d391e4002b2db947dba76bf
 
-  Native vegetation from treegen-native
+  Vegetation comes from treegen-native
   https://github.com/SamG-Coder/treegen-native/tree/f7b595af7b1575b7dd7fb67f33c2697b9152f6f3
 
-  Garment and figure fitting tools derived from iso-rpg-engine
+  Garment and figure fitting tools derive from iso-rpg-engine
   https://github.com/SamG-Coder/iso-rpg-engine/tree/743186211d790fc2001bc1cb4b59348cf4197988/tools/blender

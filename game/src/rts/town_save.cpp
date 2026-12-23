@@ -54,17 +54,15 @@ bool Session::saveTown(const std::filesystem::path &path) {
     return reject("Only the host can save a town.");
   if (world->finished())
     return reject("The match has ended.");
-  if (lostHistory || leavers || world->tick > saves::maxTicks)
-    return reject("Save before a player leaves or the history limit is reached.");
-  if (!batch.empty())
-    return reject("Let pending orders complete a turn before saving.");
-  for (int i = 0; i < players; ++i)
-    if (community->view(i).control.resident)
-      return reject("Return everyone to town view before saving.");
+  if (lostHistory || world->tick > saves::maxTicks)
+    return reject("This match has become too long to save.");
+  if (!batch.empty() || leavers)
+    return reject("Let the match run for a moment before saving.");
   try {
     Writer file(Message::TownSave);
     file.byte(mode == Mode::Host);
-    file.settings(settings);
+    file.byte(int(departed()));
+    file.settings(founding);
     file.integer(world->tick);
     file.hash(fingerprint(*world, *community));
     file.integer(uint32_t(journal.size()));
@@ -82,6 +80,14 @@ bool Session::saveTown(const std::filesystem::path &path) {
   }
 }
 
+unsigned Session::departed() const {
+  unsigned seats = 0;
+  for (const auto &entry : journal)
+    if (entry.order.slot >= players)
+      seats |= 1u << (entry.order.slot - players);
+  return seats;
+}
+
 bool Session::restoreSeats(const Recovery &next) {
   if (!authority() || next.hosted != (mode == Mode::Host) || (next.hosted && world)) {
     message(next.hosted ? "Host a lobby to restore this town." : "Return to local play to restore this town.");
@@ -92,9 +98,10 @@ bool Session::restoreSeats(const Recovery &next) {
   for (int i = 0; i < players; ++i) {
     const auto &saved = next.settings.slots[i];
     const auto &here = settings.slots[i];
-    if (saved.seat != Seat::Human && here.seat != Seat::Human)
+    const bool vacant = saved.seat != Seat::Human || ((next.gone | next.missing) & (1u << i));
+    if (vacant && here.seat != Seat::Human)
       continue;
-    if (saved.seat != Seat::Human || here.seat != Seat::Human || !here.ready ||
+    if (vacant || here.seat != Seat::Human || !here.ready ||
         saved.hero != here.hero || saved.name != here.name || saved.team != here.team || saved.faction != here.faction ||
         (i && std::ranges::count(peers, i) != 1)) {
       message(std::format("Seat {} needs the same player, role, faction and team, ready.", i + 1));
@@ -104,7 +111,7 @@ bool Session::restoreSeats(const Recovery &next) {
   return true;
 }
 
-bool Session::stageTown(Reader &file) {
+bool Session::stageTown(Reader &file, bool replaceMissing) {
   if (file.type != Message::TownSave || file.remaining().size() < 8)
     throw Error{};
   auto next = std::make_unique<Recovery>();
@@ -113,6 +120,7 @@ bool Session::stageTown(Reader &file) {
   if (hosted > 1)
     throw Error{};
   next->hosted = hosted != 0;
+  next->gone = file.byte();
   next->settings = file.settings();
   const auto &options = next->settings;
   if (!options.valid())
@@ -121,6 +129,10 @@ bool Session::stageTown(Reader &file) {
     if (const auto &seat = options.slots[i]; seat.seat == Seat::Human &&
         (!seat.ready || seat.name.empty() || (i && !hosted)))
       throw Error{};
+    else if (next->gone & (1u << i) && (!i || seat.seat != Seat::Human))
+      throw Error{};
+  if (next->gone >> players)
+    throw Error{};
   const uint32_t end = file.integer();
   next->check = file.hash();
   const uint32_t count = file.integer();
@@ -131,8 +143,9 @@ bool Session::stageTown(Reader &file) {
   int batchCount = 0;
   for (uint32_t i = 0; i < count; ++i) {
     const auto tick = file.integer();
-    const int slot = file.byte();
-    if (slot >= players || options.slots[slot].seat != Seat::Human || tick >= end)
+    const int slot = file.byte(), seat = slot % players;
+    if (slot >= 2 * players || options.slots[seat].seat != Seat::Human || tick >= end ||
+        (slot >= players && !(next->gone & (1u << seat))))
       throw Error{};
     if (i && int(tick) < next->actions.back().tick)
       throw Error{};
@@ -147,6 +160,10 @@ bool Session::stageTown(Reader &file) {
   if (file.hash() != checksum(body.first(body.size() - 8)))
     throw Error{};
   file.finish();
+  if (replaceMissing && next->hosted)
+    for (int i = 1; i < players; ++i)
+      if (options.slots[i].seat == Seat::Human && !(next->gone & (1u << i)) && settings.slots[i].seat != Seat::Human)
+        next->missing |= 1u << i;
   return stageWorld(std::move(next));
 }
 
@@ -181,13 +198,13 @@ bool Session::stageWorld(std::unique_ptr<Recovery> next) {
   return true;
 }
 
-bool Session::restoreTown(const std::filesystem::path &path) {
+bool Session::restoreTown(const std::filesystem::path &path, bool replaceMissing) {
   if (!authority() || world || restoring())
     return false;
   try {
     auto raw = saves::read(path);
     Reader file(raw);
-    return stageTown(file);
+    return stageTown(file, replaceMissing);
   } catch (...) {
     message("No compatible town save was found.");
     return false;
@@ -217,7 +234,9 @@ bool Session::restoreStep(bool all) {
     while (next.world->tick < next.end) {
       while (next.next < next.actions.size() && next.actions[next.next].tick == next.world->tick) {
         const auto &order = next.actions[next.next++].order;
-        if (!next.community->request(order.slot, order.cmd).empty())
+        if (order.slot >= players)
+          next.community->disconnect(order.slot - players);
+        else if (!next.community->request(order.slot, order.cmd).empty())
           throw Error{};
       }
       if (next.settings.muster && next.world->tick < Community::musterTicks)
@@ -236,15 +255,26 @@ bool Session::restoreStep(bool all) {
     found.settings(next.settings);
     if(mode==Mode::Host)found.canopy(next.world->canopy);
     community.reset();
-    settings = std::move(next.settings);
+    awaited.reset();
+    founding = settings = std::move(next.settings);
+    const unsigned gone = next.gone, missing = next.missing;
+    for (int i = 1; i < players; ++i)
+      if ((gone | missing) & (1u << i))
+        vacate(i);
     world = std::move(next.world);
     community = std::move(next.community);
     journal = std::move(next.actions);
+    world->news.clear();
+    reported = world->told;
     journalIds = next.ids;
     lostHistory = false;
     recovery.reset();
     batch.clear();
-    leavers = 0;
+    leavers = int(missing);
+    // Whoever was out on foot starts from the view of the town.
+    for (int i = 0; i < players; ++i)
+      if (const int id = community->view(i).control.resident; id && !(missing & (1u << i)))
+        batch.push_back({i, {Verb::Relinquish, 0, id}});
     incoming.clear();
     privateView = {};
     accumulated = alpha = 0;

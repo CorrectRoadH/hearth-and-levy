@@ -89,6 +89,8 @@ void Community::recall(int player, WarOutcome outcome) {
   }
   if (c.stage == WarStage::Collect)
     releaseTerms(player);
+  if (reports[player].storming)
+    retireRam(player);
   endWar(player);
   c.outcome = outcome;
   bringHome(player);

@@ -216,6 +216,14 @@ void Community::borders(){
         continue;
       }
       if(!w.config.slots[a].delegated())continue;
+      // In time an ambitious council wants more from a rival than trade.
+      const int last=w.config.slots[a].bot()&&w.config.map!=Map::Frontier?ambition(w.config.slots[a].seat).pacts:0;
+      const bool closed=last&&w.tick>=last*day&&!w.allied(a,b);
+      if(closed&&(link.signedPact()||link.invited)){
+        if(!link.signedPact())w.notify(b,w.config.slots[a].name+" wants no trade pact.",w.sides[b].capital);
+        pact(a,b,false);
+        continue;
+      }
       if(link.signedPact()){
         link.policy=botPolicy(w,a,t);
         continue;

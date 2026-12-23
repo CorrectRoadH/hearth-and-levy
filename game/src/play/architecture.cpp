@@ -99,7 +99,7 @@ void Architecture::draw(Actors& scene,const World& w,int local,const Screen& scr
     const auto dock=o.kind==Wharf?berth(w.config,o.p):std::nullopt;
     auto at=shift({o.p.x,heightAt(o.p.x,o.p.z),o.p.z})*yaw(dock?dock->heading:o.angle);
     float progress=o.progress();
-    V dye=o.owner<0?V{.42f,.117f,.028f}:colours[o.owner];
+    V dye=o.owner<0?V{.42f,.117f,.028f}:scene.dyes[o.owner];
     auto part=[&](std::string_view key,Basis root){if(!key.empty())scene.add(scene.art.id(key),root,dye);};
     if(o.kind==Rock||o.kind==Ore){
       float s=.63f+.37f*std::sqrt(std::clamp(o.amount/(o.kind==Rock?1200.f:950.f),0.f,1.f));

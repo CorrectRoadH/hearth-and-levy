@@ -1,5 +1,6 @@
 #include "community.hpp"
 #include "siege.hpp"
+#include <utility>
 
 namespace battle::rts {
 namespace {
@@ -92,6 +93,12 @@ std::string Community::fieldOrder(int player, const Command& c) {
   case FieldOrder::Attack: dispatch.verb = Verb::Target; dispatch.target = c.target; break;
   case FieldOrder::Patrol: dispatch.verb = Verb::Patrol; break;
   case FieldOrder::Halt: dispatch.verb = Verb::Stop; break;
+  case FieldOrder::Muster:
+    if (const auto& side = w.sides[player]; side.rallied) {
+      dispatch.verb = Verb::Go;
+      dispatch.p = side.rally;
+    }
+    break;
   default: break;
   }
 
@@ -187,9 +194,10 @@ void Community::fieldService(int player, TownView& t) {
     }
     r.manualUntil = w.tick + 3 * tickRate;
     if (military(u.kind)) {
-      r.equipping = false;
+      const bool fresh = std::exchange(r.equipping, false);
       r.post = {Duty::Field};
       if (u.order.task == Task::Idle && !u.enemy) w.issue(u, {Task::Guard, 0, u.p});
+      if (fresh && !u.enemy) gatherAtFlag(u);
       continue;
     }
     if (!r.equipping || u.enemy) continue;

@@ -61,7 +61,10 @@ void Crowd::prepare(std::span<const Bound> rays, const Buffer& view, const Image
     if (overlay->count) {
       expect(overlay->width % 4 == 0 && overlay->width <= 16384 && overlay->height <= 16384, "Invalid atlas");
       copy(batch.sprites, overlay->sprites, overlay->count);
-      copy(batch.coverage, overlay->coverage, size_t(overlay->width) * overlay->height);
+      const bool atlas_changed = !overlay->coverage_id || batch.coverage_revision != overlay->coverage_id;
+      const uint32_t rows = atlas_changed ? overlay->height : std::min(overlay->coverage_live, overlay->height);
+      if (rows) copy(batch.coverage, overlay->coverage, size_t(overlay->width) * rows);
+      batch.coverage_revision = overlay->coverage_id;
       if(overlay->colour_sheet){
         expect(overlay->sheet_width>0 && overlay->sheet_height>0 &&
                overlay->sheet_width<=8192 && overlay->sheet_height<=8192,"Invalid colour sheet");

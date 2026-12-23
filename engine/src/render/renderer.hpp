@@ -34,7 +34,8 @@ class Renderer {
  public:
   Renderer(Device& device, Frames& frames, Land& land);
 
-  void resize(uint32_t width, uint32_t height);
+  // Traces images of one size and shows them at another.
+  void resize(uint32_t width, uint32_t height, uint32_t shown_width, uint32_t shown_height);
   void render(const Projection& camera, const Scene& scene, const std::vector<std::unique_ptr<Actor>>& everyone);
 
   Outfit tailor(const SkinnedMesh& mesh, const gpu::Look& look) { return actors_.tailor(mesh, look); }

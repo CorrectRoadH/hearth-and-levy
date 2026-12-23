@@ -45,8 +45,8 @@ Perimeter survey(bool established){
     auto round=[&](bool returning){
       for(int degrees:turns){
         const float a=degrees*pi/180;
-        if(returning)lay({-std::cos(a),-side*std::sin(a)});
-        else lay({-std::sin(a),side*std::cos(a)});
+        if(returning)lay({-steady::cos(a),-side*steady::sin(a)});
+        else lay({-steady::sin(a),side*steady::cos(a)});
       }
     };
     const int straight=established?(flank?10:15):(flank?7:6);
@@ -58,7 +58,7 @@ Perimeter survey(bool established){
     // a square crossing on each working road, between the shallow bows.
     auto bank=[&](int n){
       for(int j=0;j<n;++j){
-        float slope=.154f*std::sin(2*pi*(j+.5f)/n);
+        float slope=.154f*steady::sin(2*pi*(j+.5f)/n);
         lay({-std::sqrt(1-slope*slope),slope*side});
       }
     };
@@ -147,7 +147,7 @@ bool districtAllowed(const World& w,int player,Kind kind,Point where){
     if(!fortification(b.kind)||b.owner!=player||!b.alive())continue;
     if((where-b.p).sq()<sq(b.radius()+radius+gap))return false;
     if(b.kind==Kind::Gate){
-      Point axis=Point{std::sin(b.angle),std::cos(b.angle)}*5.1f;
+      Point axis=Point{steady::sin(b.angle),steady::cos(b.angle)}*5.1f;
       if(Lane{b.p-axis,b.p+axis,1.48f}.gap2(where)<sq(radius+1.48f))return false;
     }
   }

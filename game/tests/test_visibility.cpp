@@ -179,7 +179,7 @@ void network() {
   TownView ledger;
   auto receive = [&] {
     auto packet = snapshot(g.w, g.t, 0);
-    check(packet.data[5] == 25, "unexpected town ledger version");
+    check(packet.data[5] == 26, "unexpected town ledger version");
     Reader reader(packet.data);
     receiveView(reader, guest, ledger, 0);
     check(guest.sight[0].tiles == g.w.sight[0].tiles, "host and guest fog differ");

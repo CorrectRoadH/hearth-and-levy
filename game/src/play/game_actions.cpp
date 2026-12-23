@@ -4,6 +4,7 @@
 #include "town/siege.hpp"
 #include "rts/hydrology.hpp"
 #include <charconv>
+#include <cstring>
 #include <sstream>
 #include <stdexcept>
 
@@ -40,6 +41,8 @@ std::string pair(Point p){return format("[{:.3f},{:.3f}]",p.x,p.z);}
 constexpr std::string_view pages[]={"none","town","residents","contracts","market","projects","accounts",
    "inventory","clothing","help","menu","skills","fields","watch","households","trader","war","leader","orders","armoury","relations","justice","docks"};
 static_assert(std::size(pages)==int(Page::Docks)+1);
+constexpr std::string_view overlays[]={"none","settings","towns","result","guide"};
+static_assert(std::size(overlays)==int(Overlay::Guide)+1);
 }
 
 class GameActions {
@@ -94,10 +97,16 @@ class GameActions {
   }
   std::string state()const{
     auto& cam=screen.cam;
-    std::string out=format(R"({{"playing":{},"host":{},"slot":{},"width":{},"height":{},"panel":{},"hud":{},"message":{},"camera":{{"position":[{:.3f},{:.3f}],"zoom":{:.2f},"heading":{},"eyes":{}}})",
-      c.playing(),s.authority(),s.local,screen.w,screen.h,quote(pages[int(c.page)]),c.hud,
+    std::string out=format(R"({{"playing":{},"host":{},"slot":{},"width":{},"height":{},"panel":{},"overlay":{},"hud":{},"message":{},"camera":{{"position":[{:.3f},{:.3f}],"zoom":{:.2f},"heading":{},"eyes":{}}})",
+      c.playing(),s.authority(),s.local,screen.w,screen.h,quote(pages[int(c.page)]),quote(overlays[int(c.overlay)]),c.hud,
       quote(s.notice>0?s.status:""),cam.target[0],cam.target[2],cam.view_height,cam.heading,screen.subject);
     out+=R"(,"lobby":)"+report::lobby(s);
+    out+=R"(,"chat":[)";
+    for(const auto& said:s.chat){
+      if(out.back()!='[')out+=',';
+      out+=format(R"({{"slot":{},"allies":{},"text":{}}})",said.slot,said.allies,quote(said.text));
+    }
+    out+=']';
     if(c.playing()){
       auto& w=c.world();auto& town=c.town();auto& realm=c.side();
       const auto& hero=town.hero;
@@ -111,8 +120,8 @@ class GameActions {
       for(auto g:protection)armour+=town.armoury[g];
       out+=format(R"(,"swords":{},"fish":{},"armour":{},"hungry_homes":{},"famine":{})",
          town.armoury[Resource::Sword],town.balance(realm,Resource::Fish),armour,town.hungryHomes(),town.famine());
-      out+=format(R"(,"tick":{},"day":{},"paused":{},"speed":{},"map":{},"bound":{},"base":{},"capital":{},"people":{},"families":{},"food":{},"wood":{},"stone":{},"gold":{},"plans":{},"site":{},"selected":[)",
-         w.tick,w.tick/Community::day+1,s.paused,s.speed,quote(name(w.config.map)),edge,realm.base,
+      out+=format(R"(,"finished":{},"winner":{},"tick":{},"day":{},"paused":{},"speed":{},"map":{},"bound":{},"base":{},"capital":{},"people":{},"families":{},"food":{},"wood":{},"stone":{},"gold":{},"plans":{},"site":{},"selected":[)",
+         w.finished(),w.winner,w.tick,w.tick/Community::day+1,s.paused,s.speed,quote(name(w.config.map)),edge,realm.base,
          pair(realm.capital),town.adults.size(),town.families.size(),realm.stock[0],realm.stock[1],
          realm.stock[2],realm.stock[3],town.plans.size(),c.site);
       for(int id:c.selected){if(out.back()!='[')out+=',';out+=std::to_string(id);}
@@ -149,7 +158,7 @@ class GameActions {
     for(auto& item:c.hits){
       if(out.back()!='[')out+=',';
       out+=format(R"({{"at":{},"label":{},"hint":{},"click":{},"right_click":{}}})",
-        pair(item.box.centre()*c.g.scale),quote(item.label),quote(item.hint),bool(item.action),bool(item.context));
+        pair(item.box.centre()*c.g.scale),quote(item.label),quote(c.spelt(item.hint)),bool(item.action),bool(item.context));
     }
     return out+"]}";
   }
@@ -157,8 +166,7 @@ class GameActions {
     Command o;
     o.verb=Verb(r.number(0,int(Verb::Hero)));
     switch(o.verb){
-    case Verb::Build: case Verb::Research: case Verb::Rally:
-    case Verb::Drop: case Verb::Evacuate: case Verb::Demolish: case Verb::Give:
+    case Verb::Build: case Verb::Drop: case Verb::Evacuate: case Verb::Demolish: case Verb::Give:
       throw std::runtime_error("Use projects, contracts and the watch to manage a town");
     case Verb::Direct:throw std::runtime_error("Use look, key and pointer while in first person");
     default:break;
@@ -172,7 +180,7 @@ class GameActions {
     if(o.verb==Verb::Train&&o.value!=int(Kind::Ram))throw std::runtime_error("Select trained soldiers and an armoury for a battering ram");
     if(o.verb==Verb::Possess){lookup(o.target);c.viewControl.request(o.target);return;}
     if(o.verb==Verb::Relinquish){
-      if(c.viewControl.active())c.input({WM_KEYDOWN,'V',{}});
+      if(c.viewControl.active())c.input({Signal::KeyDown,'V',{}});
       return;
     }
     // Apply the same packet checks and host-side validation as a player's command.
@@ -191,27 +199,27 @@ class GameActions {
     edgeCheck(p);edgeCheck(end);
     int scroll=r.number(-8,8);
     r.finish();
-    c.input({WM_MOUSEMOVE,0,p});
+    c.input({Signal::Move,0,p});
     if(how=="hover")return;
-    if(how=="left_down"){c.input({WM_LBUTTONDOWN,MK_LBUTTON,p});return;}
-    if(how=="left_up"){c.input({WM_LBUTTONUP,0,p});return;}
-    if(how=="right_down"){c.input({WM_RBUTTONDOWN,MK_RBUTTON,p});return;}
-    if(how=="right_up"){c.input({WM_RBUTTONUP,0,p});return;}
+    if(how=="left_down"){c.input({Signal::LeftDown,Held::Left,p});return;}
+    if(how=="left_up"){c.input({Signal::LeftUp,0,p});return;}
+    if(how=="right_down"){c.input({Signal::RightDown,Held::Right,p});return;}
+    if(how=="right_up"){c.input({Signal::RightUp,0,p});return;}
     if(how=="scroll"){
       for(int i=0;i<std::abs(scroll);++i)
-        c.input({WM_MOUSEWHEEL,MAKEWPARAM(0,scroll>0?WHEEL_DELTA:-WHEEL_DELTA),p});
+        c.input({Signal::Wheel,scroll>0?wheelNotch:-wheelNotch,p});
       return;
     }
     if(how=="right"){
-      c.input({WM_RBUTTONDOWN,MK_RBUTTON,p});
-      c.input({WM_RBUTTONUP,0,p});
+      c.input({Signal::RightDown,Held::Right,p});
+      c.input({Signal::RightUp,0,p});
       return;
     }
     if(how!="click"&&how!="drag"&&how!="extend")throw std::runtime_error("Unknown pointer action");
-    WPARAM keys=how=="extend"?MK_SHIFT:0;
-    c.input({WM_LBUTTONDOWN,keys|MK_LBUTTON,p});
-    if(how=="drag")c.input({WM_MOUSEMOVE,MK_LBUTTON,end});
-    c.input({WM_LBUTTONUP,keys,end});
+    const int keys=how=="extend"?Held::Shift:0;
+    c.input({Signal::LeftDown,keys|Held::Left,p});
+    if(how=="drag")c.input({Signal::Move,Held::Left,end});
+    c.input({Signal::LeftUp,keys,end});
   }
 
  public:
@@ -220,11 +228,13 @@ class GameActions {
     auto op=r.next<std::string>();
     if(op=="state"){r.finish();return state();}
     if(op=="buttons"){r.finish();return controls();}
+    if(op=="quit"){r.finish();open=false;return R"({"closing":true})";}
     if(op=="pointer"){pointer();return state();}
     if(op=="key"){
-      WPARAM v=r.number(1,255);int event=r.number(0,2);r.finish();
-      if(event!=2)c.input({WM_KEYDOWN,v,{}});
-      if(event!=1)c.input({WM_KEYUP,v,{}});
+      const int v=r.number(1,255),event=r.number(0,2);r.finish();
+      if(event!=2)c.input({Signal::KeyDown,v,{}});
+      if(event!=2&&v==Key::Enter)c.input({Signal::Text,v,{}}); // as a window sends it
+      if(event!=1)c.input({Signal::KeyUp,v,{}});
       return state();
     }
     if(op=="lobby_text"){
@@ -238,8 +248,27 @@ class GameActions {
          std::any_of(text.begin(),text.end(),[](unsigned char ch){return ch<32||ch>126;}))
         throw std::runtime_error("Use a printable player name up to 18 characters or an address up to 33");
       c.replace=true;
-      for(unsigned char ch:text)c.input({WM_CHAR,ch,{}});
-      c.input({WM_CHAR,VK_RETURN,{}});
+      for(unsigned char ch:text)c.input({Signal::Text,ch,{}});
+      c.input({Signal::Text,Key::Enter,{}});
+      return state();
+    }
+    if(op=="say"){
+      const bool allies=r.number(0,1)==1;
+      std::string text;
+      std::getline(r.stream>>std::ws,text);
+      r.finish();
+      if(!s.online())throw std::runtime_error("Chat needs a multiplayer match");
+      if(text.empty()||text.size()>100||std::any_of(text.begin(),text.end(),[](unsigned char ch){return ch<32||ch>126;}))
+        throw std::runtime_error("Write one line of up to 100 characters");
+      if(allies&&!c.hasAllies())throw std::runtime_error("No allied player is here");
+      s.say(std::move(text),allies);
+      return state();
+    }
+    if(op=="overlay"){
+      const auto which=Overlay(r.number(0,int(Overlay::Guide)));r.finish();
+      if(which==Overlay::Result&&(!c.playing()||!c.world().finished()))throw std::runtime_error("The match is not over");
+      if(c.overlay!=Overlay::None)c.closeOverlay();
+      if(which!=Overlay::None)c.openOverlay(which);
       return state();
     }
     if(!c.playing())throw std::runtime_error("A running town is required");
@@ -248,10 +277,10 @@ class GameActions {
     if(c.town().hero.outlaw&&(op=="council"||op=="harbour"||op=="market"||op=="family"))
       throw std::runtime_error("A band has no access to the former town's books.");
     if(op=="recall"){
-      WPARAM v='0'+r.number(1,4);r.finish();
+      const int v='0'+r.number(1,4);r.finish();
       if(screen.subject||!c.hud)throw std::runtime_error("Return to command view with the HUD visible");
-      c.input({WM_SYSKEYDOWN,v,{}});
-      c.input({WM_SYSKEYUP,v,{}});
+      c.input({Signal::AltDown,v,{}});
+      c.input({Signal::AltUp,v,{}});
       return state();
     }
     if(op=="objects")return objects();
@@ -270,7 +299,7 @@ class GameActions {
       if(!id||!c.world().valid(id)||!c.town().find(id)||c.town().control.resident!=id)
         throw std::runtime_error("Take control of a resident first");
       return report::interaction(c.world(),c.town(),c.world().objects[id],
-                                 screen.lens.yaw,screen.lens.pitch,c.viewControl.counter(),c.viewControl.selection());
+                                 screen.lens.yaw,screen.lens.pitch,c.viewControl.counter(),c.viewControl.selection(),c.prefs);
     }
     if(op=="order")order();
     else if(op=="vote"){
@@ -287,6 +316,7 @@ class GameActions {
       if(pause!=-1)s.pause(pause==1);
     }else if(op=="panel"){
       int which=r.number(0,int(Page::Docks));r.finish();
+      if(c.overlay!=Overlay::None)c.closeOverlay();
       c.hud=true;c.setPage(Page(which));
     }else if(op=="select"){
       int id=r.number(0,maxObjects-1);int extend=r.number(0,1);r.finish();
@@ -313,29 +343,31 @@ class GameActions {
   }
 };
 
-void GameLink::process(Council& c,iso_engine* engine,size_t bytes){
-  auto answer=[&](std::string_view body){
-    response.assign(4,0);
+std::vector<uint8_t> GameLink::answer(Council& c,iso_engine* engine,std::string request){
+  constexpr size_t prefix=sizeof(uint32_t);
+  std::vector<uint8_t> response(prefix);
+  auto say=[&](std::string_view body){
+    response.resize(prefix);
     response.insert(response.end(),body.begin(),body.end());
   };
   try{
-    std::string requestText(request.data(),bytes);
-    if(requestText=="frame"){
+    if(request=="frame"){
       if(!engine)throw std::runtime_error("Restore the game window to see it");
       const auto& s=c.screen;
       const size_t size=size_t(s.w)*s.h*4;
       if(size>128u*1024*1024)throw std::runtime_error("Viewport too large");
-      response.resize(size+12);
-      memcpy(response.data()+4,&s.w,4);memcpy(response.data()+8,&s.h,4);
-      if(iso_read_pixels(engine,response.data()+12,size)!=ISO_OK)
+      response.resize(prefix+8+size);
+      std::memcpy(response.data()+prefix,&s.w,4);std::memcpy(response.data()+prefix+4,&s.h,4);
+      if(iso_read_pixels(engine,response.data()+prefix+8,size)!=ISO_OK)
         throw std::runtime_error("Frame is not available");
-    }else answer(GameActions(c,std::move(requestText)).execute());
+    }else say(GameActions(c,std::move(request)).execute());
   }catch(const std::exception& error){
-    answer(format(R"({{"error":{}}})",quote(error.what())));
+    say(format(R"({{"error":{}}})",quote(error.what())));
   }catch(...){
-    answer(R"({"error":"Rejected invalid order"})");
+    say(R"({"error":"Rejected invalid order"})");
   }
-  uint32_t length=uint32_t(response.size()-4);
-  memcpy(response.data(),&length,4);
+  const uint32_t length=uint32_t(response.size()-prefix);
+  std::memcpy(response.data(),&length,prefix);
+  return response;
 }
 } // namespace battle::rts

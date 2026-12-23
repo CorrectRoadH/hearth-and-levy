@@ -1,3 +1,4 @@
+#include "parting.hpp"
 #include "play/first_person.hpp"
 #include "terrain.hpp"
 #include <chrono>
@@ -63,18 +64,18 @@ struct Pilot {
   FirstPerson camera;
   int enemy = 0, buttons = 0, swings = 0, feedback = -1;
   int hits = 0, parries = 0, blocks = 0, flights = 0;
-  int previous = -1, returned = 0;
-  bool requested = false, active = false, killed = false;
+  int previous = -1, returned = 0, pressed = 0;
+  bool requested = false, active = false, killed = false, leaving = false;
   Pilot(Session &s, Scenario mode) : scenario(mode), camera(s, view) { camera.configure(nullptr, true); }
   void press(int keys) {
-    auto key = [&](int mask, UINT down, UINT up, WPARAM code) {
+    auto key = [&](int mask, Signal down, Signal up, int code) {
       if ((keys ^ buttons) & mask)
         check(camera.input({keys & mask ? down : up, code, {}}), "input ignored");
     };
-    key(drive::Forward, WM_KEYDOWN, WM_KEYUP, 'W');
-    key(drive::Back, WM_KEYDOWN, WM_KEYUP, 'S');
-    key(drive::Guard, WM_RBUTTONDOWN, WM_RBUTTONUP, 0);
-    key(drive::Attack, WM_LBUTTONDOWN, WM_LBUTTONUP, 0);
+    key(drive::Forward, Signal::KeyDown, Signal::KeyUp, 'W');
+    key(drive::Back, Signal::KeyDown, Signal::KeyUp, 'S');
+    key(drive::Guard, Signal::RightDown, Signal::RightUp, 0);
+    key(drive::Attack, Signal::LeftDown, Signal::LeftUp, 0);
     buttons = keys;
   }
   int fight(const Object &u, const Object &v, int tick) {
@@ -121,9 +122,13 @@ struct Pilot {
       } else if (u.stance == Stance::WindUp) {
         if (swings % 3 == 2 && tick - u.stanceSince < drive::heavyTicks)
           keys |= drive::Attack;
-      } else if (!striking(u.stance) && range < 1.65f && !(buttons & drive::Attack)) {
-        ++swings;
-        keys |= drive::Attack;
+      } else if (!striking(u.stance) && range < 1.65f) {
+        if (!(buttons & drive::Attack)) {
+          ++swings;
+          pressed = tick;
+          keys |= drive::Attack;
+        } else if (swings % 3 == 2 && tick - pressed < 5) // The wind-up may take a few ticks to show.
+          keys |= drive::Attack;
       }
       break;
     }
@@ -166,6 +171,11 @@ struct Pilot {
       if (control.result == Result::Hit || control.result == Result::Kill)
         ++hits;
     }
+    if (leaving) {
+      // The view is back in town at once. The host's answer may take a few ticks to arrive.
+      check(!camera.update(tickSeconds), "first person went on");
+      return;
+    }
     if (!enemy) {
       const auto role = scenario == Scenario::Shield ? Kind::Bowman : Kind::Guard;
       for (int i : w.actors) {
@@ -190,8 +200,10 @@ struct Pilot {
       keys = fight(u, w.objects[enemy], w.tick);
     check(camera.update(tickSeconds), "camera disengaged");
     press(keys);
-    if (killed || (scenario == Scenario::Shield && blocks >= 2) || (scenario == Scenario::Bow && hits >= 2))
-      check(camera.input({WM_KEYDOWN, 'V', {}}), "return to town ignored");
+    if (killed || (scenario == Scenario::Shield && blocks >= 2) || (scenario == Scenario::Bow && hits >= 2)) {
+      check(camera.input({Signal::KeyDown, 'V', {}}), "return to town ignored");
+      leaving = true;
+    }
   }
 };
 
@@ -351,7 +363,7 @@ int main(int argc, char **argv) {
   const auto timeout = std::chrono::steady_clock::now() + 60s;
   while (std::chrono::steady_clock::now() < timeout) {
     if (server) {
-      host.update(host.world ? 1. / tickRate : 0.);
+      host.update(host.world && !host.crowded() ? 1. / tickRate : 0.);
       check(host.online(), "lost host");
       const auto &seat = host.settings.slots[1];
       if (!host.world && seat.seat == Seat::Human && seat.ready)
@@ -390,14 +402,14 @@ int main(int argc, char **argv) {
         verifyGuest(guest, pilot, army.resident);
       if (both)
         compare(host, guest, report, pilot, army.resident, field.resident);
-      else
-        std::this_thread::sleep_for(150ms);
+      else if (server)
+        outlastGuest(host);
       return 0;
     }
     if ((server && !host.world) || (client && !guest.world))
       std::this_thread::sleep_for(1ms);
     else if (!both && server && host.world->tick >= march)
-      std::this_thread::sleep_for(4ms);
+      std::this_thread::sleep_for(10ms);
     else if (!both && server && host.world->tick % 24 == 0)
       std::this_thread::sleep_for(1ms);
     else if (!both)

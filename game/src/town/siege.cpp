@@ -152,7 +152,7 @@ void Community::siegeWork(int player){
     if(!ram){site.amount=1;continue;}
     list[i]=ram;
     auto& engine=w.objects[ram];
-    engine.angle=engine.lastAngle=std::atan2(p.x-site.p.x,p.z-site.p.z);
+    engine.angle=engine.lastAngle=steady::atan2(p.x-site.p.x,p.z-site.p.z);
     for(auto* r:crew){
       auto& u=w.objects[r->id];
       std::erase(site.sheltered,u.id);
@@ -162,6 +162,7 @@ void Community::siegeWork(int player){
       u.p=u.prev=p;
     }
     w.issue(engine,{Task::Guard,0,p});
+    gatherAtFlag(engine);
     w.notify(player,"The crew is ready. Give them field orders to move the ram.",p);
   }
 }

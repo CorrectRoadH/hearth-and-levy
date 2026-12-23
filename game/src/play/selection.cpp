@@ -202,7 +202,7 @@ void Council::selectionCard(){
     auto* stock=t.chest(o.id);
     if(family!=t.families.end()){
       title=format("{} {}",objectName(o.kind),family->id);
-      detail=format("{} meals    {} wood    {} stored",family->pantry,family->firewood,stock?stock->used():0);
+      detail=format("{}    {} wood    {} stored",several(family->pantry,"meal"),family->firewood,stock?stock->used():0);
       primary="Household";action=[this,id=family->id]{openFamily(id);};
       other="Chest";second=[this,id=o.id]{stores(Store::Home,id);};
     }else{
@@ -217,7 +217,7 @@ void Council::selectionCard(){
     other="Stores";second=[this]{stores(Store::Town);};
   }else if(o.kind==Kind::Town){
     icon=Mark::Castle;
-    detail=format("{} households    {} adults",t.families.size(),t.adults.size());
+    detail=format("{}    {}",several(t.families.size(),"household"),several(t.adults.size(),"adult"));
     primary="Overview";action=openPage(Page::Town);
     other=t.leader.resident?"Leader":"Appoint leader";second=openPage(Page::Leader);
   }else if(o.kind==Kind::Wharf){
@@ -231,7 +231,7 @@ void Council::selectionCard(){
     primary="Armoury";action=openPage(Page::Armoury);
     other="Militia";second=openPage(Page::Orders);
   }else if(o.kind==Kind::Market){
-    icon=Mark::Coin;detail=format("{} trips    {} earned",side().trips,side().earned);
+    icon=Mark::Coin;detail=format("{}    {} earned",several(side().trips,"trip"),side().earned);
     primary="Market";action=openPage(Page::Market);other="Trader";second=openPage(Page::Trader);
   }else if(fortification(o.kind)||o.kind==Kind::Tower||o.kind==Kind::Range||o.kind==Kind::Barracks){
     icon=Mark::Shield;detail=format("{} / {} HP",o.hp,o.maxHp);
@@ -275,9 +275,9 @@ void Council::selectionCard(){
   g.rect({x+15,y+71,(wide-30)*std::clamp(ratio,0.f,1.f),3},!o.complete()?gold:ratio<.4f?red:green);
   if(auto* person=t.find(o.id);own&&person&&viewControl.supported()&&!t.committed(*person)){
     button({x+14,y+86,73,34},primary,std::move(action),true);
-    button({x+92,y+86,76,34},"Orders",std::move(second),false,"Fight or change role   B");
+    button({x+92,y+86,76,34},"Orders",std::move(second),false,"Fight or change role   [B]");
     button({x+173,y+86,95,34},"First person",[this,id=o.id]{viewControl.request(id);},false,
-           "Take over this person   V",!session.paused);
+           "Take over this person   [V]",!session.paused);
   }else{
     button({x+14,y+86,124,34},primary,std::move(action),true);
     button({x+144,y+86,124,34},other,std::move(second));

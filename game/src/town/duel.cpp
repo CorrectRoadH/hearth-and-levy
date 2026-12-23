@@ -174,7 +174,7 @@ void Community::shoot(Object &u, int held) {
   const float draw = float(held) / drive::drawTicks;
   const float speed = stone ? 8.f + 7.f * draw : 13.f + 17.f * draw;
   const Point dir = drive::forward(u.angle);
-  const float flatSpeed = std::cos(u.lookPitch) * speed;
+  const float flatSpeed = steady::cos(u.lookPitch) * speed;
   const float limit = w.range(u) * (1.f + .1f * draw);
   float seconds = std::min(1.8f, limit / flatSpeed);
   // Keep even the last segment within the network map. The victim is
@@ -186,8 +186,8 @@ void Community::shoot(Object &u, int held) {
   const int ticks = std::max(1, int(seconds * tickRate));
   seconds = ticks * tickSeconds;
   const float eye = heightAt(u.p.x, u.p.z) + eyeHeight(u) +
-                    (stone ? .04f + .42f * std::sin(u.lookPitch) : -.065f);
-  const float end = eye + speed * std::sin(u.lookPitch) * seconds - 4.905f * seconds * seconds;
+                    (stone ? .04f + .42f * steady::sin(u.lookPitch) : -.065f);
+  const float end = eye + speed * steady::sin(u.lookPitch) * seconds - 4.905f * seconds * seconds;
   Missile shot{u.owner, u.id, 0, w.tick, w.tick + ticks, w.power(u), start,
                clampToMap(start + dir * (flatSpeed * seconds)), false};
   shot.stone = stone;

@@ -5,8 +5,10 @@
 namespace battle::rts {
 using namespace ink;
 using std::format;
-Council::Council(Session& match,Screen& s,bool visible,std::string_view start,const std::filesystem::path& portraits):
-  viewControl(match,s),hud(visible),session(match),screen(s),g(portraits),nickname(match.settings.slots[0].name){
+Council::Council(Session& match,Screen& s,Preferences& chosen,bool visible,std::string_view start):
+  viewControl(match,s),hud(visible),session(match),screen(s),prefs(chosen),g(true),
+  address(chosen.address),nickname(match.settings.slots[0].name){
+  g.size(prefs.scale/100.f);
   g.begin(s);
   if(match.mode==Mode::Local)localRivals=(match.settings.muster||match.settings.map==Map::Estuary)?players-1:std::clamp(match.settings.count()-1,1,players-1);
   localSetup=match.settings.muster||match.settings.map!=Map::Plains||match.settings.slots[1].raiders();
@@ -15,7 +17,7 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
   else if(start=="people"||start=="residents")page=Page::Residents;
   else if(start=="contracts")page=Page::Contracts;
   else if(start=="market")page=Page::Market;
-  else if(start=="projects")page=Page::Projects;
+  else if(start=="projects"||start=="research"){page=Page::Projects;projectGroup=start=="research"?3:0;}
   else if(start=="accounts")page=Page::Accounts;
   else if(start=="inventory"||start=="personal"||start=="home"){
     page=Page::Inventory;
@@ -38,12 +40,26 @@ Council::Council(Session& match,Screen& s,bool visible,std::string_view start,co
   else if(start=="households"||start=="family"){page=Page::Households;familyId=start=="family"?-1:0;}
   else if(start=="help")page=Page::Help;
   else if(start=="menu")page=Page::Menu;
+  else if(start.starts_with("settings")){
+    // A number behind the name opens a certain chapter.
+    if(const int n=start.back()-'1';n>=0&&n<int(Chapter::Count))chooser.chapter=Chapter(n);
+    overlay=Overlay::Preferences;
+    page=Page::None;
+  }
+  else if(start=="towns"||start=="result"||start=="guide"){
+    overlay=start=="towns"?Overlay::Towns:start=="result"?Overlay::Result:Overlay::Guide;
+    page=Page::None;
+  }
   else if(start=="none")page=Page::None;
 }
 bool Council::playing()const{return session.world&&session.ledger()&&(session.authority()||session.verified);}
 void Council::enter(bool match){
-  confirmSave=false;saveMode.reset();
   offer={};
+  resultShown=leaveAsked=yieldAsked=false;sinceSave=0;
+  talk(false);
+  std::erase_if(feed,[](const Bulletin& b){return b.who.empty();});
+  newsSeen=match?world().told-uint32_t(world().news.size()):0;
+  if(overlay==Overlay::Result&&!match)closeOverlay();
   viewControl.reset();
   leavingTown=journalOpen=false;
   if(match&&heroMode())page=Page::None;
@@ -95,9 +111,10 @@ std::string Council::fit(std::string text,float width,Font font)const{
 }
 void Council::panel(Box b,bool raised){g.panel(b,raised);surfaces.push_back(b);}
 void Council::hit(Box b,Action cb,std::string_view hint,Action context){
-  hits.push_back({b,std::move(cb),std::string(hint),std::move(context)});
+  hits.push_back({b,std::move(cb),spelt(hint),std::move(context)});
 }
-void Council::button(Box b,std::string_view txt,Action cb,bool active,std::string_view hint,bool enabled,Action context){
+void Council::button(Box b,std::string_view text,Action cb,bool active,std::string_view hint,bool enabled,Action context){
+  const auto txt=spelt(text);
   active=active&&enabled;
   bool over=b.has(mouse)&&enabled;
   g.rect(b,active?gold:over?0x405a60:0x1c2b30,.99f);
@@ -113,7 +130,9 @@ void Council::heading(std::string_view title,Mark mark,float height){
   panel({20,96,394,height});
   g.mark(mark,{51,131},30,gold);
   g.text(79,132,title,cream,Font::Heading);
-  button({364,116,30,30},"x",[this]{setPage(Page::None);},false,"Close this panel");
+  const Box shut{362,116,30,30};
+  button(shut,"",[this]{setPage(Page::None);},false,"Close this panel   Esc");
+  g.mark(Mark::Cross,shut.centre(),13,cream);
   divider(164);
 }
 void Council::divider(float y){g.rect({42,y,350,1},line,.57f);}
@@ -127,7 +146,7 @@ void Council::stepper(Box b,std::string_view value,Action minus,Action plus){
   g.text(b.centre().x,b.centre().z,value,cream,Font::Bold,Aln::Middle);
 }
 void Council::tip(){
-  if(!showTip||hoverTime<.28f)return;
+  if(!prefs.hints||!showTip||hoverTime<.28f||dragging)return;
   if(bag.menu.active()&&!bag.popover.has(mouse))return;
   for(auto it=hits.rbegin();it!=hits.rend();++it){
     if(!it->box.has(mouse))continue;
@@ -145,30 +164,33 @@ void Council::status(){
   std::string text;
   bool council=false;
   if(session.notice>0)text=session.status;
-  if(playing()&&text.empty()){
+  const bool below=overlay!=Overlay::None; // under the page, which hides the usual place
+  if(playing()&&text.empty()&&!below){
     if(world().finished())text=world().winner==players?"Draw":
         world().winner==world().config.slots[session.local].team?"Victory":"Defeat";
     else if(manoeuvre!=Verb::Go)text=manoeuvre==Verb::Target?"Click an enemy or advance into the fog    /    Esc to cancel":
-        manoeuvre==Verb::Rally?"Choose where to move    /    Esc to cancel":manoeuvre==Verb::Fishery?
+        manoeuvre==Verb::FieldOrder?"Choose where to move    /    Esc to cancel":
+        manoeuvre==Verb::Rally?"Choose where new troops gather    /    Esc to cancel":manoeuvre==Verb::Fishery?
         "Choose open water to fish    /    Esc to cancel":manoeuvre==Verb::Patrol?"Choose a patrol point     /     Esc to cancel":"Choose where to advance     /     Esc to cancel";
     else if(barrier(plan))text=format("Drag a {}    Shift to continue    Right click to cancel",objectName(plan));
     else if(plan!=Kind::Count)text=format("{}   /   Left click to place   /   Right click to cancel",objectName(plan));
     else if(side().defeated>=0)text="Your town has fallen";
     else if(session.paused)text=session.mode==Mode::Local?"Paused":"Paused by host";
     else if(page!=Page::War&&!(text=warNotice()).empty())council=true;
-    else if(town().watch.alert(world().tick))text=town().watch.hostiles?"Enemies sighted   /   G to inspect the watch":"Watch on alert   /   G to inspect";
+    else if(town().watch.alert(world().tick))text=town().watch.hostiles?"Enemies sighted   /   [G] to inspect the watch":"Watch on alert   /   [G] to inspect";
   }
   if(text.empty())return;
-  const float left=playing()&&page!=Page::None?426.f:12.f;
-  const float right=playing()?g.width-259.f:g.width-12.f;
+  text=spelt(text);
+  const float left=playing()&&!below&&page!=Page::None?426.f:12.f;
+  const float right=playing()&&!below?g.width-259.f:g.width-12.f;
   const auto font=g.length(text,Font::Bold)+46>right-left?Font::Tiny:Font::Bold;
   const float width=std::min(g.length(text,font)+46.f,right-left);
   const float mid=std::clamp(g.width*.5f,left+width*.5f,right-width*.5f);
-  float y=playing()?g.height-120:g.height-54;
+  float y=playing()&&!below?g.height-120:g.height-54;
   Box message{mid-width*.5f,y-19,width,38};
   if(council){
     panel(message,message.has(mouse));
-    hit(message,[this]{setPage(Page::War);},"Open the war council   Shift + G");
+    hit(message,[this]{setPage(Page::War);},"Open the war council   Shift + [G]");
   }else g.panel(message);
   g.text(mid,y,fit(text,right-left-46,font),council&&town().war.threatened()?red:gold,font,Aln::Middle);
 }
@@ -190,8 +212,15 @@ void Council::clockHud(){
 }
 iso_overlay Council::draw(const Screen* transit){
   if(!hud||page!=Page::War||viewControl.active()||!playing())offer={};
+  if(page!=Page::Menu)leaveAsked=yieldAsked=false;
+  g.size(prefs.scale/100.f);
   g.begin(screen);
   surfaces.clear();hits.clear();map={};
+  auto finish=[this]{
+    drawOverlay();
+    if(overlay!=Overlay::None)status();
+    return g.finish();
+  };
   if(playing()){
     if(transit&&(viewControl.active()||page==Page::None)){
       if(!transit->subject&&(world().config.fog||town().hero.outlaw))
@@ -200,13 +229,14 @@ iso_overlay Council::draw(const Screen* transit){
       return g.finish();
     }
     if(viewControl.active()){
-      if(hud){eyeHud();if(heroMode())heroHud();clockHud();}
-      return g.finish();
+      if(hud){eyeHud();if(heroMode())heroHud();bulletins();clockHud();}
+      return finish();
     }
     if(world().config.fog||town().hero.outlaw)g.fog(screen,world().sight[session.viewer()].tiles.data(),Vision::side);
     if(heroMode()){
-      if(hud){heroMap();clockHud();tip();}
-      return g.finish();
+      if(hud){heroMap();bulletins();clockHud();}
+      if(hud&&overlay==Overlay::None)tip();
+      return finish();
     }
     if(hud){
       hovered=!drag&&plan==Kind::Count&&showTip?under(mouse):0;
@@ -240,14 +270,16 @@ iso_overlay Council::draw(const Screen* transit){
       }
       if(formationVisible())formations();
       groupButtons();
-      if(drawer<0)status();
+      if(drawer<0&&overlay==Overlay::None)status();
+      bulletins();
       bar();
       clockHud();
     }
   }else{
-    lobby();status();
+    // A page over the lobby has the picture behind it to itself.
+    if(overlay==Overlay::None){lobby();status();}
   }
-  tip();
-  return g.finish();
+  if(overlay==Overlay::None)tip();
+  return finish();
 }
 } // namespace battle::rts

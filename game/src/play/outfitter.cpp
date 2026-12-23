@@ -94,7 +94,7 @@ void Council::clothing() {
           format("{} in town stores. View market demand.", have));
       x += 116;
     }
-  g.text(42, 621, format("{} coins", price), gold, Font::Bold);
+  g.text(42, 621, several(price, "coin"), gold, Font::Bold);
   g.text(391, 621, format("{} available after meals", r->budget), r->budget >= price ? green : muted,
          Font::Body, Aln::Right);
   auto &visit = r->visit;

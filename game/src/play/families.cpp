@@ -276,7 +276,7 @@ void Council::familyDetail(const Family &f, const HouseholdStock &stock) {
   if (adults.empty())
     adults = "No adults";
   if (g.length(adults, Font::Bold) > 235.f)
-    adults = format("{} adults", stock.people - int(f.children.size()));
+    adults = several(stock.people - int(f.children.size()), "adult");
   g.text(42, 235, adults, cream, Font::Bold);
   g.text(391, 235, format("{} {}", f.children.size(), f.children.size() == 1 ? "child" : "children"), muted,
          Font::Body, Aln::Right);
@@ -302,7 +302,7 @@ void Council::familyDetail(const Family &f, const HouseholdStock &stock) {
   supply(364, Resource::Wood, stock.fuel);
   g.portrait(int(Resource::Gold), {63, 430}, 41);
   g.text(96, 423, "Family purse", cream, Font::Bold);
-  g.text(391, 423, format("{} coins", f.coins), gold, Font::Bold, Aln::Right);
+  g.text(391, 423, several(f.coins, "coin"), gold, Font::Bold, Aln::Right);
   if (t.leader.serial || f.civic.duty || f.civic.levy) {
     g.text(96, 445, format("{} held for orders", stock.held), muted, Font::Tiny);
     const auto trust = format("{}    {}%   >", f.civic.duty ? "Duty owed" : "Trust", f.civic.trust);
@@ -311,7 +311,7 @@ void Council::familyDetail(const Family &f, const HouseholdStock &stock) {
         {230, 432, 161, 29}, [this, id = f.id] { openFamily(id, true); },
         "Open this family's tax, reward and duty record.");
   } else
-    g.text(96, 445, format("{} coins held for orders", stock.held), muted, Font::Tiny);
+    g.text(96, 445, several(stock.held, "coin") + " held for orders", muted, Font::Tiny);
   divider(467);
   if (housed) {
     auto adjust = [this, id = f.id, home = f.house](HouseRule key, int value) {

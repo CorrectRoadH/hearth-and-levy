@@ -188,7 +188,7 @@ std::string Community::counter(int player, const Command &c) {
     u.inside = b.id;
     b.sheltered.push_back(u.id);
     const Point outward = u.p - b.p;
-    pilot.yaw = u.angle = u.lastAngle = std::atan2(outward.x, outward.z);
+    pilot.yaw = u.angle = u.lastAngle = steady::atan2(outward.x, outward.z);
     pilot.pitch = u.lookPitch = 0;
     pilot.nextTransfer = w.tick + 4;
     return {};

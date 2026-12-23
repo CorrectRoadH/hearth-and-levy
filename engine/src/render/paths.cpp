@@ -28,7 +28,8 @@ void Paths::geometry(const iso_crowd& crowd) {
     const auto joint = vertices[indices[i]].joint;
     expect(joint == vertices[indices[i + 1]].joint && joint == vertices[indices[i + 2]].joint,
            "Every traced triangle must belong to one joint");
-    groups[joint].append_range(indices.subspan(i, 3));
+    const auto corners = indices.subspan(i, 3);
+    groups[joint].insert(groups[joint].end(), corners.begin(), corners.end());
   }
   auto positions = device_.buffer(vertices.size() * sizeof(Float3), Place::shared, input);
   auto xyz = positions.map<Float3>();
@@ -52,8 +53,8 @@ void Paths::geometry(const iso_crowd& crowd) {
   cmd.sync();
   revision_ = crowd.geometry_id;
   if (!revision_) {
-    old_vertices_.assign_range(vertices);
-    old_indices_.assign_range(indices);
+    old_vertices_.assign(vertices.begin(), vertices.end());
+    old_indices_.assign(indices.begin(), indices.end());
   }
 }
 

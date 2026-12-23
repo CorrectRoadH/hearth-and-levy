@@ -30,7 +30,7 @@ Battle::Battle(int n, uint32_t seed) : each(n), grid(width * width), seed_(seed)
     u.seed = random(i + seed);
     u.p =
         u.previous = {-face * (4.65f + rank * depth + (u.wing == 1 ? 0.f : 1.6f) + .33f * u.seed +
-                               std::min(1.f, n / 128.f) * (1.25f + 1.18f * std::sin(col * .32f + u.side * pi))),
+                               std::min(1.f, n / 128.f) * (1.25f + 1.18f * steady::sin(col * .32f + u.side * pi))),
                       (col - .5f * (columns - 1)) * spacing + (u.wing - 1) * 1.9f + .19f * random(i + seed + 19)};
     u.gait = u.seed * 2 * pi;
     u.facing = u.lastFacing = face * pi / 2;
@@ -145,8 +145,8 @@ void Battle::plan(int i) {
   Point move{};
   if (!marching && a.enemy >= 0) {
     const Point dir = (units[a.enemy].p - u.p).unit();
-    const float approach = std::clamp((std::sqrt(best) - 1.38f - .072f*std::sin(.049f*ticks+u.seed*21) - .14f*(u.flinch>0)) * 5.f, -.7f, 2.8f);
-    move = dir * approach + Point{-dir.z, dir.x} * (.54f * std::sin(.059f * ticks + 21 * u.seed));
+    const float approach = std::clamp((std::sqrt(best) - 1.38f - .072f*steady::sin(.049f*ticks+u.seed*21) - .14f*(u.flinch>0)) * 5.f, -.7f, 2.8f);
+    move = dir * approach + Point{-dir.z, dir.x} * (.54f * steady::sin(.059f * ticks + 21 * u.seed));
     if (u.order == Order::hold && (u.p - u.goal).sq() > 1.2f) move = (u.goal - u.p).unit();
   } else if (u.order != Order::charge) {
     const Point delta = u.goal - u.p;
@@ -184,7 +184,7 @@ void Battle::fight(int i) {
   u.block = std::max(0.f, u.block - step);
   if (u.phase >= 1 && a.enemy >= 0 && u.order != Order::march && u.wait <= 0 && u.flinch < .12f) {
     const Point d = units[a.enemy].p - u.p;
-    const float angle = wrap(std::atan2(d.x, d.z) - u.facing);
+    const float angle = wrap(steady::atan2(d.x, d.z) - u.facing);
     if (d.sq() < 1.56f * 1.56f && std::abs(angle) < .63f) {
       u.target = a.enemy;
       u.phase = 0;
@@ -199,11 +199,11 @@ void Battle::fight(int i) {
     const auto& v = units[u.target];
     const Point d = v.p - u.p;
     const float range = u.strike == Strike::thrust ? 1.78f : 1.63f;
-    if (!v.alive() || d.sq() > range * range || std::abs(wrap(std::atan2(d.x, d.z) - u.facing)) > .87f) {
+    if (!v.alive() || d.sq() > range * range || std::abs(wrap(steady::atan2(d.x, d.z) - u.facing)) > .87f) {
       misses++;
       return;
     }
-    const bool faces = std::abs(wrap(std::atan2(-d.x, -d.z) - v.facing)) < 1.45f;
+    const bool faces = std::abs(wrap(steady::atan2(-d.x, -d.z) - v.facing)) < 1.45f;
     const bool clash = faces && v.target == i && std::abs(actions[u.target].phase - contact) < .045f;
     const bool defended = faces && (clash || v.parry > .045f);
     if (defended) {
@@ -271,7 +271,7 @@ void Battle::tick() {
       if(!u.alive())u.impact=dir;
       if (u.severed) {
         const float side = (u.severed == 4 || u.severed == 10) ? 1.f : -1.f;
-        dir = Point{side * std::cos(u.facing), -side * std::sin(u.facing)} + dir * .35f;
+        dir = Point{side * steady::cos(u.facing), -side * steady::sin(u.facing)} + dir * .35f;
       }
       wounds.push_back({u.p, dir, ticks, salt, u.severed && u.severed < 9 ? .46f : 1.21f, !u.alive()});
       if (!u.alive()) {
@@ -294,7 +294,7 @@ void Battle::tick() {
     int opponent = (u.phase < .76f && u.target >= 0) ? u.target : a.enemy;
     if (opponent >= 0 && u.order != Order::march) look = units[opponent].p - u.p;
     if (look.sq() > .11f)
-      u.facing = wrap(u.facing + std::clamp(wrap(std::atan2(look.x, look.z) - u.facing), -.118f, .118f));
+      u.facing = wrap(u.facing + std::clamp(wrap(steady::atan2(look.x, look.z) - u.facing), -.118f, .118f));
     const float speed = std::sqrt(u.velocity.sq());
     u.running += (std::min(1.f, speed * .35f) - u.running) * .23f;
     u.stride = std::min(speed * step * 2.65f, .26f);

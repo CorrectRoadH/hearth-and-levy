@@ -151,6 +151,15 @@ std::string Community::applyOrder(int player,const Command& c,bool opening){
       return error;
     }
     case Verb::Formation:return w.apply(player,c);
+    case Verb::Research:return study(player,c);
+    case Verb::Rally:{
+      auto& side=w.sides[player];
+      if(!c.ids.empty()||c.target||c.value>1)return "Choose where new troops gather.";
+      if(c.value&&!w.nav.clear(c.p))return "Choose open ground for the flag.";
+      side.rallied=c.value!=0;
+      side.rally=c.value?c.p:Point{};
+      return {};
+    }
     case Verb::War:return warOrder(player,c);
     case Verb::Errand:return errandOrder(player,c);
     case Verb::Leadership:return leaderOrder(player,c);

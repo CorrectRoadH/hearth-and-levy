@@ -268,7 +268,7 @@ void households(){
     auto& dest=r.town(1);
     r.household().civic.trust=0;
     if(reason==0){
-      check(dest.adults.size()==r.w.config.limit-1&&dest.homes.back().family==0,"capacity precondition");
+      check(int(dest.adults.size())==r.w.config.limit-1&&dest.homes.back().family==0,"capacity precondition");
       dest.families.front().children.push_back({r.w.tick,{dest.adults[0].id,dest.adults[1].id}});
     }else if(reason==1){
       r.household().children.push_back({r.w.tick,{r.id,r.town(0).adults[1].id}});

@@ -1,7 +1,10 @@
 #pragma once
 #include "hud.hpp"
+#include "typeface.hpp"
 #include <filesystem>
+#include <memory>
 #include <string_view>
+#include <unordered_map>
 
 namespace battle::rts {
 namespace ink {
@@ -19,11 +22,14 @@ struct Box{
 enum class Font { Tiny, Label, Body, Bold, Button, Heading, Large, Title, Count };
 enum class Aln { Left, Middle, Right };
 enum class Mark { Castle,Eagle,Helmet,Swords,Down,Left,Right,Check,Plus,Cross,Play,Pause,Shield,
-                  Cog,Flag,Move,Aim,Stop,House,Triangle,Diamond,Person,Chat,Coin,Eye,Arrow,Laurel,Count };
+                  Cog,Flag,Move,Aim,Stop,House,Triangle,Diamond,Person,Chat,Coin,Eye,Arrow,Laurel,
+                  Screen,Mouse,Keyboard,Save,Info,Up,Count };
 
 class Canvas {
  public:
-  explicit Canvas(const std::filesystem::path& path={});
+  // Coordinates cover at least this area at full interface size.
+  static constexpr float designWidth=1460,designHeight=900;
+  explicit Canvas(bool portraits=false);
   void begin(const Screen& screen);
   iso_overlay finish();
   void rect(Box r,Colour colour,float alpha=1);
@@ -42,20 +48,32 @@ class Canvas {
   void label(float x,float y,std::string_view label,Colour c=ink::brass,Aln a=Aln::Left);
   Point ui(Point p)const{return p*(1/scale);}
   void fog(const Screen&,const uint8_t* pixels,int side);
+  // The player's preferred share of the largest interface that fits.
+  void size(float share){preferred=std::clamp(share,.5f,1.f);}
   float width=0,height=0,scale=1;
  private:
   static constexpr int tileSize=72,sheetColumns=28,sheetRows=26;
-  static constexpr int sheetWidth=tileSize*sheetColumns,sheetHeight=tileSize*sheetRows;
-  static constexpr int atlasWidth=2048,atlasHeight=2048;
-  static constexpr float dpi=1.45f;
-  // Last tile before the first clothing row is reserved for the app icon.
-  static constexpr int crestTile=2*sheetColumns-1;
-  bool hasCrest=false;
+  static constexpr int sheetWidth=tileSize*sheetColumns,itemHeight=tileSize*sheetRows;
+  static constexpr int crestSize=256,sheetHeight=itemHeight+crestSize;
+  static constexpr int fogWidth=488,fogHeight=272;
+  static constexpr int atlasWidth=2048,firstRow=fogHeight+4,tallest=8192;
+  struct Face {const Typeface* type;float size;};
+  // A picture in the atlas and its offset from the pen in screen pixels.
+  struct Stamp {Box uv;float left=0,top=0;};
+  std::unique_ptr<Typeface> body,strong,serif;
+  float preferred=1,drawnScale=0;
+  uint32_t revision=0;
+  int shelfX=2,shelfY=firstRow,shelfHeight=0;
+  std::unordered_map<uint64_t,Stamp> stamps;
   std::vector<uint8_t> atlas,sheet,fogRows,fogMask;
   std::vector<iso_sprite> sprites;
-  Box glyphs[int(Font::Count)][128]{},marks[int(Mark::Count)]{};
   Box gradient[2][2]{},circle{},blur{},oval{};
+  Face face(Font)const;
+  Box place(int w,int h);
+  void changed();
+  const Stamp& glyph(Font,char32_t,int phase);
+  const Stamp& symbol(Mark,int pixels);
   void stamp(Box r,Box texture,Colour colour,float opacity);
-  void masks();
+  void reset();
 };
 } // namespace battle::rts

@@ -1,127 +1,24 @@
-#include <windows.h>
-#include <windowsx.h>
+#include "army.hpp"
+#include "base/check.hpp"
+#include "hud.hpp"
+#include "platform/system.hpp"
+#include "rts/app.hpp"
+#include "usage.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <iostream>
-#include <fcntl.h>
-#include <io.h>
-#include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <memory>
-#include <numeric>
 #include <string_view>
-#include "army.hpp"
-#include "hud.hpp"
-#include "rts/app.hpp"
-#include "base/check.hpp"
+#include <thread>
+#include <vector>
 
 namespace battle {
 using game::check;
 using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
-std::vector<Input> events;
-bool open = true;
-LRESULT CALLBACK onEvent(HWND window, UINT message, WPARAM w, LPARAM l) {
-  Point m{float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l))};
-  switch (message) {
-    case WM_SETCURSOR:
-      if (LOWORD(l)==HTCLIENT && GetPropW(window,L"iso.relative")){
-        SetCursor(nullptr);
-        return TRUE;
-      }
-      break;
-    case WM_INPUT: {
-      RAWINPUT data{};
-      UINT size=sizeof(data);
-      if(GetPropW(window,L"iso.relative")&&
-         GetRawInputData(reinterpret_cast<HRAWINPUT>(l),RID_INPUT,&data,&size,sizeof(RAWINPUTHEADER))==size&&
-         data.header.dwType==RIM_TYPEMOUSE&&!(data.data.mouse.usFlags&MOUSE_MOVE_ABSOLUTE)){
-        const auto& raw=data.data.mouse;
-        if(raw.lLastX||raw.lLastY)events.push_back({message,w,{float(raw.lLastX),float(raw.lLastY)}});
-      }
-      break;
-    }
-    case WM_SYSKEYDOWN:
-    case WM_SYSKEYUP:
-    case WM_SYSCHAR:
-      // Only the town's Alt+number shortcuts. Other system keys, including
-      // Alt+F4, still go to the default window procedure.
-      if (w >= '1' && w <= '4' && (l & (1 << 29))) {
-        if (message == WM_SYSKEYDOWN && !(l & (1 << 30)))
-          events.push_back({message, w, {}});
-        return 0;
-      }
-      break;
-    case WM_KEYDOWN:
-      if (!(l & (1 << 30))) events.push_back({message, w, {}});
-      return 0;
-    case WM_MOUSEWHEEL:
-      events.push_back({message, w, {}});
-      return 0;
-    case WM_LBUTTONDOWN:
-      SetCapture(window);
-      events.push_back({message, w, m});
-      return 0;
-    case WM_LBUTTONUP:
-      ReleaseCapture();
-      events.push_back({message, w, m});
-      return 0;
-    case WM_KEYUP:
-    case WM_CHAR:
-    case WM_MBUTTONDOWN:
-    case WM_MBUTTONUP:
-    case WM_RBUTTONUP:
-    case WM_MOUSEMOVE:
-    case WM_RBUTTONDOWN:
-      events.push_back({message, w, m});
-      return 0;
-    case WM_KILLFOCUS:
-      if(GetPropW(window,L"iso.relative"))ClipCursor(nullptr);
-      events.push_back({message, 0, {}});
-      break;
-    case WM_CLOSE:
-      open = false;
-      return 0;
-    case WM_DESTROY:
-      open = false;
-      return 0;
-  }
-  return DefWindowProcW(window, message, w, l);
-}
-HWND windowFor(Screen& s, bool smoke) {
-  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-  WNDCLASSW kind{};
-  kind.lpfnWndProc = onEvent;
-  kind.hInstance = GetModuleHandleW(nullptr);
-  kind.hIcon = LoadIconW(kind.hInstance, MAKEINTRESOURCEW(101));
-  kind.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-  kind.lpszClassName = L"HearthAndLevy";
-  RegisterClassW(&kind);
-  // Hidden render checks must retain the requested pixel dimensions
-  // even when the desktop is smaller than the test target.
-  if (!smoke) {
-    s.w = std::min(s.w, GetSystemMetrics(SM_CXSCREEN) - 60);
-    s.h = std::min(s.h, GetSystemMetrics(SM_CYSCREEN) - 125);
-  }
-  RECT r{0, 0, s.w, s.h};
-  const DWORD style = smoke ? WS_POPUP : WS_OVERLAPPEDWINDOW | WS_VISIBLE;
-  AdjustWindowRect(&r, style, FALSE);
-  const int position = smoke ? 0 : CW_USEDEFAULT;
-  HWND hwnd = CreateWindowW(kind.lpszClassName, L"Hearth & Levy  |  Preparing the battlefield",
-                            style, position, position, r.right - r.left, r.bottom - r.top,
-                            nullptr, nullptr, kind.hInstance, nullptr);
-  if (!hwnd) throw std::runtime_error("Window creation failed");
-  if (smoke && (!GetClientRect(hwnd, &r) || r.right != s.w || r.bottom != s.h))
-    throw std::runtime_error("Hidden test window did not match the requested render size");
-  return hwnd;
-}
-void pump() {
-  for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) {
-    TranslateMessage(&m);
-    DispatchMessageW(&m);
-  }
-}
 void announce(Controls& ui, const std::string& what) {
   ui.message = what;
   ui.flash = 1.4f;
@@ -158,13 +55,11 @@ void select(Battle& sim, const Screen& s, const Controls& ui, bool add) {
   if (nearest >= 0) sim.units[nearest].selected = !sim.units[nearest].selected;
 }
 
-void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, float dt) {
+void input(iso_engine* engine, Window& window, Screen& s, Controls& ui, Battle& sim, float dt) {
   auto& c = s.cam;
-  RECT r{};
-  GetClientRect(hwnd, &r);
-  if (r.right >= 2 && r.bottom >= 2) {
-    s.w = r.right;
-    s.h = r.bottom;
+  if (const auto area = window.size(); area.w >= 2 && area.h >= 2) {
+    s.w = area.w;
+    s.h = area.h;
     check(iso_engine_resize(engine, s.w, s.h));
   }
   const auto restart = [&](int each) {
@@ -177,20 +72,22 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
     announce(ui, std::to_string(each * 2) + " soldiers");
   };
   for (auto [event, key, m] : events) {
-    if (event == WM_KILLFOCUS) {
+    if (event == Signal::FocusLost) {
       ui.dragging = false;
+      ui.keys.fill(false);
       continue;
     }
-    if (event == WM_MOUSEWHEEL) c.view_height *= std::pow(.865f, GET_WHEEL_DELTA_WPARAM(key) / 120.f);
-    if (event == WM_MOUSEMOVE) ui.mouse = m;
-    if (event == WM_LBUTTONDOWN || event == WM_RBUTTONDOWN) {
+    if (event == Signal::KeyDown || event == Signal::KeyUp) ui.keys[size_t(key) % ui.keys.size()] = event == Signal::KeyDown;
+    if (event == Signal::Wheel) c.view_height *= std::pow(.865f, float(key) / wheelNotch);
+    if (event == Signal::Move) ui.mouse = m;
+    if (event == Signal::LeftDown || event == Signal::RightDown) {
       if (ui.show && s.w >= 920 && s.h >= 480 && m.x >= 24 && m.x <= 172 && m.z >= s.h - 168 && m.z <= s.h - 20 &&
-          event == WM_LBUTTONDOWN) {
+          event == Signal::LeftDown) {
         c.target[0] = (m.x - 98) / .81;
         c.target[2] = (m.z - s.h + 94) / .81;
         continue;
       }
-      if (ui.attack || event == WM_RBUTTONDOWN) {
+      if (ui.attack || event == Signal::RightDown) {
         if (sim.selected()) {
           double target[3];
           check(iso_pick(engine, &c, m.x, m.z, target));
@@ -206,13 +103,13 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
         ui.down = ui.mouse = m;
       }
     }
-    if (event == WM_LBUTTONUP && ui.dragging) {
+    if (event == Signal::LeftUp && ui.dragging) {
       ui.mouse = m;
-      select(sim, s, ui, (key & MK_SHIFT) != 0);
+      select(sim, s, ui, (key & Held::Shift) != 0);
       ui.dragging = false;
     }
-    if (event != WM_KEYDOWN) continue;
-    if (key == VK_ESCAPE) {
+    if (event != Signal::KeyDown) continue;
+    if (key == Key::Escape) {
       if (ui.attack)
         ui.attack = false;
       else if (sim.selected())
@@ -220,32 +117,16 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
       else
         open = false;
     }
-    if (key == VK_SPACE) ui.paused = !ui.paused;
-    if (key == VK_TAB) ui.show = !ui.show;
-    if (key == VK_F11) {
-      static WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
-      ui.fullscreen = !ui.fullscreen;
-      if (ui.fullscreen) {
-        GetWindowPlacement(hwnd, &saved);
-        MONITORINFO mi{sizeof(MONITORINFO)};
-        GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
-        const auto area = mi.rcMonitor;
-        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-        SetWindowPos(hwnd, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
-                     SWP_FRAMECHANGED);
-      } else {
-        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        SetWindowPlacement(hwnd, &saved);
-        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
-      }
-    }
-    if (key == VK_OEM_PLUS || key == VK_ADD) ui.speed = std::min(2.f, ui.speed * 2);
-    if (key == VK_OEM_MINUS || key == VK_SUBTRACT) ui.speed = std::max(.125f, ui.speed * .5f);
+    if (key == Key::Space) ui.paused = !ui.paused;
+    if (key == Key::Tab) ui.show = !ui.show;
+    if (key == Key::F11) window.fullscreen(!window.fullscreen());
+    if (key == Key::Plus || key == Key::PadAdd) ui.speed = std::min(2.f, ui.speed * 2);
+    if (key == Key::Minus || key == Key::PadSubtract) ui.speed = std::max(.125f, ui.speed * .5f);
     if (key == 'Q') c.heading = (c.heading + 7) % 8;
     if (key == 'E') c.heading = (c.heading + 1) % 8;
     if (key == 'R') restart(sim.each);
-    if (key == VK_HOME) frameArmies(s, sim);
-    if (key >= VK_F1 && key <= VK_F6) restart(std::array{128, 512, 1024, 4096, 8192, 12288}[key - VK_F1]);
+    if (key == Key::Home) frameArmies(s, sim);
+    if (key >= Key::F1 && key <= Key::F6) restart(std::array{128, 512, 1024, 4096, 8192, 12288}[key - Key::F1]);
     if (key >= '1' && key <= '4') {
       sim.select(key == '4' ? -1 : int(key - '1'));
       ui.attack = false;
@@ -263,11 +144,11 @@ void input(iso_engine* engine, HWND hwnd, Screen& s, Controls& ui, Battle& sim, 
   const float x = std::abs(std::cos(half)), z = std::abs(std::sin(half)), aspect = float(s.w) / s.h;
   const float across = .5f * std::max(aspect * x + 1.732f * z, aspect * z + 1.732f * x);
   c.view_height = std::clamp(c.view_height, 3.1f, 124.f / across);
-  if (GetForegroundWindow() == hwnd) {
-    const auto down = [](int k) { return GetAsyncKeyState(k) < 0; };
-    float right = float((down('D') || down(VK_RIGHT)) - (down(VK_LEFT) || down('A')));
-    float up = float((down('W') || down(VK_UP)) - (down('S') || down(VK_DOWN))) * 1.73f;
-    float a = c.heading * pi / 4, v = dt * c.view_height * (down(VK_SHIFT) ? 1.25f : .59f);
+  if (window.focused()) {
+    const auto& down = ui.keys;
+    float right = float((down['D'] || down[Key::Right]) - (down[Key::Left] || down['A']));
+    float up = float((down['W'] || down[Key::Up]) - (down['S'] || down[Key::Down])) * 1.73f;
+    float a = c.heading * pi / 4, v = dt * c.view_height * (down[Key::Shift] ? 1.25f : .59f);
     c.target[0] += (right * std::cos(a) - up * std::sin(a)) * v;
     c.target[2] += (-right * std::sin(a) - up * std::cos(a)) * v;
   }
@@ -351,7 +232,7 @@ struct Options {
 int run(Options o) {
   auto boot = Clock::now();
   const bool pipe = o.video == "-";
-  if (pipe) _setmode(_fileno(stdout), _O_BINARY);
+  if (pipe) platform::binaryOutput();
   FILE* log = pipe ? stderr : stdout;
   auto& s = o.screen;
   auto& ui = o.ui;
@@ -364,11 +245,17 @@ int run(Options o) {
   } else
     s.cam.view_height = o.zoom;
   bool interactive = o.smoke || (o.shot.empty() && o.video.empty() && !o.bench);
-  HWND hwnd = interactive ? windowFor(s, o.smoke) : nullptr;
+  std::unique_ptr<Window> window;
+  if (interactive) {
+    window = std::make_unique<Window>(Window::Options{s.w, s.h, o.smoke});
+    window->title("Hearth & Levy  |  Preparing the battlefield");
+    s.w = window->size().w;
+    s.h = window->size().h;
+  }
   iso_engine_desc d = ISO_INIT(iso_engine_desc);
   d.width = s.w;
   d.height = s.h;
-  d.window = hwnd;
+  d.window = window ? window->surface() : nullptr;
   if (o.validate) d.flags = ISO_ENGINE_VALIDATE;
   d.log = [](void*, iso_log_level level, const char* message) {
     if (level != ISO_LOG_INFO || std::string_view(message).find("threads") != std::string_view::npos)
@@ -393,7 +280,7 @@ int run(Options o) {
   });
   std::fprintf(log, "Field in %.2f s\n", elapsed(boot));
   std::fflush(stdout);
-  if (hwnd) SetWindowTextW(hwnd, L"Hearth & Levy  |  Battle     F1 - F6   Army size     Home   Overview");
+  if (window) window->title("Hearth & Levy  |  Battle     F1 - F6   Army size     Home   Overview");
   sim.advance(o.start);
   std::ofstream raw;
   if (!pipe && !o.video.empty()) {
@@ -423,19 +310,19 @@ int run(Options o) {
     if (i == 0) start = now;
     if (interactive) {
       if (o.smoke && i >= 0) {
-        const auto key = [&](WPARAM k) { SendMessageW(hwnd, WM_KEYDOWN, k, 0); };
-        const auto mouse = [&](UINT type, int x, int y) { SendMessageW(hwnd, type, 0, MAKELPARAM(x, y)); };
+        const auto key = [&](int k) { window->send(Signal::KeyDown, k); };
+        const auto mouse = [&](Signal type, int x, int y) { window->send(type, 0, {float(x), float(y)}); };
         switch (i) {
           case 0:
-            key(VK_SPACE);
+            key(Key::Space);
             break;
           case 1:
-            mouse(WM_LBUTTONDOWN, 5, 5);
-            mouse(WM_LBUTTONUP, s.w - 5, s.h - 5);
+            mouse(Signal::LeftDown, 5, 5);
+            mouse(Signal::LeftUp, s.w - 5, s.h - 5);
             break;
           case 2:
             if (!ui.paused || sim.selected() < 1) throw std::runtime_error("Box selection failed");
-            mouse(WM_RBUTTONDOWN, s.w / 3, s.h / 2);
+            mouse(Signal::RightDown, s.w / 3, s.h / 2);
             break;
           case 3:
             if (ui.message != "Move into formation") throw std::runtime_error("Move failed");
@@ -445,22 +332,22 @@ int run(Options o) {
           case 4:
             if (ui.message != "Hold position") throw std::runtime_error("Hold failed");
             key('F');
-            mouse(WM_LBUTTONDOWN, s.w / 2, s.h / 2);
+            mouse(Signal::LeftDown, s.w / 2, s.h / 2);
             break;
           case 5:
             if (ui.message != "Attack move") throw std::runtime_error("Attack move failed");
             key('E');
-            key(VK_OEM_PLUS);
+            key(Key::Plus);
             key('4');
             key('C');
-            key(VK_SPACE);
+            key(Key::Space);
             break;
           case 6:
             if (ui.paused || sim.selected() != sim.alive[0] || ui.message != "Charge" || ui.speed != 2)
               throw std::runtime_error("Charge or speed failed");
             key('R');
             key('1');
-            SetWindowPos(hwnd, nullptr, 0, 0, s.w + 88, s.h + 72, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER);
+            window->resize(s.w + 88, s.h + 72);
             break;
           case 12:
             if (!sim.selected() || sim.selected() >= sim.each) throw std::runtime_error("Wing selection failed");
@@ -470,10 +357,10 @@ int run(Options o) {
         }
       }
       pump();
-      input(engine, hwnd, s, ui, sim, float(dt));
+      input(engine, *window, s, ui, sim, float(dt));
       if (!open) break;
-      if (IsIconic(hwnd)) {
-        Sleep(30);
+      if (window->minimised()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
         continue;
       }
       ui.flash = std::max(0.f, ui.flash - float(dt));
@@ -558,19 +445,33 @@ int run(Options o) {
   return 0;
 }
 }  // namespace battle
+int start(int argc, char** argv) {
+  const std::vector<std::string_view> args(argv + 1, argv + argc);
+  const auto has = [&](std::initializer_list<std::string_view> names) {
+    return std::ranges::find_first_of(args, names) != args.end();
+  };
+  if (has({"--help", "-h"})) {
+    std::fputs(battle::usage, stdout);
+    return 0;
+  }
+  if (has({"--version"})) {
+    std::puts("Hearth & Levy " GAME_VERSION);
+    return 0;
+  }
+  if (const auto screen = std::ranges::find(args, "--screen"); screen != args.end()) {
+    const auto name = screen + 1 != args.end() ? screen[1] : "";
+    return name == "town" || name == "lobby" ? battle::rts::playTown(argc, argv) : battle::rts::inspectCharacters(argc, argv);
+  }
+  // These open the fighters' sandbox. Everything else belongs to the game.
+  if (has({"--each", "--travel", "--frames", "--bench", "--shot", "--video", "--pan", "--smoke"}) &&
+      !has({"--host", "--join", "--data", "--card"}))
+    return battle::run(battle::Options(argc, argv));
+  return battle::rts::playTown(argc, argv);
+}
 int main(int argc, char** argv) {
+  battle::platform::joinConsole();
   try {
-    if(argc==1)return battle::rts::playTown(argc,argv);
-    for(int i=1;i<argc;i++) {
-      auto flag=std::string_view(argv[i]);
-      if(flag=="--host"||flag=="--join")return battle::rts::playTown(argc,argv);
-      if(flag=="--screen"){
-        auto value=i+1<argc?std::string_view(argv[i+1]):"";
-        if(value=="town"||value=="lobby")return battle::rts::playTown(argc,argv);
-        return battle::rts::inspectCharacters(argc,argv);
-      }
-    }
-    return battle::run(battle::Options(argc,argv));
+    return start(argc, argv);
   } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
     return 1;

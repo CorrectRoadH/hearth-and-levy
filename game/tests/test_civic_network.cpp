@@ -257,7 +257,7 @@ int main(int argc, char **argv) {
     bool waiting = true;
     if (server) {
       const bool advance = h.world && h.world->tick < stop;
-      h.update(advance ? 1. / tickRate : 0.);
+      h.update(advance && !h.crowded() ? 1. / tickRate : 0.);
       waiting = !advance;
       check(h.online(), "host disconnected");
       if (!h.world && h.settings.slots[1].seat == Seat::Human && h.settings.slots[1].ready) {

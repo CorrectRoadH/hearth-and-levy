@@ -25,7 +25,7 @@ Screen::~Screen() {
 }
 
 void Screen::clear() {
-  vkDeviceWaitIdle(device_.handle);
+  device_.idle();
   for (VkSemaphore semaphore : drawn_) vkDestroySemaphore(device_.handle, semaphore, nullptr);
   drawn_.clear();
   images_.clear();
@@ -63,7 +63,9 @@ void Screen::build() {
   info.imageArrayLayers = 1;
   info.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   info.preTransform = surface.currentTransform;
-  info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+  const VkCompositeAlphaFlagsKHR offered = surface.supportedCompositeAlpha;
+  info.compositeAlpha = offered & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+                                                                   : VkCompositeAlphaFlagBitsKHR(offered & (~offered + 1));
   info.presentMode = mode;
   info.clipped = VK_TRUE;
   info.oldSwapchain = chain_;
@@ -129,7 +131,7 @@ void Screen::show(Frames& frames, const Image& picture) {
   info.pSwapchains = &chain_;
   info.pImageIndices = &index;
   {
-    std::lock_guard lock(device_.draw.mutex);
+    std::lock_guard lock(*device_.draw.mutex);
     result = vkQueuePresentKHR(device_.draw.handle, &info);
   }
   if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) is_stale_ = true;
