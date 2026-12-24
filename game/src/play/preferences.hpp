@@ -43,7 +43,8 @@ struct Preferences {
   int detail = 100;           // percent of the resolution in which light is traced
   int samples = 2, eyeSamples = 3;
 
-  int scale = 100;  // percent, of the interface
+  std::string language;  // such as "zh-CN", empty for that of the system
+  int scale = 100;       // percent, of the interface
   bool hints = true, calm = false, distinct = false;
 
   int look = 100;  // percent

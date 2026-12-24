@@ -295,9 +295,11 @@ int run(Options& o,const std::filesystem::path& folder){
   // An assistant plays while its person looks at something else.
   if(o.mcp)prefs.pauseAway=false;
   // Checks and assistants see English unless someone asks for more.
+  if(!o.lang.empty())prefs.language=o.lang;
   i18n::open(platform::installDirectory()/"art"/"lang");
-  if(!i18n::select(!o.lang.empty()?o.lang:player&&!o.mcp?platform::language():"en")&&!o.lang.empty())
+  if(!i18n::select(!prefs.language.empty()?prefs.language:player&&!o.mcp?platform::language():"en")&&!o.lang.empty())
     throw std::runtime_error("There is no translation into "+o.lang);
+  if(!prefs.language.empty())prefs.language=i18n::code();
   if(!o.lang.empty())i18n::watch();
   std::unique_ptr<Window> window;
   if(interactive){

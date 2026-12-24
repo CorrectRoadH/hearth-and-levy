@@ -232,6 +232,7 @@ class Council {
   // With the keys of this player. Checks and MCP clients read the English one.
   std::string english(std::string_view text)const{return prefs.spell(text,viewControl.active()?InPerson:InTown);}
   std::string spelt(std::string_view text)const{return english(i18n::tr(text));}
+  std::string spoken;  // the choice of language that is in force
   void speak();
   bool covered(Point)const;
   void panel(Box,bool raised=false);

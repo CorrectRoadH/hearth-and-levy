@@ -214,6 +214,21 @@ void Council::graphicsOptions() {
 
 void Council::interfaceOptions() {
   const auto flip = [](bool& value) { return [&value] { value = !value; }; };
+  // The language of the system comes first, then English and every catalogue.
+  const auto languages = i18n::available();
+  const int count = int(languages.size());
+  int chosen = -1;
+  for (int i = 0; i < count; ++i)
+    if (languages[size_t(i)].code == prefs.language)
+      chosen = i;
+  const auto language = [this, languages, count](int place) {
+    if (place < -1 || place >= count)
+      return Action{};
+    return Action([this, code = place < 0 ? std::string() : languages[size_t(place)].code] { prefs.language = code; });
+  };
+  const auto former = language(chosen < 0 ? -2 : chosen - 1), next = language(chosen + 1);
+  choice(option("Language", "Each player of a match can use another one.", former, next),
+         chosen < 0 ? std::string_view("As on this computer") : std::string_view(languages[size_t(chosen)].name), former, next);
   const auto size = [this](int by) { return Action([this, by] { prefs.scale = std::clamp(prefs.scale + by, 60, 100); }); };
   const auto smaller = prefs.scale > 60 ? size(-10) : Action{}, larger = prefs.scale < 100 ? size(10) : Action{};
   choice(option("Interface size", "Smaller leaves more of the town in view.", smaller, larger), format("{}%", prefs.scale), smaller, larger);
@@ -343,7 +358,7 @@ void Council::usual(Chapter chapter) {
       prefs.eyeSamples = fresh.eyeSamples;
       prefs.card = fresh.card;
       break;
-    case Chapter::Interface:
+    case Chapter::Interface:  // without the language, or the next page could be unreadable
       prefs.scale = fresh.scale;
       prefs.hints = fresh.hints;
       prefs.calm = fresh.calm;

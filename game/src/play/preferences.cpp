@@ -163,6 +163,7 @@ void Preferences::each(Self& self, Visit&& visit) {
   visit("resolution", self.detail, 50, 100);
   visit("rays-overhead", self.samples, 1, 8);
   visit("rays-first-person", self.eyeSamples, 1, 8);
+  visit("language", self.language, 35);
   visit("interface-size", self.scale, 60, 100);
   visit("hints", self.hints);
   visit("reduced-motion", self.calm);

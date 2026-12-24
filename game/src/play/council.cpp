@@ -1,5 +1,6 @@
 #include "council.hpp"
 #include "people/model.hpp"
+#include "platform/system.hpp"
 #include <bit>
 
 namespace battle::rts {
@@ -113,6 +114,10 @@ std::string Council::cut(std::string text,float width,Font font)const{
   return text+"...";
 }
 void Council::speak(){
+  if(spoken!=prefs.language){
+    spoken=prefs.language;
+    i18n::select(spoken.empty()?platform::language():spoken);
+  }
   // What players typed and what the hardware is called stays as it is.
   auto names=machine.cards;
   names.push_back(machine.system);

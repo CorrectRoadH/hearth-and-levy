@@ -106,16 +106,23 @@ void Council::smoke(Window& surface,int frame){
       case 1:require(chooser.chapter==Chapter::Graphics&&prefs.quality()==2,"Graphics start at High");key(Key::Down);key(Key::Left);return;
       case 2:require(prefs.quality()==1,"Lower the quality with the arrow keys");press("Restore defaults");return;
       case 3:require(prefs.quality()==2,"Restore the quality");press("Interface");return;
-      case 4:require(chooser.chapter==Chapter::Interface,"Open the interface chapter");key(Key::Down);key(Key::Left);return;
-      case 5:require(prefs.scale==90,"Shrink the interface");press("Restore defaults");return;
-      case 6:require(prefs.scale==100,"Restore the interface");press("Keys");return;
-      case 7:require(chooser.chapter==Chapter::Keys,"Open the keys");press("Orders");return;
-      case 8:
+      case 4:
+        require(chooser.chapter==Chapter::Interface,"Open the interface chapter");
+        smokeActor=i18n::code()=="en";key(Key::Down);key(smokeActor?Key::Right:Key::Left);return;
+      case 5:if(smokeActor&&prefs.language=="en")key(Key::Right);return;  // was that of the computer
+      case 6:
+        require((i18n::code()=="en")!=bool(smokeActor),"Choose another language");
+        key(Key::Down);key(Key::Left);return;
+      // From here on, the names of the buttons must not depend on it.
+      case 7:require(prefs.scale==90&&i18n::code()==prefs.language,"Shrink the interface");press("Restore defaults");return;
+      case 8:require(prefs.scale==100&&(i18n::code()=="en")!=bool(smokeActor),"Restore the interface");press("Keys");return;
+      case 9:require(chooser.chapter==Chapter::Keys,"Open the keys");press("Orders");return;
+      case 10:
         require(lead()!=bindings().end()&&chooser.topic==lead()->topic,"Show the keys for orders");
         press("B");return;
-      case 9:require(chooser.waiting>=0,"Wait for the new key");key('K');return;
-      case 10:require(prefs.meaning('K',InTown)=='B'&&chooser.waiting<0,"Move an action to another key");press("Restore defaults");return;
-      case 11:require(prefs.meaning('B',InTown)=='B'&&prefs.meaning('K',InTown)!='B',"Restore the keys");key(Key::Escape);return;
+      case 11:require(chooser.waiting>=0,"Wait for the new key");key('K');return;
+      case 12:require(prefs.meaning('K',InTown)=='B'&&chooser.waiting<0,"Move an action to another key");press("Restore defaults");return;
+      case 13:require(prefs.meaning('B',InTown)=='B'&&prefs.meaning('K',InTown)!='B',"Restore the keys");key(Key::Escape);return;
       default:require(overlay==Overlay::None,"Close the settings");smokeComplete=true;return;
     }
   }

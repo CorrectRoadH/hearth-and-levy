@@ -42,6 +42,7 @@ void files(const std::filesystem::path& folder) {
   p.quality(3);
   p.edges = Preferences::Edges::Always;
   p.name = "Greta of Wye";
+  p.language = "zh-CN";
   p.address = "192.168.1.20:27770";
   p.look = 145;
   require(p.bind(place("camera-up"), Key::Period), "A free key has to be accepted");
