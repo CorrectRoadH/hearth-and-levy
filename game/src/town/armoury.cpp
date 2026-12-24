@@ -66,9 +66,9 @@ void add(EquipmentIssue& q,Resource g,bool loan){
 }
 }
 bool canTrain(const TownView& t,const Resident& r,Job job){
-  auto item=trainingWeapon(t,r,job);
-  return onHand(t,r,item)&&(r.equipped.pieces.weapon==Count||r.equipped.pieces.weapon==item)&&
-         (!r.equipped.pieces.shield||item==Sword);
+  const Resource item=trainingWeapon(t,r,job),held=r.equipped.pieces.weapon;
+  if((held!=Count&&held!=item)||(r.equipped.pieces.shield&&item!=Sword))return false;
+  return onHand(t,r,item);
 }
 EquipmentIssue trainingDraw(const TownView& t,const Resident& r,Job job){
   if(!canTrain(t,r,job))return {};
