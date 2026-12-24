@@ -51,7 +51,7 @@ The server remains attached to that process. Close the game normally when you fi
 
 Pass `hidden=true` to `game_start` or `game_lan` to play without a window. `view_game` still returns every frame. `game_stop` closes a game that the server launched. A hidden game also closes with its server, or by itself after 20 minutes without a request.
 
-Games with this endpoint leave your settings alone and keep no saved towns or automatic saves. To save anyway, launch the game yourself with `--mcp --data` and a folder for the test.
+The answers are always in English, whatever language the game shows. Games with this endpoint leave your settings alone and keep no saved towns or automatic saves. To save anyway, launch the game yourself with `--mcp --data` and a folder for the test.
 
 ## A first run
 

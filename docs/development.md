@@ -19,7 +19,7 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\HearthAndLevy.exe
 ```
 
-Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. CMake copies the runtime packs, the item atlas, the crest and the fonts from [game/art](../game/art). The C++ runtime is linked statically.
+Keep `iso.dll`, `treegen.dll` and the generated `art` directory beside the executable. CMake copies the runtime packs, the item atlas, the crest, the fonts and the translations from [game/art](../game/art). The C++ runtime is linked statically.
 
 The game is a windowed program. PowerShell neither waits for it nor shows its messages unless you pass them on, as in `.\HearthAndLevy.exe --help | Out-Host`.
 
@@ -74,6 +74,7 @@ cmake --build build-treegen --config Release --parallel 4
 | `--data FOLDER` | Keep settings, saved towns and the log in another folder, away from your own |
 | `--card NAME` | Render on another graphics card. A part of its name is enough. |
 | `--detail 50` to `100`, `--spp N` | Set the rendering resolution and the light samples in place of the saved settings |
+| `--lang zh-CN` | Show one language, whatever the settings say, and list what lacks a [translation](#translations) |
 | `--validate` | Turn on the Vulkan validation layer of the SDK |
 | `--bench N`, `--shot FILE` | Time N frames or write one RGBA frame without showing a window |
 | `--smoke` | Click through the page that is open and fail if something is out of place |
@@ -82,6 +83,30 @@ cmake --build build-treegen --config Release --parallel 4
 | `--mcp`, `--hidden` | Accept [commands from this computer](mcp.md), with or without a window |
 
 The examples below use PowerShell. On Linux, use `./build/bin/HearthAndLevy` and `./build/bin/test_…` with the same options.
+
+## Translations
+
+The code writes every text in English. The [canvas](../game/src/ui/canvas.cpp) translates it as it draws, so saves, network messages, checks and MCP clients never depend on the language. Each line of a file in [game/art/lang](../game/art/lang) has an English text and its translation.
+
+```
+Town needs {} {} = 城镇尚需 {} {}
+```
+
+* A gap `{}` takes a number, a name or another text from the file, which is translated as well. `{:d}` takes only numbers. `{1}` and `{0}` change the order, and `{!}` leaves a part alone, such as the name of a key.
+* `[E]` stands for a key and shows the one the player has chosen. Keep it in the translation.
+* `Fine @ Town leader` is the text “Fine” on the page with that heading. Use this when one English word needs two translations.
+* If a line has two or more parts with wide gaps between them, each part can have an entry of its own.
+* Anything without an entry stays in English.
+
+To add a language, copy `zh-CN.lang`, change `@code` and `@name` and translate the lines. Build again, and the settings page offers it. A language can have several files. Where two of them have the same text, the first in the alphabet counts. [zh-CN.machine.lang](../game/art/lang/zh-CN.machine.lang) holds machine translations that no native speaker has checked. Move a line to `zh-CN.lang` once it is right.
+
+This command clicks through a town in Chinese and lists every text it had to show in English.
+
+```powershell
+.\build\bin\Release\HearthAndLevy.exe --screen town --time 145 --smoke --lang zh-CN
+```
+
+The test `i18n` compares gaps and keys and names every character that the fonts lack. Source Sans Pro and Noto Serif cover Latin, Greek and Cyrillic. For new Chinese characters, run [cut_fonts.py](../game/tools/cut_fonts.py), which takes them from the full Noto fonts.
 
 ## Checking a match
 

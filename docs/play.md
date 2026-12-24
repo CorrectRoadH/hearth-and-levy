@@ -81,13 +81,15 @@ Open **Settings** in the main menu or in the match menu. A local match waits mea
 | --- | --- |
 | Display | Fullscreen, window size, vertical sync and a frame limit |
 | Graphics | Quality from Low to Ultra, or render resolution and light samples one by one. Pick a graphics card if the computer has several. |
-| Interface | Size, hints, reduced motion and side colours for colour-blind players |
+| Interface | Language, size, hints, reduced motion and side colours for colour-blind players |
 | Controls | Look speed, inverted look, field of view, camera speed and scrolling at the edges of the screen |
 | Keys | Every key for the town and for first person. A key that is already taken changes places. |
 | Game | Automatic saves, pausing while you use another program, and your files |
 | About | Version, graphics card, licences and privacy |
 
 The first time you start the game, it measures the main menu and lowers the quality until your graphics card keeps up. If the picture still stutters, lower **Render resolution** first. Text and icons stay sharp.
+
+The game speaks English and Simplified Chinese, and starts in the language of your computer if it can. Players of one match can use different languages. Names and chat take only Latin letters.
 
 ## Town controls
 

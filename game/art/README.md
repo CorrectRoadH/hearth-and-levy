@@ -1,15 +1,16 @@
 # Building the game art
 
-The build reads [runtime](runtime) and [fonts](fonts) directly. Neither BlenderCLI nor Python is needed to play or compile the game.
+The build reads [runtime](runtime), [fonts](fonts) and [lang](lang) directly. Neither BlenderCLI nor Python is needed to play or compile the game.
 
 | Directory | Contents |
 | --- | --- |
 | [blender](blender) | Editable meshes, organised in collections at metre scale. `company` contains bodies and base clothing, `atelier` garments, `equipment` weapons and cargo, `grips` hands, and `settlement` buildings, animals and props. `crest` holds the shield, lights and camera. |
 | [brand](brand) | The Cycles render and seven-size Windows icon. The Windows executable embeds the icon. The Linux menu entry uses the render. |
-| [fonts](fonts) | The interface typefaces Source Sans Pro and Noto Serif with their licence. The game draws them itself, so text looks the same on every system. |
+| [fonts](fonts) | The interface typefaces Source Sans Pro and Noto Serif with their licence, and the characters of Noto Sans SC and Noto Serif SC that the Chinese texts use. The game draws them itself, so text looks the same on every system. |
+| [lang](lang) | The [translations](../../docs/development.md#translations). |
 | [manifests](manifests) | Mesh names used by the C++ loader, bounds and triangle counts for each scene. |
 | [motion](motion) | The four 60 Hz walk and run actions for the male and female rigs, without character meshes. |
-| [runtime](runtime) | Five compressed model packs, the inventory atlas and the crest for the interface, written by [crest_pixels.py](../tools/art/crest_pixels.py). These and the fonts are the only art files copied beside the executable. |
+| [runtime](runtime) | Five compressed model packs, the inventory atlas and the crest for the interface, written by [crest_pixels.py](../tools/art/crest_pixels.py). These, the fonts and the translations are the only art files copied beside the executable. |
 | [Generators](../tools/art) | The construction scripts, palette, exporter and inventory renderer. |
 
 ## Rebuild or edit
