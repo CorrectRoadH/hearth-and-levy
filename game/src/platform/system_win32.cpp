@@ -96,6 +96,16 @@ void rest(double seconds) {
   if (due.QuadPart < 0 && timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
     WaitForSingleObject(timer, DWORD(seconds * 1000) + 20);
 }
+std::string language() {
+  // What the menus of Windows speak, not the place whose formats it uses.
+  ULONG count = 0, size = 0;
+  if (!GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size) || !size)
+    return {};
+  std::wstring list(size, L'\0');
+  if (!GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, list.data(), &size))
+    return {};
+  return narrow(list.c_str());  // the first of several
+}
 std::string systemName() {
   // The documented calls report the version named in the manifest instead.
   using Version = LONG(WINAPI*)(OSVERSIONINFOW*);

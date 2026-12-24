@@ -102,6 +102,12 @@ void rest(double seconds) {
     nanosleep(&time, nullptr);
   }
 }
+std::string language() {
+  for (const char* name : {"LC_ALL", "LC_MESSAGES", "LANG"})
+    if (const char* value = std::getenv(name); value && *value)
+      return value;
+  return {};
+}
 std::string systemName() {
   std::ifstream in("/etc/os-release");
   for (std::string line; std::getline(in, line);)

@@ -45,7 +45,7 @@ target_link_libraries(multiplayer PUBLIC strategy PRIVATE ${NETWORK_LIBRARIES})
 target_compile_definitions(multiplayer PRIVATE GAME_VERSION="${PROJECT_VERSION}")
 
 # Text, icons and shapes, drawn the same way on every system.
-add_library(ui STATIC src/ui/outline.cpp src/ui/typeface.cpp src/ui/canvas.cpp)
+add_library(ui STATIC src/ui/outline.cpp src/ui/typeface.cpp src/ui/i18n.cpp src/ui/canvas.cpp)
 target_link_libraries(ui PUBLIC motion terrain platform iso)
 
 
@@ -61,10 +61,12 @@ add_executable(battle src/main.cpp
 set(GAME_ART company.pack equipment.pack atelier.pack settlement.pack grips.pack inventory.rgba crest.rgba)
 list(TRANSFORM GAME_ART PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/art/runtime/")
 file(GLOB GAME_FONTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/art/fonts/*")
+file(GLOB GAME_LANGUAGES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/art/lang/*.lang")
 add_custom_target(battle_assets
-  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:battle>/art/fonts"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:battle>/art/fonts" "$<TARGET_FILE_DIR:battle>/art/lang"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GAME_ART} "$<TARGET_FILE_DIR:battle>/art/"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GAME_FONTS} "$<TARGET_FILE_DIR:battle>/art/fonts/"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GAME_LANGUAGES} "$<TARGET_FILE_DIR:battle>/art/lang/"
   VERBATIM)
 add_dependencies(battle battle_assets)
 set_target_properties(battle PROPERTIES OUTPUT_NAME "HearthAndLevy")
@@ -83,6 +85,10 @@ if(BUILD_TESTING)
   add_executable(test_steady tests/test_steady.cpp)
   target_link_libraries(test_steady PRIVATE motion)
   add_test(NAME steady COMMAND test_steady)
+  add_executable(test_i18n tests/test_i18n.cpp)
+  target_link_libraries(test_i18n PRIVATE ui)
+  add_dependencies(test_i18n battle_assets)
+  add_test(NAME i18n COMMAND test_i18n "${CMAKE_CURRENT_SOURCE_DIR}/art")
   add_executable(test_preferences tests/test_preferences.cpp)
   target_link_libraries(test_preferences PRIVATE preferences)
   add_test(NAME preferences COMMAND test_preferences)

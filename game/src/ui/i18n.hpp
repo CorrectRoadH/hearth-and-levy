@@ -1,0 +1,40 @@
+#pragma once
+#include <filesystem>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// Every text is written in English and translated where it is drawn. What a
+// match says, saves or sends, and the names of controls for checks and MCP
+// clients, never depend on the language.
+namespace battle::i18n {
+struct Language {
+  std::string code, name;  // such as "zh-CN", and what its speakers call it
+};
+
+// Reads the character at `pos` and moves on. A damaged byte counts as '?'.
+char32_t decodeUtf8(std::string_view text, size_t& pos);
+// Removes the last character.
+void popUtf8(std::string& text);
+
+// Finds the catalogues of a folder. English comes first and needs none.
+void open(const std::filesystem::path& folder);
+std::span<const Language> available();
+// Takes tags such as "zh-CN", "zh-Hans-CN" and "zh_CN.UTF-8". Without a
+// catalogue that fits, everything stays in English and the answer is false.
+bool select(std::string_view tag);
+std::string_view code();
+
+// The text in the chosen language, or the same text if there is none.
+std::string_view tr(std::string_view english);
+
+// One file: "English = Translation" on each line, '#' in front of remarks,
+// and @code and @name for the language.
+struct ParsedPack {
+  std::string code, name;
+  std::vector<std::pair<std::string, std::string>> entries;
+};
+ParsedPack parsePack(std::string_view content);
+}  // namespace battle::i18n

@@ -1,4 +1,5 @@
 #include "canvas.hpp"
+#include "i18n.hpp"
 #include "platform/system.hpp"
 #include <fstream>
 #include <stdexcept>
@@ -108,16 +109,9 @@ void draw(Mark mark,Coverage picture,Box at){
   }
 }
 char32_t next(std::string_view& text){
-  const auto lead=static_cast<unsigned char>(text.front());
-  const int extra=lead<0x80?0:lead>>5==6?1:lead>>4==14?2:lead>>3==30?3:-1;
-  if(extra<0||text.size()<=size_t(extra)){text.remove_prefix(1);return '?';}
-  char32_t c=extra?lead&(0x3f>>extra):lead;
-  for(int i=1;i<=extra;++i){
-    const auto more=static_cast<unsigned char>(text[size_t(i)]);
-    if(more>>6!=2){text.remove_prefix(size_t(i));return '?';}
-    c=c<<6|(more&0x3f);
-  }
-  text.remove_prefix(size_t(extra)+1);
+  size_t used=0;
+  const char32_t c=i18n::decodeUtf8(text,used);
+  text.remove_prefix(used);
   return c<32?'?':c;
 }
 // Where the scripts of East Asia begin. Their characters fill a square that
@@ -300,7 +294,11 @@ void Canvas::portrait(int tile,Point p,float size,float alpha){
   if(sheet.empty()||tile<0||tile>=sheetColumns*sheetRows)return;
   stamp({p.x-size/2,p.z-size/2,size,size},{float(tile%sheetColumns*tileSize),float(tile/sheetColumns*tileSize),-tileSize,tileSize},0xffffff,alpha);
 }
-float Canvas::length(std::string_view s,Font f,float spacing)const{
+float Canvas::length(std::string_view s,Font f,float spacing)const{return lengthRaw(i18n::tr(s),f,spacing);}
+void Canvas::text(float x,float y,std::string_view s,Colour c,Font f,Aln a,float spacing,float alpha){
+  textRaw(x,y,i18n::tr(s),c,f,a,spacing,alpha);
+}
+float Canvas::lengthRaw(std::string_view s,Font f,float spacing)const{
   const auto [type,size]=face(f);
   float w=0;
   int previous=0,count=0;
@@ -313,8 +311,8 @@ float Canvas::length(std::string_view s,Font f,float spacing)const{
   }
   return count?w+spacing*(count-1):0;
 }
-void Canvas::text(float x,float y,std::string_view str,Colour c,Font f,Aln a,float spacing,float alpha){
-  if(a!=Aln::Left)x-=length(str,f,spacing)*(a==Aln::Right?1:.5f);
+void Canvas::textRaw(float x,float y,std::string_view str,Colour c,Font f,Aln a,float spacing,float alpha){
+  if(a!=Aln::Left)x-=lengthRaw(str,f,spacing)*(a==Aln::Right?1:.5f);
   const auto [type,size]=face(f);
   // Capitals are centred on y, and so are the wide characters. The pen moves
   // in quarters of a pixel, for the many wide ones in whole pixels.

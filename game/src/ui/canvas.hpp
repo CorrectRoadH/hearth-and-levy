@@ -43,9 +43,14 @@ class Canvas {
   void mark(Mark,Point p,float size,Colour c=ink::gold,float opacity=1);
   void portrait(int tile,Point p,float size,float alpha=1);
   void crest(Point centre,float size);
+  // Both take English and show the language of the player.
   float length(std::string_view text,Font f=Font::Body,float spacing=0)const;
   void text(float x,float y,std::string_view text,Colour colour=ink::white,Font f=Font::Body,
             Aln align=Aln::Left,float spacing=0,float alpha=1);
+  // What a player types appears as it is.
+  float lengthRaw(std::string_view text,Font f=Font::Body,float spacing=0)const;
+  void textRaw(float x,float y,std::string_view text,Colour colour=ink::white,Font f=Font::Body,
+               Aln align=Aln::Left,float spacing=0,float alpha=1);
   void label(float x,float y,std::string_view label,Colour c=ink::brass,Aln a=Aln::Left);
   Point ui(Point p)const{return p*(1/scale);}
   void fog(const Screen&,const uint8_t* pixels,int side);

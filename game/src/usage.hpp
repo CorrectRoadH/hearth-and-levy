@@ -31,6 +31,7 @@ Picture
   --card NAME             Graphics card, or a part of its name
 
 Other
+  --lang CODE             Language, for example en or zh-CN
   --data FOLDER           Keep settings, saved towns and the log here
   --version               Show the version
   --help                  Show this text

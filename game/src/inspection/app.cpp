@@ -8,6 +8,7 @@
 
 #include "base/check.hpp"
 #include "platform/system.hpp"
+#include "ui/i18n.hpp"
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -26,7 +27,7 @@ struct Options {
   bool variants=false;
   float start=0,zoom=0;
   Point at{};
-  std::string shot,screen,review,clip="cut-right",model="house";
+  std::string shot,screen,review,clip="cut-right",model="house",lang="en";
   bool fallsOnly=false,smoke=false,validate=false,aim=false,hud=true,paused=false,pan=false;
   Faction faction=Faction::Medieval;
   Options(int argc,char** argv){
@@ -41,6 +42,7 @@ struct Options {
       else if(arg=="--review-falls"){review=next();fallsOnly=true;}
       else if(arg=="--shot")shot=next();
       else if(arg=="--screen")screen=next();
+      else if(arg=="--lang")lang=next();
       else if(arg=="--model")model=next();
       else if(arg=="--variant")variant=std::stoi(next());
       else if(arg=="--variants")variants=true;
@@ -94,6 +96,8 @@ void home(Screen& s,Point p,float zoom=25.f,int heading=0){
 int inspectCharacters(int argc,char** argv){
   Options o(argc,argv);
   auto& s=o.viewport;
+  i18n::open(platform::installDirectory()/"art"/"lang");
+  if(!i18n::select(o.lang))throw std::runtime_error("There is no translation into "+o.lang);
   const bool fitting=o.screen=="wardrobe"||o.screen=="tailoring";
   std::unique_ptr<MotionPlayer> player;
   if(o.screen=="motion"){

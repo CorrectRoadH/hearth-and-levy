@@ -17,6 +17,8 @@ void catchCrashes(std::filesystem::path folder);
 void alert(std::string_view title, std::string_view text);
 bool reveal(const std::filesystem::path& folder);
 std::string systemName();
+// Of the account, such as "zh-CN" or "zh_CN.UTF-8". Empty if unknown.
+std::string language();
 // Waits far more exactly than the clock of a sleeping thread allows.
 void rest(double seconds);
 }  // namespace battle::platform

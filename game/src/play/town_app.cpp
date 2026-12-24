@@ -12,6 +12,7 @@
 #include "base/check.hpp"
 #include "platform/log.hpp"
 #include "platform/system.hpp"
+#include "ui/i18n.hpp"
 #include <charconv>
 #include <chrono>
 #include <cstdio>
@@ -27,7 +28,7 @@ struct Options {
   Screen screen;
   Settings settings;
   bool mcp=false,hidden=false,validate=false,smoke=false,hud=true,start=false,paused=false,host=false,delegateWar=false;
-  std::string join,shot,review,panel="none",name,card,data;
+  std::string join,shot,review,panel="none",name,card,data,lang;
   int detail=0;
   int port=gamePort,samples=-1,from=0,frames=0;
   float initialRate=0;
@@ -174,6 +175,7 @@ struct Options {
       else if(arg=="--port")port=std::stoi(next());
       else if(arg=="--join")join=next();
       else if(arg=="--name")name=next();
+      else if(arg=="--lang")lang=next();
       else if(arg=="--no-hud")hud=false;
       else if(arg=="--paused")paused=true;
       else if(arg=="--smoke")smoke=true;
@@ -292,6 +294,10 @@ int run(Options& o,const std::filesystem::path& folder){
   if(o.sizeChosen)prefs.fullscreen=prefs.maximised=false;
   // An assistant plays while its person looks at something else.
   if(o.mcp)prefs.pauseAway=false;
+  // Checks and assistants see English unless someone asks for more.
+  i18n::open(platform::installDirectory()/"art"/"lang");
+  if(!i18n::select(!o.lang.empty()?o.lang:player&&!o.mcp?platform::language():"en")&&!o.lang.empty())
+    throw std::runtime_error("There is no translation into "+o.lang);
   std::unique_ptr<Window> window;
   if(interactive){
     Window::Options want{s.w,s.h,o.smoke||o.hidden};
