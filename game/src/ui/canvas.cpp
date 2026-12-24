@@ -120,6 +120,10 @@ char32_t next(std::string_view& text){
   text.remove_prefix(size_t(extra)+1);
   return c<32?'?':c;
 }
+// Where the scripts of East Asia begin. Their characters fill a square that
+// reaches .12 of its side below the line.
+constexpr char32_t firstWide=0x2e80;
+constexpr float wideCentre=.38f;
 }
 
 Canvas::Canvas(bool portraits){
@@ -198,12 +202,23 @@ Canvas::Face Canvas::face(Font f)const{
     default:return {body.get(),16.6f};
   }
 }
+Canvas::Letter Canvas::letter(Font f,char32_t c)const{
+  const auto* type=face(f).type;
+  if(c>=firstWide){
+    const size_t place=type==body.get()?0:type==strong.get()?1:2;
+    if(!wide[place])
+      wide[place]=std::make_unique<Typeface>(platform::installDirectory()/"art"/"fonts"/
+        std::array{"NotoSansSC-Regular.ttf","NotoSansSC-SemiBold.ttf","NotoSerifSC-Medium.ttf"}[place]);
+    if(const int id=wide[place]->glyph(c))return {wide[place].get(),id,true};
+  }
+  return {type,type->glyph(c),false};
+}
 const Canvas::Stamp& Canvas::glyph(Font font,char32_t c,int phase){
   const uint64_t key=uint64_t(c)<<16|uint64_t(font)<<8|uint64_t(phase);
   if(auto it=stamps.find(key);it!=stamps.end())return it->second;
-  const auto [type,size]=face(font);
+  const auto shown=letter(font,c);
   Stamp result;
-  auto shape=type->outline(type->glyph(c),size*scale);
+  auto shape=shown.type->outline(shown.id,face(font).size*scale);
   if(!shape.empty()){
     Point low,high;
     shape.transform(1,{float(phase)*.25f,0});
@@ -290,31 +305,34 @@ float Canvas::length(std::string_view s,Font f,float spacing)const{
   float w=0;
   int previous=0,count=0;
   while(!s.empty()){
-    const int id=type->glyph(next(s));
-    w+=size*(type->kern(previous,id)+type->advance(id));
-    previous=id;++count;
+    const auto shown=letter(f,next(s));
+    if(shown.wide)previous=0;
+    w+=size*((shown.wide?0:type->kern(previous,shown.id))+shown.type->advance(shown.id));
+    if(!shown.wide)previous=shown.id;
+    ++count;
   }
   return count?w+spacing*(count-1):0;
 }
 void Canvas::text(float x,float y,std::string_view str,Colour c,Font f,Aln a,float spacing,float alpha){
   if(a!=Aln::Left)x-=length(str,f,spacing)*(a==Aln::Right?1:.5f);
   const auto [type,size]=face(f);
-  // Capitals are centred on y. The pen moves in quarters of a pixel.
-  const float base=std::round((y+type->capital()*size*.5f)*scale);
+  // Capitals are centred on y, and so are the wide characters. The pen moves
+  // in quarters of a pixel, for the many wide ones in whole pixels.
+  const float base=std::round((y+type->capital()*size*.5f)*scale),wideBase=std::round((y+wideCentre*size)*scale);
   float pen=x*scale;
   int previous=0;
   while(!str.empty()){
-    const char32_t letter=next(str);
-    const int id=type->glyph(letter);
-    pen+=size*scale*type->kern(previous,id);
-    const float quarter=std::floor(pen*4+.5f);
+    const char32_t character=next(str);
+    const auto shown=letter(f,character);
+    if(!shown.wide)pen+=size*scale*type->kern(previous,shown.id);
+    const float quarter=shown.wide?std::floor(pen+.5f)*4:std::floor(pen*4+.5f);
     const int phase=int(quarter)&3;
-    const auto& picture=glyph(f,letter,phase);
+    const auto& picture=glyph(f,character,phase);
     if(picture.uv.w>0)
-      stamp({((quarter-phase)*.25f+picture.left)/scale,(base+picture.top)/scale,picture.uv.w/scale,picture.uv.h/scale},
-            picture.uv,c,alpha);
-    pen+=size*scale*type->advance(id)+spacing*scale;
-    previous=id;
+      stamp({((quarter-phase)*.25f+picture.left)/scale,((shown.wide?wideBase:base)+picture.top)/scale,
+             picture.uv.w/scale,picture.uv.h/scale},picture.uv,c,alpha);
+    pen+=size*scale*shown.type->advance(shown.id)+spacing*scale;
+    previous=shown.wide?0:shown.id;
   }
 }
 void Canvas::label(float x,float y,std::string_view str,Colour c,Aln a){text(x,y,str,c,Font::Label,a,1.65f);}

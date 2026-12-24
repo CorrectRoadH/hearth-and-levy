@@ -1,6 +1,7 @@
 #pragma once
 #include "hud.hpp"
 #include "typeface.hpp"
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <string_view>
@@ -58,9 +59,13 @@ class Canvas {
   static constexpr int fogWidth=488,fogHeight=272;
   static constexpr int atlasWidth=2048,firstRow=fogHeight+4,tallest=8192;
   struct Face {const Typeface* type;float size;};
+  struct Letter {const Typeface* type;int id;bool wide;};
   // A picture in the atlas and its offset from the pen in screen pixels.
   struct Stamp {Box uv;float left=0,top=0;};
   std::unique_ptr<Typeface> body,strong,serif;
+  // Their companions for the scripts of East Asia, read with the first
+  // such character.
+  mutable std::array<std::unique_ptr<Typeface>,3> wide;
   float preferred=1,drawnScale=0;
   uint32_t revision=0;
   int shelfX=2,shelfY=firstRow,shelfHeight=0;
@@ -69,6 +74,7 @@ class Canvas {
   std::vector<iso_sprite> sprites;
   Box gradient[2][2]{},circle{},blur{},oval{};
   Face face(Font)const;
+  Letter letter(Font,char32_t)const;
   Box place(int w,int h);
   void changed();
   const Stamp& glyph(Font,char32_t,int phase);

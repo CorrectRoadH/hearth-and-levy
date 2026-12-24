@@ -323,7 +323,7 @@ void Council::about() {
   row("System", machine.system);
   row("Multiplayer", format("Everyone needs version " GAME_VERSION ", network {}", wire::protocol & 255));
   row("Game", "MIT License. Copyright 2026 SamG-Coder");
-  row("Lettering", "Source Sans Pro and Noto Serif, SIL Open Font License");
+  row("Lettering", "Source Sans Pro and Noto, SIL Open Font License");
   row("Privacy", "Nothing leaves this computer except to players you join or host");
   g.text(area.x + 18, y + 8, "The licences are in the folder of the game.", muted, Font::Tiny);
 }
