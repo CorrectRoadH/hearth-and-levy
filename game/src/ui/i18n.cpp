@@ -1,9 +1,12 @@
 #include "i18n.hpp"
+#include "phrases.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <set>
 #include <unordered_map>
 
 namespace battle::i18n {
@@ -56,7 +59,15 @@ struct State {
   std::vector<Language> languages{{"en", "English"}};
   std::vector<std::pair<std::string, std::filesystem::path>> files;  // with the language of each
   std::string active = "en";
-  Table texts;  // in the active language
+  Table exact, known;  // the catalogue, and finished texts
+  std::string place;
+  std::set<std::string, std::less<>> special;  // texts that mean something else in some place
+  Phrases phrases;
+  std::vector<std::string> names;
+  int effort = 0;  // left for the present text
+  bool watching = false;
+  std::set<std::string> missing;
+  std::vector<std::string> guesses;  // unknown words taken for names
 };
 State& state() {
   static State s;
@@ -105,6 +116,101 @@ std::string unescape(std::string_view text) {
   return result;
 }
 
+bool letters(std::string_view text) {
+  return std::ranges::any_of(text, [](unsigned char c) { return std::isalpha(c); });
+}
+// Whether a text has words, not only units, points of the compass and [keys].
+bool words(std::string_view text) {
+  int run = 0;
+  bool key = false;
+  for (const unsigned char c : text) {
+    key = c == '[' || (key && c != ']');
+    run = !key && std::isalpha(c) ? run + 1 : 0;
+    if (run > 2 || (run == 2 && std::islower(c)))
+      return true;
+  }
+  return false;
+}
+// Texts from a catalogue come back here when they are drawn, some of them
+// with an English part behind.
+bool translated(std::string_view text) {
+  return std::ranges::any_of(text, [](unsigned char c) { return c >= 0xE3 && c <= 0xED; });
+}
+// The place of the next gap between two parts of a line, such as "   /   ".
+std::pair<size_t, size_t> separator(std::string_view text) {
+  for (size_t at = 0; (at = text.find(' ', at)) != text.npos;) {
+    const size_t end = std::min(text.find_first_not_of(" /", at), text.size());
+    if (std::count(text.begin() + ptrdiff_t(at), text.begin() + ptrdiff_t(end), ' ') > 1)
+      return {at, end};
+    at = end;
+  }
+  return {text.npos, text.npos};
+}
+bool kept(std::string_view text) {
+  const auto& names = state().names;
+  return std::ranges::find(names, text) != names.end();
+}
+void note(std::string_view text) {
+  if (auto& s = state(); s.watching && words(text))
+    s.missing.emplace(text);
+}
+std::optional<std::string> whole(std::string_view text, int depth = 0);
+
+std::optional<std::string> part(std::string_view text, int depth) {
+  if (number(text) || kept(text))
+    return std::string(text);
+  // Only a text that is in the catalogue as it stands reaches over several
+  // parts of a line.
+  if (separator(text).first != text.npos) {
+    const auto& exact = state().exact;
+    const auto found = exact.find(text);
+    return found != exact.end() ? std::optional(found->second) : std::nullopt;
+  }
+  if (auto found = whole(text, depth))
+    return found;
+  // A single unknown word may be the name of someone who has left. Anything
+  // longer means that this is not the right pattern.
+  if (!std::isupper(static_cast<unsigned char>(text[0])) || !std::ranges::all_of(text, [](unsigned char c) { return std::isalnum(c); }))
+    return {};
+  state().guesses.emplace_back(text);
+  return std::string(text);
+}
+std::optional<std::string> whole(std::string_view text, int depth) {
+  auto& s = state();
+  if (const auto found = s.exact.find(text); found != s.exact.end())
+    return found->second;
+  if (depth > 3)
+    return {};
+  if (auto found = s.phrases.find(text, [depth](std::string_view inside) { return part(inside, depth + 1); }, s.effort))
+    return found;
+  // A plain amount, such as "12 wood".
+  if (const auto space = text.find(' '); space != text.npos && number(text.substr(0, space)))
+    if (auto rest = whole(text.substr(space + 1), depth + 1))
+      return std::string(text.substr(0, space + 1)) + *rest;
+  return {};
+}
+std::string translation(std::string_view text) {
+  if (!letters(text) || kept(text))
+    return std::string(text);
+  const bool done = translated(text);
+  if (!done) {
+    auto& guesses = state().guesses;
+    guesses.clear();
+    if (auto found = whole(text)) {
+      for (const auto& guess : guesses)
+        if (found->contains(guess))
+          note(guess);
+      return *found;
+    }
+  }
+  const auto [from, to] = separator(text);
+  if (from == text.npos) {
+    if (!done)
+      note(text);
+    return std::string(text);
+  }
+  return translation(text.substr(0, from)) + std::string(text.substr(from, to - from)) + translation(text.substr(to));
+}
 }  // namespace
 
 ParsedPack parsePack(std::string_view content) {
@@ -157,20 +263,53 @@ bool select(std::string_view tag) {
   auto& s = state();
   const auto found = matching(tag);
   s.active = found.empty() ? "en" : std::string(found);
-  s.texts.clear();
+  s.exact.clear();
+  s.known.clear();
+  s.special.clear();
+  s.phrases.clear();
   for (const auto& [language, file] : s.files) {
     if (language != s.active)
       continue;
     // The first file that has a text decides.
-    for (auto& [key, value] : parsePack(contents(file)).entries)
-      s.texts.try_emplace(std::move(key), std::move(value));
+    for (auto& [key, value] : parsePack(contents(file)).entries) {
+      if (!s.exact.try_emplace(key, value).second)
+        continue;
+      if (const auto at = key.find(" @ "); at != key.npos)
+        s.special.insert(key.substr(0, at));
+      else
+        s.phrases.add(key, value);
+    }
   }
+  s.phrases.arrange();
   return !found.empty();
 }
 
-std::string_view tr(std::string_view english) {
-  const auto& texts = state().texts;
-  const auto found = texts.find(english);
-  return found == texts.end() ? english : std::string_view(found->second);
+void keep(std::span<const std::string> names) {
+  auto& s = state();
+  if (std::ranges::equal(s.names, names))
+    return;
+  s.names.assign(names.begin(), names.end());
+  s.known.clear();
 }
+void place(std::string_view heading) { state().place = heading; }
+std::string_view tr(std::string_view english) {
+  auto& s = state();
+  if (s.exact.empty() || english.empty())
+    return english;
+  if (s.special.contains(english) && !kept(english))
+    if (const auto own = s.exact.find(std::string(english) + " @ " + s.place); own != s.exact.end())
+      return own->second;
+  auto found = s.known.find(english);
+  if (found == s.known.end()) {
+    s.effort = Phrases::patience;
+    found = s.known.emplace(english, translation(english)).first;
+  }
+  return found->second;
+}
+void refresh() {
+  if (auto& s = state(); s.known.size() > 4096)
+    s.known.clear();
+}
+void watch() { state().watching = true; }
+std::vector<std::string> missing() { return {state().missing.begin(), state().missing.end()}; }
 }  // namespace battle::i18n

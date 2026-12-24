@@ -75,6 +75,7 @@ void Council::drawOverlay() {
 }
 
 Box Council::sheet(float wide, float high, Mark mark, std::string_view title) {
+  i18n::place(title);
   const Box area{(g.width - wide) * .5f, (g.height - high) * .5f, wide, high}, all{0, 0, g.width, g.height};
   g.rect(all, 0x04090c, .6f);
   surfaces.push_back(all);

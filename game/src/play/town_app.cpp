@@ -298,6 +298,7 @@ int run(Options& o,const std::filesystem::path& folder){
   i18n::open(platform::installDirectory()/"art"/"lang");
   if(!i18n::select(!o.lang.empty()?o.lang:player&&!o.mcp?platform::language():"en")&&!o.lang.empty())
     throw std::runtime_error("There is no translation into "+o.lang);
+  if(!o.lang.empty())i18n::watch();
   std::unique_ptr<Window> window;
   if(interactive){
     Window::Options want{s.w,s.h,o.smoke||o.hidden};
@@ -538,6 +539,7 @@ int run(Options& o,const std::filesystem::path& folder){
   }
   if(player)council.keepTown();
   if(!o.shot.empty())capture(engine,s,o.shot);
+  for(const auto& text:i18n::missing())std::printf("No translation: %s\n",text.c_str());
   if(s.subject)std::printf("Hardware perspective, resident %d, eye %.2f %.2f %.2f, yaw %.1f pitch %.1f\n",
     s.subject,s.lens.eye[0],s.lens.eye[1],s.lens.eye[2],s.lens.yaw*180/pi,s.lens.pitch*180/pi);
   if(!gpu.empty()){

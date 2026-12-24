@@ -236,6 +236,7 @@ const Canvas::Stamp& Canvas::symbol(Mark mark,int pixels){
 }
 void Canvas::begin(const Screen& s){
   sprites.clear();
+  i18n::refresh();
   scale=std::min(s.w/designWidth,s.h/designHeight)*preferred;
   width=s.w/scale;height=s.h/scale;
   if(scale!=drawnScale||atlas.size()>size_t(atlasWidth)*4096)reset();

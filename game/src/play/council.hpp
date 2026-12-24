@@ -6,6 +6,7 @@
 #include "saved_towns.hpp"
 #include "rts/session.hpp"
 #include "ui/canvas.hpp"
+#include "ui/i18n.hpp"
 #include <functional>
 #include <format>
 #include <optional>
@@ -213,7 +214,9 @@ class Council {
   std::string activity(const Resident&,const Object&)const;
   std::string goodsOwner(const Resident&)const;
   std::string objectName(Kind k)const;
-  std::string fit(std::string text, float width, Font font=Font::Bold) const;
+  // Cuts a text that is too long, in the language of the player.
+  std::string fit(std::string_view text, float width, Font font=Font::Bold) const;
+  std::string cut(std::string text, float width, Font font=Font::Bold) const;
   void command(Command c){session.command(std::move(c));}
   void setPage(Page);
   void pick(int id,bool extend=false);
@@ -226,10 +229,15 @@ class Council {
   void rightClick(Point);
   void key(int meaning,int pressed);
   int meaning(const Input&);
-  std::string spelt(std::string_view text)const{return prefs.spell(text,viewControl.active()?InPerson:InTown);}
+  // With the keys of this player. Checks and MCP clients read the English one.
+  std::string english(std::string_view text)const{return prefs.spell(text,viewControl.active()?InPerson:InTown);}
+  std::string spelt(std::string_view text)const{return english(i18n::tr(text));}
+  void speak();
   bool covered(Point)const;
   void panel(Box,bool raised=false);
   void hit(Box,Action,std::string_view hint={},Action context={});
+  // Draws a button with a finished text, such as the name of a key.
+  void plate(Box,const std::string& shown,std::string label,Action,bool active,std::string_view hint,bool enabled,Action context);
   void button(Box,std::string_view,Action,bool active=false,std::string_view hint={},bool enabled=true,
               Action context={});
   void label(float y,std::string_view what,std::string_view value,Colour colour=ink::cream);

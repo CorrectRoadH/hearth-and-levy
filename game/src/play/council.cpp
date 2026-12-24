@@ -103,30 +103,49 @@ std::string Council::objectName(Kind k)const{
     default:return std::string(name(k,world().config.slots[session.local].faction));
   }
 }
-std::string Council::fit(std::string text,float width,Font font)const{
-  if(g.length(text,font)<=width)return text;
-  width-=g.length("...",font);
-  while(!text.empty()&&g.length(text,font)>width)text.pop_back();
+std::string Council::fit(std::string_view text,float width,Font font)const{
+  return cut(std::string(i18n::tr(text)),width,font);
+}
+std::string Council::cut(std::string text,float width,Font font)const{
+  if(g.lengthRaw(text,font)<=width)return text;
+  width-=g.lengthRaw("...",font);
+  while(!text.empty()&&g.lengthRaw(text,font)>width)i18n::popUtf8(text);
   return text+"...";
+}
+void Council::speak(){
+  // What players typed and what the hardware is called stays as it is.
+  auto names=machine.cards;
+  names.push_back(machine.system);
+  const auto collect=[&](const Settings& match){
+    for(const auto& slot:match.slots)if(slot.seat==Seat::Human&&!slot.name.empty())names.push_back(slot.name);
+  };
+  collect(session.settings);
+  if(playing())collect(world().config);
+  if(const auto* awaited=session.expected())collect(*awaited);
+  i18n::keep(names);
+  i18n::place({});
 }
 void Council::panel(Box b,bool raised){g.panel(b,raised);surfaces.push_back(b);}
 void Council::hit(Box b,Action cb,std::string_view hint,Action context){
-  hits.push_back({b,std::move(cb),spelt(hint),std::move(context)});
+  hits.push_back({b,std::move(cb),std::string(hint),std::move(context)});
 }
 void Council::button(Box b,std::string_view text,Action cb,bool active,std::string_view hint,bool enabled,Action context){
-  const auto txt=spelt(text);
+  plate(b,spelt(text),english(text),std::move(cb),active,hint,enabled,std::move(context));
+}
+void Council::plate(Box b,const std::string& shown,std::string label,Action cb,bool active,std::string_view hint,bool enabled,Action context){
   active=active&&enabled;
   bool over=b.has(mouse)&&enabled;
   g.rect(b,active?gold:over?0x405a60:0x1c2b30,.99f);
   g.fade(b,active?0xbf823f:0x445955,enabled?.29f:.1f,true);
   g.border(b,active||over?gold:0x675e4e,enabled?.85f:.42f);
   if(over&&!active)g.rect({b.x+6,b.y+b.h-2,b.w-12,1},gold,.66f);
-  auto f=g.length(txt,Font::Bold)>b.w-9?Font::Tiny:Font::Bold;
-  g.text(b.centre().x,b.centre().z,txt,!enabled?dim:active?dark:cream,f,Aln::Middle);
+  auto f=g.lengthRaw(shown,Font::Bold)>b.w-9?Font::Tiny:Font::Bold;
+  g.textRaw(b.centre().x,b.centre().z,shown,!enabled?dim:active?dark:cream,f,Aln::Middle);
   hit(b,enabled?std::move(cb):Action{},hint,enabled?std::move(context):Action{});
-  hits.back().label=txt;
+  hits.back().label=std::move(label);
 }
 void Council::heading(std::string_view title,Mark mark,float height){
+  i18n::place(title);
   panel({20,96,394,height});
   g.mark(mark,{51,131},30,gold);
   g.text(79,132,title,cream,Font::Heading);
@@ -151,7 +170,7 @@ void Council::tip(){
   for(auto it=hits.rbegin();it!=hits.rend();++it){
     if(!it->box.has(mouse))continue;
     if(it->hint.empty())return;
-    auto& msg=it->hint;
+    const auto msg=spelt(it->hint);
     const auto font=g.length(msg,Font::Body)+46>g.width?Font::Tiny:Font::Body;
     float width=std::min(g.length(msg,font)+30.f,g.width-16.f);
     float x=std::clamp(mouse.x-width*.48f,8.f,g.width-width-8),y=mouse.z>85?mouse.z-50:mouse.z+27;
@@ -213,6 +232,7 @@ void Council::clockHud(){
 iso_overlay Council::draw(const Screen* transit){
   if(!hud||page!=Page::War||viewControl.active()||!playing())offer={};
   if(page!=Page::Menu)leaveAsked=yieldAsked=false;
+  speak();
   g.size(prefs.scale/100.f);
   g.begin(screen);
   surfaces.clear();hits.clear();map={};
@@ -268,6 +288,7 @@ iso_overlay Council::draw(const Screen* transit){
         case Page::Menu:menu();break;
         default:break;
       }
+      i18n::place({});
       if(formationVisible())formations();
       groupButtons();
       if(drawer<0&&overlay==Overlay::None)status();

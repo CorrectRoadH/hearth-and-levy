@@ -27,8 +27,20 @@ std::span<const Language> available();
 bool select(std::string_view tag);
 std::string_view code();
 
-// The text in the chosen language, or the same text if there is none.
+// Names that nobody translates, above all those of the players. They stay as
+// they are, alone and inside of a text.
+void keep(std::span<const std::string> names);
+// The heading of the page that is being drawn. A word that means something
+// else there has an entry of its own, such as "Fine @ Town leader".
+void place(std::string_view heading);
+// The text in the chosen language, or the same text if there is none. The
+// result lasts until `refresh`, `select` or `keep`.
 std::string_view tr(std::string_view english);
+// Between two pictures, forgets texts that may never return.
+void refresh();
+// Notes from now on what was drawn without a translation.
+void watch();
+std::vector<std::string> missing();
 
 // One file: "English = Translation" on each line, '#' in front of remarks,
 // and @code and @name for the language.

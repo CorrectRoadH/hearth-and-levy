@@ -272,12 +272,13 @@ void Council::keyOptions() {
     g.rect(cell, blue, cell.has(mouse) || waiting ? .55f : .26f);
     g.text(cell.x + 14, cell.centre().z, all[size_t(i)].label, cream);
     const bool moved = prefs.key(i) != all[size_t(i)].usual;
-    button({cell.x + cell.w - 124, cell.y + 4, 120, 31}, waiting ? "Press a key" : keyName(prefs.key(i)),
-           [this, i, waiting] {
-             chooser.waiting = waiting ? -1 : i;
-             chooser.note.clear();
-           },
-           waiting, moved ? format("Usually {}", keyName(all[size_t(i)].usual)) : "");
+    const std::string cap(waiting ? "Press a key" : keyName(prefs.key(i)));
+    plate({cell.x + cell.w - 124, cell.y + 4, 120, 31}, waiting ? spelt(cap) : cap, cap,
+          [this, i, waiting] {
+            chooser.waiting = waiting ? -1 : i;
+            chooser.note.clear();
+          },
+          waiting, moved ? format("Usually {}", keyName(all[size_t(i)].usual)) : "", true, {});
   }
   const std::string_view note = chooser.waiting >= 0     ? "Press the new key. Esc keeps the old one."
                                 : !chooser.note.empty() ? std::string_view(chooser.note)

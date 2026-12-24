@@ -45,7 +45,7 @@ target_link_libraries(multiplayer PUBLIC strategy PRIVATE ${NETWORK_LIBRARIES})
 target_compile_definitions(multiplayer PRIVATE GAME_VERSION="${PROJECT_VERSION}")
 
 # Text, icons and shapes, drawn the same way on every system.
-add_library(ui STATIC src/ui/outline.cpp src/ui/typeface.cpp src/ui/i18n.cpp src/ui/canvas.cpp)
+add_library(ui STATIC src/ui/outline.cpp src/ui/typeface.cpp src/ui/phrases.cpp src/ui/i18n.cpp src/ui/canvas.cpp)
 target_link_libraries(ui PUBLIC motion terrain platform iso)
 
 

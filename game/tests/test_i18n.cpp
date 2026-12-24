@@ -1,8 +1,12 @@
 #include "ui/i18n.hpp"
+#include "ui/typeface.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 using namespace battle;
@@ -58,7 +62,33 @@ void catalogue() {
   same(pack.entries[1].second, "B = C");
 
   const Folder folder;
-  folder.write("de.lang", "@code = de\n@name = Deutsch\nTown = Stadt\nwood = Holz\n");
+  folder.write("de.lang", R"(@code = de
+@name = Deutsch
+Town = Stadt
+wood = Holz
+stone = Stein
+coins = Münzen
+Smith = Schmied
+Rome = Rom
+Town needs {} {} = Der Stadt fehlt {1}, und zwar {0}
+Town needs {} = Der Stadt fehlt {}
+{} and {} = {} und {}
+Requires {}. = Verlangt {}.
+{:.1f}s on site = {:.1f} s vor Ort
+{}s = {} s
+{} joined the lobby. = {} ist da.
+Open   [T] = Öffnen   [T]
+Bad {} = {} {} zu viel
+Home = Haus
+Usually {} = Sonst {!}
+{} now uses {}. = {!1} steht jetzt für {0}.
+{} rival = Gegner: {}
+{:d} rival = {:d} Gegner
+Click   Cut = Klick   Schlag
+Run     {}     {} = Lauf     {}     {}
+Fine = Fein
+Fine @ Town leader = Geldstrafe
+)");
   folder.write("de.more.lang", "@code = de\nTown = Dorf\nHall = Halle\n");
   folder.write("pt.lang", "@code = pt-BR\n@name = Português\nTown = Cidade\n");
   folder.write("broken.lang", "Town = no code\n");
@@ -76,8 +106,137 @@ void catalogue() {
   same(i18n::tr("Town"), "Stadt");  // the first file decides
   same(i18n::tr("Hall"), "Halle");
   same(i18n::tr("Not in there"), "Not in there");
+  same(i18n::tr("Town needs 12 wood"), "Der Stadt fehlt Holz, und zwar 12");
+  same(i18n::tr("Town needs 3 / 12 wood"), "Der Stadt fehlt Holz, und zwar 3 / 12");
+  same(i18n::tr("Town needs stone"), "Der Stadt fehlt Stein");
+  same(i18n::tr("Requires 12 wood and 3 stone."), "Verlangt 12 Holz und 3 Stein.");
+  same(i18n::tr("2.5s on site"), "2.5 s vor Ort");
+  same(i18n::tr("wood on site"), "wood on site");
+  same(i18n::tr("12s"), "12 s");
+  same(i18n::tr("Stones"), "Stones");
+  same(i18n::tr("40 coins   /   Town    3"), "40 Münzen   /   Stadt    3");
+  same(i18n::tr("Open   [T]"), "Öffnen   [T]");
+  same(i18n::tr("Town needs a rest that nobody wrote down."), "Town needs a rest that nobody wrote down.");
+  same(i18n::tr("Bad wood"), "Bad wood");  // the translation has a gap too many
+  // Names stay, also when a player is called like a word of the game.
+  same(i18n::tr("Anna joined the lobby."), "Anna ist da.");
+  same(i18n::tr("Smith joined the lobby."), "Schmied ist da.");
+  i18n::keep(std::vector<std::string>{"Smith", "x"});
+  same(i18n::tr("Smith joined the lobby."), "Smith ist da.");
+  same(i18n::tr("x joined the lobby."), "x ist da.");
+  same(i18n::tr("Smith"), "Smith");
+  same(i18n::tr("Smith   /   Town"), "Smith   /   Stadt");
+  i18n::keep({});
+  same(i18n::tr("Smith"), "Schmied");
+  // The name of a key stays too, even one that means something else.
+  same(i18n::tr("Usually Home"), "Sonst Home");
+  same(i18n::tr("Town now uses Home."), "Home steht jetzt für Stadt.");
+  same(i18n::tr("1 rival"), "1 Gegner");
+  same(i18n::tr("Rome rival"), "Gegner: Rom");
+  same(i18n::tr("Run     Click   Cut     Town"), "Lauf     Klick   Schlag     Stadt");
+  // One word can mean two things.
+  same(i18n::tr("Fine"), "Fein");
+  i18n::place("Town leader");
+  same(i18n::tr("Fine"), "Geldstrafe");
+  same(i18n::tr("Town"), "Stadt");
+  same(i18n::tr("Fine   /   Town"), "Fein   /   Stadt");
+  i18n::place("Clothing");
+  same(i18n::tr("Fine"), "Fein");
+  i18n::place({});
+  i18n::watch();
+  i18n::tr("Something new   /   Town   /   12   /   [Home]   NE");
+  i18n::tr("Town needs 12 Zinc");
+  i18n::tr("Zebra Town");
+  check(i18n::missing() == std::vector<std::string>{"Something new", "Zebra Town", "Zinc"}, "A missing text was not noticed");
+  // What is already translated passes through.
+  same(i18n::tr("木材 wood"), "木材 wood");
+  same(i18n::tr("木材   /   12 wood"), "木材   /   12 Holz");
 }
 
+// The numbers of the gaps, and the keys in square brackets.
+std::multiset<std::string> marks(std::string_view text, char open, char close) {
+  std::multiset<std::string> result;
+  int next = 0;
+  for (size_t at = 0; (at = text.find(open, at)) != text.npos;) {
+    const size_t end = text.find(close, at);
+    check(end != text.npos, "A bracket stays open in: " + std::string(text));
+    auto inside = std::string(text.substr(at + 1, end - at - 1));
+    if (open == '{') {
+      inside.erase(0, inside.starts_with('!'));
+      inside = inside.empty() || inside[0] == ':' ? std::to_string(next++) : inside.substr(0, 1);
+    }
+    result.insert(inside);
+    at = end + 1;
+  }
+  return result;
+}
+
+void shipped(const std::filesystem::path& art) {
+  std::map<std::string, std::map<std::string, std::string>> found;
+  std::vector<std::pair<std::string, std::string>> placed;  // with the language
+  std::set<char32_t> used;
+  int texts = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(art / "lang")) {
+    std::ifstream in(entry.path(), std::ios::binary);
+    const std::string content{std::istreambuf_iterator<char>(in), {}};
+    const auto pack = i18n::parsePack(content);
+    const auto file = entry.path().filename().string();
+    check(!pack.code.empty() && !pack.name.empty(), file + " lacks @code or @name");
+    for (const auto& [key, value] : pack.entries) {
+      const auto [before, fresh] = found[pack.code].try_emplace(key, file);
+      check(fresh, "Twice in " + before->second + " and " + file + ": " + key);
+      check(!value.empty() && marks(key, '{', '}') == marks(value, '{', '}'), "The gaps differ in " + file + ": " + key);
+      check(marks(key, '[', ']') == marks(value, '[', ']'), "The keys differ in " + file + ": " + key);
+      if (key.contains(" @ "))
+        placed.emplace_back(pack.code, key);
+      for (size_t pos = 0; pos < value.size();)
+        used.insert(i18n::decodeUtf8(value, pos));
+      ++texts;
+    }
+  }
+  check(texts > 0, "No translation was found");
+  for (const auto& [code, key] : placed) {
+    const auto at = key.find(" @ ");
+    check(found[code].contains(key.substr(0, at)) && found[code].contains(key.substr(at + 3)) && !key.contains('{'),
+          "Neither the text nor the heading may be unknown in: " + key);
+  }
+  // Each font of the interface has a companion for the characters it lacks.
+  std::string lacking;
+  for (const auto& [own, companion] : {std::pair{"SourceSansPro-Regular.ttf", "NotoSansSC-Regular.ttf"},
+                                       {"SourceSansPro-SemiBold.ttf", "NotoSansSC-SemiBold.ttf"},
+                                       {"NotoSerif-Regular.ttf", "NotoSerifSC-Medium.ttf"}}) {
+    const Typeface latin(art / "fonts" / own), wide(art / "fonts" / companion);
+    for (const char32_t c : used) {
+      const auto& type = c < 0x2e80 ? latin : wide;
+      const int glyph = type.glyph(c);
+      if (c != ' ' && (!glyph || (type.outline(glyph, 16).empty() && c != 0x3000)))
+        lacking += std::string(c < 0x2e80 ? own : companion) + " lacks U+" + [c] {
+          char code[9];
+          std::snprintf(code, sizeof(code), "%04X", unsigned(c));
+          return std::string(code);
+        }() + "\n";
+    }
+  }
+  check(lacking.empty(), lacking + "Run game/tools/cut_fonts.py again");
+  std::printf("%d texts, %zu characters\n", texts, used.size());
+}
+
+// A host can send any line of up to 100 characters, even one that nearly fits
+// a hundred patterns in countless ways.
+void hostile(const std::filesystem::path& art) {
+  i18n::open(art / "lang");
+  const auto start = std::chrono::steady_clock::now();
+  for (const auto& language : i18n::available()) {
+    i18n::select(language.code);
+    for (const std::string_view bit : {"A ", "1 ", "of ", "Wood ", "wood, ", "A / ", "  A", "[E] "}) {
+      std::string line;
+      while (line.size() + bit.size() <= 100)
+        line += bit;
+      i18n::tr(line);
+    }
+  }
+  check(std::chrono::steady_clock::now() - start < std::chrono::seconds(10), "A line from another computer can hold up the game");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -85,10 +244,9 @@ int main(int argc, char** argv) {
     check(argc == 2, "Usage: test_i18n <art folder>");
     characters();
     catalogue();
-    // The shipped files, too.
-    i18n::open(std::filesystem::path(argv[1]) / "lang");
-    check(i18n::select("zh-Hans") && i18n::tr("Hearth") == "Hearth" && i18n::tr("Town") != "Town", "The Chinese texts are missing");
-    std::puts("Characters, languages and texts hold");
+    shipped(argv[1]);
+    hostile(argv[1]);
+    std::puts("Characters, languages, patterns, names and the shipped translations hold");
     return 0;
   } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());

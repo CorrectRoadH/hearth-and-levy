@@ -67,9 +67,9 @@ void Council::chatLine(Box b) {
   const float room = b.x + b.w - x - 12;
   if (writing) {
     std::string shown = words + "|";
-    while (shown.size() > 1 && g.length(shown, Font::Body) > room)
+    while (shown.size() > 1 && g.lengthRaw(shown, Font::Body) > room)
       shown.erase(0, 1);
-    g.text(x, b.centre().z, shown, cream);
+    g.textRaw(x, b.centre().z, shown, cream);
   } else
     g.text(x, b.centre().z, "Enter to write", dim);
   hit({x, b.y, room, b.h}, [this] { talk(true); });
@@ -91,13 +91,16 @@ void Council::bulletins() {
     if (!writing && age > stay)
       break;
     const float strength = writing ? 1.f : std::clamp(stay - age, 0.f, 1.f);
-    const float name = it->who.empty() ? 0.f : g.length(it->who, Font::Bold) + 9;
-    const Box row{left, y - high, std::clamp(name + g.length(it->text) + 18, usual, widest), high};
+    // News of the match have no writer. What players say stays as it is.
+    const bool news = it->who.empty();
+    const auto said = news ? std::string(i18n::tr(it->text)) : it->text;
+    const float name = news ? 0.f : g.length(it->who, Font::Bold) + 9;
+    const Box row{left, y - high, std::clamp(name + g.lengthRaw(said) + 18, usual, widest), high};
     g.fade(row, 0x071013, .72f * strength, false, false);
     if (name > 0)
       g.text(row.x + 9, row.centre().z, it->who, it->colour, Font::Bold, Aln::Left, 0, strength);
-    g.text(row.x + 9 + name, row.centre().z, fit(it->text, row.w - name - 17, Font::Body), it->who.empty() ? it->colour : cream, Font::Body, Aln::Left, 0,
-           strength);
+    g.textRaw(row.x + 9 + name, row.centre().z, cut(said, row.w - name - 17, Font::Body), news ? it->colour : cream, Font::Body, Aln::Left, 0,
+              strength);
     if (it->place && !person && !heroMode()) {
       if (row.has(mouse))
         g.border(row, gold, .5f * strength);
@@ -126,7 +129,7 @@ void Council::lobbyChat() {
       continue;
     g.text(b.x + 18, y, it->who, it->colour, Font::Bold);
     const float x = b.x + 18 + g.length(it->who, Font::Bold) + 9;
-    g.text(x, y, fit(it->text, b.x + wide - x - 16, Font::Body), cream);
+    g.textRaw(x, y, cut(it->text, b.x + wide - x - 16, Font::Body), cream);
     y -= 26;
     ++shown;
   }

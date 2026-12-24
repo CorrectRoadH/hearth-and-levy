@@ -158,7 +158,7 @@ class GameActions {
     for(auto& item:c.hits){
       if(out.back()!='[')out+=',';
       out+=format(R"({{"at":{},"label":{},"hint":{},"click":{},"right_click":{}}})",
-        pair(item.box.centre()*c.g.scale),quote(item.label),quote(c.spelt(item.hint)),bool(item.action),bool(item.context));
+        pair(item.box.centre()*c.g.scale),quote(item.label),quote(c.english(item.hint)),bool(item.action),bool(item.context));
     }
     return out+"]}";
   }
